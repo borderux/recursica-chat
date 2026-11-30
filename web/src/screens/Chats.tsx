@@ -10,6 +10,7 @@ import { progressLine, showsWorking } from "../taskprogress.ts";
 import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../starters.ts";
 import { draftKey, useDraft } from "../drafts.ts";
+import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { AgentChannelModal, DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import {
   AgentAv,
@@ -481,12 +482,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
             </div>
           </div>
           <div className="right">
-            {dmAgent && (
-              <button className="btn sm soft" style={{ alignSelf: "center" }} onClick={() => go(`/agents/${dmAgent.id}/watch`)}>
-                <Icon n="monitor" size="sm" />
-                Watch
-              </button>
-            )}
+            <WatchButton chatId={chat.id} agents={agentsHere} />
             <button className="btn icon ghost" aria-label="Tasks" title="Tasks" onClick={() => go(`/tasks/${chatId}`)}>
               <Icon n="board" />
             </button>
@@ -498,8 +494,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
             </button>
           </div>
         </div>
-        {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} />}
-        {dmAgent && ["working", "waiting", "blocked"].includes(vis(dmAgent.status)) && <NowStrip agents={[dmAgent]} />}
+        {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} chatId={chat.id} />}
+        {dmAgent && ["working", "waiting", "blocked"].includes(vis(dmAgent.status)) && <NowStrip agents={[dmAgent]} chatId={chat.id} />}
         <div className="thread" ref={threadRef} onScroll={onScroll}>
           {more && (
             <button className="btn sm ghost" style={{ alignSelf: "center" }} onClick={loadEarlier}>
@@ -559,7 +555,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   );
 }
 
-function NowStrip({ agents: raw }: { agents: Agent[] }) {
+function NowStrip({ agents: raw, chatId }: { agents: Agent[]; chatId: string }) {
   const { go, pending } = useStore();
   // a gateway approval doesn't change the agent's state, so look at what's pending too
   const agents = raw.map((a) =>
@@ -575,7 +571,7 @@ function NowStrip({ agents: raw }: { agents: Agent[] }) {
         const detail =
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
         return (
-          <span key={a.id} className="now-pill" onClick={() => go(v === "waiting" ? "/needs" : v === "working" ? `/agents/${a.id}/watch` : `/agents/${a.id}`)}>
+          <span key={a.id} className="now-pill" onClick={() => go(v === "waiting" ? "/needs" : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
             <AgentAv a={a} size={30} dot={false} />
             <b>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
@@ -647,6 +643,14 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
           <span className="meta">
             <time>{hhmm(m.ts)}</time>
             {m.meta?.handoff && " · handed over"}
+            {a && m.authorType === "agent" && (
+              <>
+                {" · "}
+                <button className="linkbtn" title={`Watch ${a.name} work`} onClick={() => go(watchPath(a.id, m.chatId))}>
+                  Watch
+                </button>
+              </>
+            )}
           </span>
         )}
       </div>
@@ -1229,6 +1233,7 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
                   <div className="small muted">{a.roleTitle || `@${a.handle}`}</div>
                 </div>
                 <StatusPill s={a.status} />
+                <WatchAgent agent={a} chatId={chat.id} />
                 {chat.kind === "group" && (
                   <button
                     className="btn icon ghost sm"

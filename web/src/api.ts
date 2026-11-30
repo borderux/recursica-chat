@@ -199,6 +199,8 @@ export interface ActivityEntry {
   status?: string;
   toolCallId?: string;
   toolKind?: string;
+  /** The chat the entry happened in; "" or absent for engine output with no chat. */
+  chatId?: string;
 }
 export interface Delivery {
   id: string;

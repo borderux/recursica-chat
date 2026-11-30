@@ -133,7 +133,7 @@ function Routes() {
     case "agents":
       rail = "people";
       if (b === "new") body = <AddAgentScreen />;
-      else if (c === "watch") body = <WatchScreen id={b} />;
+      else if (c === "watch") body = <WatchScreen id={b} chat={params.get("chat") ?? ""} />;
       else body = <ProfileScreen id={b} />;
       break;
     case "settings":

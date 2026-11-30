@@ -33,6 +33,8 @@ export interface ActivityEntry {
   status?: string;
   toolCallId?: string;
   toolKind?: string;
+  /** The chat the entry happened in; "" for engine output with no chat. Watch shows each person only the chats they can see. */
+  chatId?: string;
 }
 
 export class Bus extends EventEmitter {
