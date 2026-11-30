@@ -10,6 +10,7 @@ import { progressLine, showsWorking } from "../taskprogress.ts";
 import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../starters.ts";
 import { draftKey, useDraft } from "../drafts.ts";
+import { AgentChannelModal, DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import {
   AgentAv,
   Cluster,
@@ -65,7 +66,7 @@ export function ChatList({ active }: { active?: string }) {
   const { chats, agent, user, me, go, who: whoIs } = useStore();
   const [filter, setFilter] = useState<ChatFilter>("all");
   const [q, setQ] = useState("");
-  const [menu, setMenu] = useState<"" | "group" | "dm">("");
+  const [menu, setMenu] = useState<"" | "group" | "dm" | "agentChannel">("");
   // archived chats leave the list; the Archived filter shows them
   const [archived, setArchived] = useState<Chat[]>([]);
   useEffect(() => {
@@ -98,9 +99,15 @@ export function ChatList({ active }: { active?: string }) {
         <h2>
           Chats
           <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-            <button className="btn icon soft" aria-label="Message an agent" title="Message an agent" onClick={() => setMenu("dm")}>
-              <Icon n="chat" />
-            </button>
+            {agentDirectMessagesOn() ? (
+              <button className="btn icon soft" aria-label="Message an agent" title="Message an agent" onClick={() => setMenu("dm")}>
+                <Icon n="chat" />
+              </button>
+            ) : (
+              <button className="btn icon soft" aria-label="New channel with an agent" title="New channel with an agent" onClick={() => setMenu("agentChannel")}>
+                <Icon n="chat" />
+              </button>
+            )}
             <button className="btn icon soft" aria-label="New chat" title="New chat" onClick={() => setMenu("group")}>
               <Icon n="plus" />
             </button>
@@ -153,6 +160,7 @@ export function ChatList({ active }: { active?: string }) {
       </div>
       {menu === "group" && <NewChatModal onClose={() => setMenu("")} />}
       {menu === "dm" && <MessageAgentModal onClose={() => setMenu("")} />}
+      {menu === "agentChannel" && <AgentChannelModal onClose={() => setMenu("")} />}
     </div>
   );
 }
@@ -525,6 +533,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         </div>
         {chat.archivedAt ? (
           <ArchivedBar chat={chat} />
+        ) : chat.kind === "dm" && !agentDirectMessagesOn() ? (
+          <DirectMessageClosedBar chat={chat} agent={dmAgent} />
         ) : (
           <Composer
             chat={chat}

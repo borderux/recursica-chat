@@ -15,6 +15,7 @@ import { now, setSetting, getSetting, json } from "./db.ts";
 import { id, hashPassword, hmac, safeEqual, token as randomToken } from "./crypto.ts";
 import { ENGINES, agentDirs } from "./agents/engines.ts";
 import { fileTables } from "./files.ts";
+import { agentDirectMessages } from "./agentdms.ts";
 
 const execFileP = promisify(execFile);
 
@@ -153,7 +154,12 @@ export function applySeed(app: App, seed: SeedFile): { ownerId: string; agentIds
       now(),
     );
   };
-  if (seed.chat === "dm" && agentIds.length) {
+  if (seed.chat === "dm" && agentIds.length && !agentDirectMessages()) {
+    // direct messages to agents are off (agentdms.ts): a channel with each agent instead
+    for (const aid of agentIds.slice(1).reverse()) svc.createChat("group", svc.agent(aid)!.name, ownerId, [{ type: "user", id: ownerId }, { type: "agent", id: aid }]);
+    chatId = svc.createChat("group", svc.agent(agentIds[0])!.name, ownerId, [{ type: "user", id: ownerId }, { type: "agent", id: agentIds[0] }]);
+    hello(chatId, agentIds[0], "");
+  } else if (seed.chat === "dm" && agentIds.length) {
     // one to one chats: the owner starts talking to the first agent straight away
     for (const aid of agentIds.slice(1).reverse()) svc.dmWith(ownerId, aid);
     chatId = svc.dmWith(ownerId, agentIds[0]);

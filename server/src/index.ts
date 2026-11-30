@@ -12,6 +12,8 @@
 //   CIRCLECHAT_TRUST_PROXY 1 = behind a TLS reverse proxy: honour X-Forwarded-Proto/Host (Secure cookies)
 //   CIRCLECHAT_SEED       path to a seed file applied once on first boot, then deleted (see hosting.ts)
 //   CIRCLECHAT_TASK_SETTINGS_FILE  JSON file declaring per-task settings (see tasksettings.ts)
+//   CIRCLECHAT_AGENT_DIRECT_MESSAGES  on (default) | off: off, people talk to an agent in a channel, not a
+//                         direct message (see agentdms.ts)
 //   CIRCLECHAT_GATEWAY_PORT  port of a separate listener for the model gateway's routes; unset, none (see gatewayroute.ts)
 //   CIRCLECHAT_GATEWAY_HOST  its bind address (default 127.0.0.1)
 //   CIRCLECHAT_GATEWAY_KEY_FILE  file holding the key that listener requires
@@ -29,10 +31,13 @@ import { toolDefault } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, readClientSecret } from "./google.ts";
 import { taskSettingsOf } from "./tasksettings.ts";
 import { startGatewayRoute } from "./gatewayroute.ts";
+import { agentDirectMessages } from "./agentdms.ts";
 
 // fails here, before anything is written, on a sandbox name it doesn't know
 const sandboxes = allowedSandboxes();
 if (!sandboxes.has("local")) console.log("Sandboxes: docker only. Agents never run as a process on the server.");
+// and on a direct-messages setting it doesn't know
+if (!agentDirectMessages()) console.log("Direct messages to agents: off. People talk to an agent in a channel (CIRCLECHAT_AGENT_DIRECT_MESSAGES=off).");
 // and on a tool default it doesn't know
 if (toolDefault() === "block") console.log("Tools: a connected app's tool with no rule is blocked (CIRCLECHAT_TOOL_DEFAULT=block).");
 // fails here too, on an address it can't read

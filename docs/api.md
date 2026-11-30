@@ -21,7 +21,7 @@ These need no session.
 
 | Method | Path | Body or query | Notes |
 |---|---|---|---|
-| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted }`. `user` is set when signed in. |
+| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. |
 | POST | `/api/setup` | `{ workspace, name, email, password }` | Creates the owner. Only while there are no users, else 409. Password at least 8 characters. Signs in. |
 | POST | `/api/login` | `{ email, password }` | Signs in. 401 on a wrong password, 429 when the limit is reached. |
 | POST | `/api/logout` | | Ends the session. |

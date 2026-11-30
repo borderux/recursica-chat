@@ -25,6 +25,7 @@ import {
   vis,
 } from "../ui/ui.tsx";
 import { ChatAvatar, chatTitle, openDm } from "./Chats.tsx";
+import { AgentChannelModal, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { ProviderModal } from "./Settings.tsx";
 
 interface EngineInfo {
@@ -112,6 +113,8 @@ export function ProfileScreen({ id }: { id: string }) {
   const [mems, setMems] = useState<Memory[]>([]);
   const [loaded, setLoaded] = useState<Agent | null>(null);
   const [sessionPick, setSessionPick] = useState(false);
+  // with direct messages to agents off, Message starts a channel with the agent (AgentChannel.tsx)
+  const [channelPick, setChannelPick] = useState(false);
   const { engines, models } = useEnginesAndModels();
   const a = agent(id) ?? loaded;
 
@@ -175,6 +178,7 @@ export function ProfileScreen({ id }: { id: string }) {
     }
   };
   const message = async () => {
+    if (!agentDirectMessagesOn()) return setChannelPick(true);
     try {
       const cid = await openDm(a.id);
       await reloadChats();
@@ -458,6 +462,7 @@ export function ProfileScreen({ id }: { id: string }) {
         </div>
       </div>
       {sessionPick && <NewSessionModal a={a} chats={chats} onClose={() => setSessionPick(false)} />}
+      {channelPick && <AgentChannelModal agent={a} onClose={() => setChannelPick(false)} />}
     </div>
   );
 }
@@ -1077,7 +1082,7 @@ export function AddAgentScreen() {
           {groups.length > 0 && (
             <>
               <label className="label" style={{ marginTop: 22 }}>
-                Add {who} to <span className="muted" style={{ fontWeight: 400 }}>· optional, you can always message it directly</span>
+                Add {who} to <span className="muted" style={{ fontWeight: 400 }}>· optional, you can always {agentDirectMessagesOn() ? "message it directly" : "start a channel with it"}</span>
               </label>
               <div className="pickbox">
                 {groups.map((c) => {

@@ -31,6 +31,7 @@ import { now } from "./db.ts";
 import type { Services } from "./services.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { fileTables, filesDir, FileRefusal, safeName, storeBlob, ensureSpace, type StoredFile } from "./files.ts";
+import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
 
 export const UPLOAD = {
   fileBytes: 10 * 1024 * 1024,
@@ -442,6 +443,7 @@ export function registerUploads(api: Hono<any>, uploads: Uploads, h: { isAdmin: 
     const chat = svc.chat(chatId);
     if (!chat) return err(c, 404, "no such chat");
     if (chat.archivedAt) return err(c, 409, "This chat is archived. Restore it to add files.");
+    if (!personMayWrite(chat)) return err(c, 403, DM_CLOSED);
     if (!(svc.isMember(chat.id, "user", u.id) || chat.kind === "agents")) return err(c, 403, "You're not in that chat");
     return undefined;
   };
