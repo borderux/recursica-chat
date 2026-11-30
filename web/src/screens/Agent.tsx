@@ -584,12 +584,20 @@ function TermLine({ l }: { l: Line }) {
   );
 }
 
-export function WatchScreen({ id }: { id: string }) {
+/**
+ * An agent's session: its live turn and its recent ones, as GET /api/agents/:id/activity and the live
+ * events give them, only from chats the viewer can see. Opened from a chat (?chat=<id>), it shows
+ * that chat's turns first, with a switch to every chat the viewer can see.
+ */
+export function WatchScreen({ id, chat: fromChat = "" }: { id: string; chat?: string }) {
   const { agent, chat, go, fail, toast, upsertAgent, user, isBuilder, who } = useStore();
   const a = agent(id);
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
   const [status, setStatus] = useState<AgentStatus | null>(null);
   const [queued, setQueued] = useState<Delivery[]>([]);
+  // opened from a chat: that chat's turns, until the viewer asks for every chat they can see
+  const [everyChat, setEveryChat] = useState(!fromChat);
+  useEffect(() => setEveryChat(!fromChat), [fromChat]);
   const [, tick] = useState(0);
   const termRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -623,7 +631,10 @@ export function WatchScreen({ id }: { id: string }) {
       setQueued((l) => (d.state === "queued" ? [...l.filter((x) => x.id !== d.id), d] : l.filter((x) => x.id !== d.id)));
     }
   });
-  const lines = useMemo(() => toLines(entries), [entries]);
+  const onlyHere = !!fromChat && !everyChat;
+  const shown = useMemo(() => (onlyHere ? entries.filter((e) => e.chatId === fromChat) : entries), [entries, onlyHere, fromChat]);
+  const lines = useMemo(() => toLines(shown), [shown]);
+  const shownQueue = onlyHere ? queued.filter((d) => d.chatId === fromChat) : queued;
   useLayoutEffect(() => {
     const el = termRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -648,6 +659,9 @@ export function WatchScreen({ id }: { id: string }) {
   };
   const paused = s.state === "stopped" || s.state === "sleeping" || s.state === "crashed";
   const c = s.chatId ? chat(s.chatId) : undefined;
+  const here = fromChat ? chat(fromChat) : undefined;
+  // working, but in another chat than the one Watch was opened from
+  const elsewhere = onlyHere && !!s.chatId && s.chatId !== fromChat && ["working", "waiting"].includes(vis(s));
   const lastUsage = [...entries].reverse().find((e) => e.kind === "usage");
   const from = (d: Delivery) => (d.fromType === "user" ? who(d.fromId) : d.fromType === "agent" ? (agent(d.fromId)?.name ?? "agent") : d.fromType === "trigger" ? d.fromId : "RecursicaChat");
 
@@ -695,6 +709,29 @@ export function WatchScreen({ id }: { id: string }) {
             )}
           </div>
         </div>
+        {fromChat && (
+          <div className="row" style={{ gap: 10, padding: "8px 20px", flexWrap: "wrap", alignItems: "center" }}>
+            <Seg
+              value={everyChat ? "all" : "here"}
+              options={[
+                ["here", here ? `In ${chatTitle(here, agent)}` : "In this chat"],
+                ["all", "Every chat you can see"],
+              ]}
+              onChange={(v) => setEveryChat(v === "all")}
+            />
+            {elsewhere && (
+              <span className="small muted">
+                {a.name} is working in {c ? chatTitle(c, agent) : "another chat"} now.{" "}
+                <button className="linkbtn" onClick={() => setEveryChat(true)}>
+                  Show it
+                </button>
+              </span>
+            )}
+            <button className="btn sm ghost" style={{ marginLeft: "auto" }} onClick={() => go(`/chats/${fromChat}`)}>
+              Back to the chat
+            </button>
+          </div>
+        )}
         <div className="term-wrap">
           <div
             className="term"
@@ -704,7 +741,7 @@ export function WatchScreen({ id }: { id: string }) {
               if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
             }}
           >
-            {lines.length === 0 && <span className="tc">● Nothing yet. Send {a.name} a message and watch it work here.</span>}
+            {lines.length === 0 && <span className="tc">{onlyHere ? `● Nothing from ${a.name} in this chat yet.` : `● Nothing yet. Send ${a.name} a message and watch it work here.`}</span>}
             {lines.map((l) => (
               <TermLine key={l.key} l={l} />
             ))}
@@ -755,12 +792,12 @@ export function WatchScreen({ id }: { id: string }) {
               Messages waiting for {a.name}
             </div>
             <div className="group">
-              {queued.length === 0 && (
+              {shownQueue.length === 0 && (
                 <div className="it" style={{ padding: "9px 12px" }}>
                   <span className="small muted">None</span>
                 </div>
               )}
-              {queued.map((d) => (
+              {shownQueue.map((d) => (
                 <div key={d.id} className="it" style={{ padding: "9px 12px", gap: 8 }}>
                   <span className="grow small" title={d.text}>
                     <b>{from(d)}:</b> "{d.text.length > 60 ? d.text.slice(0, 60) + "…" : d.text}"

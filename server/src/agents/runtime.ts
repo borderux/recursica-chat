@@ -109,7 +109,8 @@ export class AgentWorker {
       return;
     }
     this.flushStream();
-    const e: ActivityEntry = { ts: now(), kind, text };
+    // each entry keeps its chat, in memory as on disk, so GET /api/agents/:id/activity shows each person only the chats they can see
+    const e: ActivityEntry = { ts: now(), kind, text, chatId };
     this.status.heartbeat = e.ts;
     this.activity.push(e);
     if (this.activity.length > 500) this.activity.splice(0, this.activity.length - 500);
@@ -126,7 +127,7 @@ export class AgentWorker {
   }
   private log(entry: Omit<ActivityEntry, "ts">, chatId = this.activeChat ?? ""): void {
     this.flushStream();
-    const e: ActivityEntry = { ts: now(), ...entry, text: entry.text.slice(0, 4000) };
+    const e: ActivityEntry = { ts: now(), ...entry, text: entry.text.slice(0, 4000), chatId };
     this.status.heartbeat = e.ts;
     this.activity.push(e);
     if (this.activity.length > 500) this.activity.splice(0, this.activity.length - 500);

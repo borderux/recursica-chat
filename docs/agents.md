@@ -193,7 +193,7 @@ On the agent's profile:
 
 | Control | What it does |
 |---|---|
-| Watch | Live view of messages, thoughts, tool calls, plans, usage and errors. Kept in `session.log.jsonl`. |
+| Watch | Live view of messages, thoughts, tool calls, plans, usage and errors, from the chats you can see. Kept in `session.log.jsonl`. Open it from the agent's profile, or from any chat the agent is in: the chat's Watch button, the agent's row in the chat's info, or Watch on one of its messages. Opened from a chat, it shows that chat's turns first, with a switch to every chat you can see. |
 | Pause | Stops the process. Nothing is lost. The next message routed to the agent starts it again. |
 | Wake | Starts the process now. |
 | Restart | Stops and starts the process. |

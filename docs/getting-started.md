@@ -109,7 +109,7 @@ Open the agent and send it a message. This opens a one-to-one chat (a DM). In a 
 
 The first reply can take a few seconds while the engine starts. Opening a chat already starts its agents in the background, so they are usually ready by the time you finish typing. Replies render as Markdown.
 
-To see what the agent is doing step by step, open its profile and select **Watch**.
+To see what the agent is doing step by step, select **Watch** in the chat, on one of its messages, or on its profile.
 
 ## Groups
 
