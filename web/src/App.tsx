@@ -17,6 +17,7 @@ import { SettingsScreen } from "./screens/Settings.tsx";
 import { SearchScreen } from "./screens/Search.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
+import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 
 interface Boot {
   setupNeeded: boolean;
@@ -26,6 +27,8 @@ interface Boot {
   hosted?: { signInUrl: string } | null;
   google?: boolean;
   passwordSignIn?: "all" | "members" | "off";
+  /** direct messages to agents, on or off for the server (server/src/agentdms.ts) */
+  agentDirectMessages?: boolean;
 }
 
 export function App() {
@@ -38,6 +41,7 @@ export function App() {
       .get<Boot>("/api/state")
       .then((b) => {
         setErr("");
+        setAgentDirectMessages(b.agentDirectMessages);
         setBoot(b);
       })
       .catch((e) => {

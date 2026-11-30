@@ -27,6 +27,7 @@ import { APP_CATALOG, preset, presetConfig, checkPreset } from "./apps.ts";
 import { registerArchive, TASK_STATUSES } from "./archive.ts";
 import { registerBoard } from "./board.ts";
 import { registerTaskSettings } from "./tasksettings.ts";
+import { agentDirectMessages, DM_CLOSED, NEW_DM_OFF, personMayWrite } from "./agentdms.ts";
 import { registerTaskRules } from "./taskrules.ts";
 import { registerUploads } from "./uploads.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
@@ -149,6 +150,8 @@ export function buildApi(app: App): Hono<Env> {
       // sign-in with Google (owners and admins), and who may still use a password
       google: !!googleConfig(),
       passwordSignIn: passwordSignIn(),
+      // direct messages to agents, on or off for the server (agentdms.ts)
+      agentDirectMessages: agentDirectMessages(),
     });
   });
 
@@ -531,7 +534,10 @@ export function buildApi(app: App): Hono<Env> {
   api.post("/api/chats", async (c) => {
     const u = c.get("user");
     const b = await c.req.json();
-    if (b.dmAgent) return c.json({ chat: svc.chat(svc.dmWith(u.id, String(b.dmAgent))) });
+    if (b.dmAgent) {
+      if (!agentDirectMessages()) throw new HttpError(403, NEW_DM_OFF);
+      return c.json({ chat: svc.chat(svc.dmWith(u.id, String(b.dmAgent))) });
+    }
     const members = [{ type: "user" as const, id: u.id }];
     for (const uid of b.users ?? []) if (userById(uid)) members.push({ type: "user", id: uid });
     for (const aid of b.agents ?? []) if (svc.agent(aid)) members.push({ type: "agent", id: svc.agent(aid)!.id } as any);
@@ -567,6 +573,7 @@ export function buildApi(app: App): Hono<Env> {
     const u = c.get("user");
     const chat = canSee(u, c.req.param("id"));
     if (chat.archivedAt) throw new HttpError(409, "This chat is archived. Restore it to write in it.");
+    if (!personMayWrite(chat)) throw new HttpError(403, DM_CLOSED);
     if (chat.kind === "agents" && !svc.isMember(chat.id, "user", u.id)) svc.addMember(chat.id, "user", u.id); // stepping in
     const b = await c.req.json();
     const body = String(need(b.body, "message")).slice(0, 20000);

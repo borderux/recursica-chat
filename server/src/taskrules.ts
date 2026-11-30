@@ -19,6 +19,7 @@
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import { driverOf, serviceByName, serviceCanRedo, setServiceRedo } from "./serviceaccounts.ts";
+import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
 
 type Status = "todo" | "working" | "needs_you" | "checking" | "done" | "cancelled";
 interface TaskLike {
@@ -97,6 +98,7 @@ export function registerTaskRules(api: Hono<any>, app: App, can: { isAdmin: (u: 
       if (!a) throw new Refusal(409, "The agent that ran this task is gone, so no one can redo it.");
       const chat = svc.chat(t.chatId);
       if (!chat || chat.archivedAt) throw new Refusal(409, "This chat is archived. Restore it to write in it.");
+      if (!personMayWrite(chat)) throw new Refusal(403, DM_CLOSED);
       if (!svc.chatAgents(chat.id).some((x) => x.id === a.id)) throw new Refusal(409, `${a.name} isn't in this chat any more, so it can't redo the task.`);
       const sid = driverOf(db, a.id);
       if (sid && !serviceCanRedo(db, sid)) throw new Refusal(409, cantRedo(a.name));

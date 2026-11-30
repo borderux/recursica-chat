@@ -16,6 +16,7 @@
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import { now } from "./db.ts";
+import { agentDirectMessages } from "./agentdms.ts";
 
 export const TASK_STATUSES: readonly string[] = ["todo", "working", "needs_you", "checking", "done", "cancelled"];
 
@@ -58,7 +59,8 @@ export function setArchived(app: App, kind: ArchiveKind, id: string, archive: bo
   if (kind === "chat") {
     const c = svc.chat(id);
     if (!c) throw new ArchiveRefusal(404, "no such chat");
-    if (c.kind === "dm") throw new ArchiveRefusal(409, "a direct chat with an agent can't be archived: it opens again whenever someone writes to the agent");
+    // with direct messages to agents off, one no longer opens again by itself (agentdms.ts)
+    if (c.kind === "dm" && agentDirectMessages()) throw new ArchiveRefusal(409, "a direct chat with an agent can't be archived: it opens again whenever someone writes to the agent");
     const n = Number(
       db.prepare(`UPDATE chats SET archived_at = ?, archived_by = ? WHERE id = ? AND archived_at IS ${archive ? "" : "NOT "}NULL`).run(at, who, id).changes,
     );
