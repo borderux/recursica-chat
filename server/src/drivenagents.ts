@@ -57,6 +57,7 @@ import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, s
 import { parseProgress } from "./taskprogress.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
 import { registerServicePlans } from "./serviceplans.ts";
+import { forService } from "./verifieddomain.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
 const STATES = ["pending", "taken", "done", "declined"] as const;
@@ -535,7 +536,9 @@ export class DrivenAgents {
         if (!drivenAgents(this.app.db, s.id).some((a) => a.id === e.agentId)) return;
         if (e.type === "agent_status") return void send({ ...e, status: statusSeenBy(e.status, sees) });
       }
-      if (eventVisible(e, { userId: "", isAdmin: false, seesChat: sees })) send(e);
+      if (!eventVisible(e, { userId: "", isAdmin: false, seesChat: sees })) return;
+      // a person's comment carries their verified domain, for services only (verifieddomain.ts)
+      send(e.type === "task_comment" ? { ...e, comment: forService(this.app.db, e.comment as any) } : e);
     });
     // a token that is replaced or revoked closes the socket within a minute
     const check = setInterval(() => {

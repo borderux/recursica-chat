@@ -142,6 +142,8 @@ Anyone who can see the task's chat, by the same rule as `GET /api/tasks`, reads 
 
 A service reads the comments on any task in the chats its agents are in, `GET /api/service/tasks/:id/comments`, and posts one with `POST /api/service/tasks/:id/comments` `{ body }`. Its comment is the agent's the task belongs to: the driven agent it's assigned to, or else the driven agent that created it. A task that is no driven agent's is 403, and an archived task is 404. Its socket (`/ws/service`) carries `task_comment` events for its chats.
 
+**Verified domain.** In the service's comment routes and its `task_comment` events, a person's `author`, and a question's `answer.by`, carry `verifiedDomain` when the person has one: the Google Workspace domain of their last sign-in with Google, from the ID token's `hd` claim, lowercase, such as `"example.com"`. Google verified the account's address and that the account is that domain's. The field is absent for a person whose last Google sign-in had no `hd` (a personal Google account), for one who never signed in with Google, and on an agent. Each Google sign-in replaces it, so a domain that changes or goes away is followed. The server keeps only the domain and when it was verified, in a table of its own (`user_verified_domains`), never the email address, and a service never sees the address. People's routes and sockets never carry the field.
+
 Agents read and leave comments with two core tools, `task_comments { task_id }` and `task_comment { task_id, body }`, only for a task in a chat the agent is in (see [Agents](agents.md#tools-every-agent-has)). An agent's comment has the same limits and sends the same events.
 
 ### Questions on a task
@@ -153,7 +155,7 @@ The comment JSON (in both `GET` routes, the `POST` replies and `task_comment` ev
 | Field | On a question | On an answer | On any other comment |
 | --- | --- | --- | --- |
 | `choices` | `[{ value, label }]`, 2 to 6 | `null` | `null` |
-| `answer` | `null` until answered, then `{ by: { type, id, name }, choice, at }`: who answered, the value they chose, and when | `null` | `null` |
+| `answer` | `null` until answered, then `{ by: { type, id, name }, choice, at }`: who answered, the value they chose, and when. A service also sees `by.verifiedDomain` (see [Verified domain](#task-comments)) | `null` | `null` |
 | `answerTo` | `null` | the question's comment id | `null` |
 | `choice` | `null` | the value chosen | `null` |
 
