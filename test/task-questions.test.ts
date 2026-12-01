@@ -93,7 +93,7 @@ test("a service asks, a person answers once, and the service reads the answer", 
       {
         id: "",
         taskId: s.task.id,
-        author: { type: "agent", id: s.designer.id, name: "Designer" },
+        author: { type: "agent", id: s.designer.id, name: "Designer", handle: "designer" },
         body: "The second section failed twice. What next?",
         createdAt: 0,
         deleted: false,
@@ -117,14 +117,14 @@ test("a service asks, a person answers once, and the service reads the answer", 
     assert.ok(/^tcm_/.test(ans.id));
     assert.deepEqual(
       { ...ans, id: "", createdAt: 0 },
-      { id: "", taskId: s.task.id, author: { type: "user", id: s.b.id, name: "Person B" }, body: "Leave it out", createdAt: 0, deleted: false, choices: null, answerTo: q.id, choice: "leave-out", answer: null },
+      { id: "", taskId: s.task.id, author: { type: "user", id: s.b.id, name: "Person B", handle: "person-b" }, body: "Leave it out", createdAt: 0, deleted: false, choices: null, answerTo: q.id, choice: "leave-out", answer: null },
       "an answer: a comment from the person, its body the label",
     );
     assert.ok(ans.createdAt >= before);
 
     const read = await s.service("GET", `/api/service/tasks/${s.task.id}/comments`);
     assert.equal(read.status, 200);
-    assert.deepEqual(read.json.comments, [{ ...q, answer: { by: { type: "user", id: s.b.id, name: "Person B" }, choice: "leave-out", at: ans.createdAt } }, ans], "the service reads the question with its answer, then the answer");
+    assert.deepEqual(read.json.comments, [{ ...q, answer: { by: { type: "user", id: s.b.id, name: "Person B", handle: "person-b" }, choice: "leave-out", at: ans.createdAt } }, ans], "the service reads the question with its answer, then the answer");
     assert.deepEqual((await s.a.c.get(`/api/tasks/${s.task.id}/comments`)).json.comments, read.json.comments, "people read the same");
 
     const t = h.app.svc.task(s.task.id);
@@ -322,7 +322,7 @@ test("events: the question; then the answer, the question with its answer, and t
     const ans = (await s.a.c.post(`/api/tasks/${s.task.id}/comments/${q.id}/answer`, { choice: "write-again" })).json.comment;
     await waitFor(() => people.some((e) => e.type === "task" && e.task.id === s.task.id && e.task.openQuestions === 0), "the task event with openQuestions 0");
     const after = people.slice(people.findIndex((e) => e.type === "task" && e.task.openQuestions === 1) + 1).filter((e) => e.type === "task_comment" || e.type === "task");
-    const answered = { ...q, answer: { by: { type: "user", id: s.a.id, name: "Person A" }, choice: "write-again", at: ans.createdAt } };
+    const answered = { ...q, answer: { by: { type: "user", id: s.a.id, name: "Person A", handle: "person-a" }, choice: "write-again", at: ans.createdAt } };
     assert.deepEqual(
       after.map((e) => (e.type === "task" ? ["task", e.task.openQuestions, e.task.commentCount, e.task.status] : ["task_comment", e.comment])),
       [
@@ -349,7 +349,7 @@ test("deletes: an answer is deleted like any comment and its question stays answ
     assert.equal((await s.a.c.del(`/api/tasks/${s.task.id}/comments/${ans.id}`)).status, 403, "another member can't delete it");
     assert.equal((await s.b.c.del(`/api/tasks/${s.task.id}/comments/${ans.id}`)).status, 204, "its author can");
     const [qj, aj] = (await s.service("GET", `/api/service/tasks/${s.task.id}/comments`)).json.comments;
-    assert.deepEqual(qj.answer, { by: { type: "user", id: s.b.id, name: "Person B" }, choice: "stop-set", at: ans.createdAt }, "still answered");
+    assert.deepEqual(qj.answer, { by: { type: "user", id: s.b.id, name: "Person B", handle: "person-b" }, choice: "stop-set", at: ans.createdAt }, "still answered");
     assert.deepEqual([aj.deleted, aj.body, aj.answerTo, aj.choice], [true, "", q.id, "stop-set"], "the deleted answer keeps what it answered");
     assert.equal(h.app.svc.task(s.task.id).openQuestions, 0, "not reopened");
     assert.equal((await s.a.c.post(`/api/tasks/${s.task.id}/comments/${q.id}/answer`, { choice: "leave-out" })).status, 409, "and can't be answered again");
@@ -444,7 +444,7 @@ test("an older task_comments table gains the columns in place, once", () => {
     const again = openDb(path);
     assert.equal(commentsOf(again, "t_1").length, 3, "opening it again changes nothing");
     assert.equal(cols(again).length, 11);
-    assert.deepEqual(commentsOf(again, "t_1")[1].answer, { by: { type: "user", id: "u_1", name: "" }, choice: "yes", at: 30 });
+    assert.deepEqual(commentsOf(again, "t_1")[1].answer, { by: { type: "user", id: "u_1", name: "", handle: "" }, choice: "yes", at: 30 });
     again.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });

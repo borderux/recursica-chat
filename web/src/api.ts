@@ -170,7 +170,7 @@ export interface Task {
 export interface TaskComment {
   id: string;
   taskId: string;
-  author: { type: "user" | "agent"; id: string; name: string };
+  author: { type: "user" | "agent"; id: string; name: string; handle?: string };
   body: string;
   createdAt: number;
   deleted: boolean;

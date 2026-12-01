@@ -52,7 +52,8 @@ export interface Choice {
   value: string;
   label: string;
 }
-type Author = { type: "user" | "agent"; id: string; name: string };
+/** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
+type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
 
 export interface TaskComment {
   id: string;
@@ -146,7 +147,16 @@ function authorName(db: DB, type: string, aid: string): string {
   return typeof r?.name === "string" ? r.name : "";
 }
 
-const authorOf = (db: DB, type: string, aid: string): Author => ({ type: type as Author["type"], id: aid, name: authorName(db, type, aid) });
+/** A person's username, or an agent's handle: "" when there's none. */
+function authorHandle(db: DB, type: string, aid: string): string {
+  if (type === "agent") {
+    const r = db.prepare("SELECT handle FROM agents WHERE id = ?").get(aid) as any;
+    return typeof r?.handle === "string" ? r.handle : "";
+  }
+  return personHandle(db, aid) ?? "";
+}
+
+const authorOf = (db: DB, type: string, aid: string): Author => ({ type: type as Author["type"], id: aid, name: authorName(db, type, aid), handle: authorHandle(db, type, aid) });
 
 /** A comment row as JSON. `answerRow` is a question's answer row, if it has one (deleted or not). */
 function toJson(db: DB, r: any, answerRow?: any): TaskComment {

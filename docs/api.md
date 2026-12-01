@@ -134,7 +134,7 @@ Every task in the task routes, the Board, the `task` events and the service's ta
 
 A task's comments are short plain-text notes kept with the task. The server keeps them in a table of its own (`task_comments`).
 
-- `GET /api/tasks/:id/comments`: `{ comments: [{ id, taskId, author: { type, id, name }, body, createdAt, deleted, choices, answerTo, choice, answer }] }`, oldest first. `author.type` is `user` or `agent`. The last four are for [questions](#questions-on-a-task) and are `null` on an ordinary comment.
+- `GET /api/tasks/:id/comments`: `{ comments: [{ id, taskId, author: { type, id, name, handle }, body, createdAt, deleted, choices, answerTo, choice, answer }] }`, oldest first. `author.type` is `user` or `agent`; `author.handle` is how people mention the author, a person's username or an agent's handle (`""` if unknown), and a question's `answer.by` has it too. The last four are for [questions](#questions-on-a-task) and are `null` on an ordinary comment.
 - `POST /api/tasks/:id/comments` `{ body }`: 201 with `{ comment }`. The body is trimmed and must be 1 to 4000 characters; anything else is 400.
 - `DELETE /api/tasks/:id/comments/:cid`: 204. Only the comment's author, or an admin (admin or owner), may delete one; anyone else gets 403. A comment that isn't on that task is 404. There are no edits. A deleted comment stays in the list with `deleted: true` and an empty `body`, and its text is cleared in the table.
 
