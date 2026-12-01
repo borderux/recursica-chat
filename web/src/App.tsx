@@ -16,6 +16,7 @@ import { ProfileScreen, WatchScreen, AddAgentScreen } from "./screens/Agent.tsx"
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SearchScreen } from "./screens/Search.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
+import { PlanGroupNaming } from "./ui/plangroupnaming.tsx";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 
@@ -198,6 +199,7 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
       </RailFrame>
       {children}
       <Reconnecting />
+      <PlanGroupNaming />
       {lowCredits && !noteHidden && (
         <div className="credit-note" role="status">
           <span>{lowCredits.empty ? "AI credits are used up." : `AI credits are running low: ${Math.round(lowCredits.usedPct)}% used.`}</span>

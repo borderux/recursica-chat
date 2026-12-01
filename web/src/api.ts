@@ -232,4 +232,17 @@ export type BusEvent =
   | { type: "chat"; chat: Chat }
   | { type: "delivery"; delivery: Delivery }
   | { type: "person"; userId: string; deactivated: boolean }
-  | { type: "plan_group"; chatId: string; groupId: string };
+  | { type: "plan_group"; chatId: string; groupId: string }
+  | { type: "plan_group_naming"; userId: string; naming: PlanGroupNaming };
+
+/** A person asked to name a plan group their message started (server/src/plangroupnaming.ts). */
+export interface PlanGroupNaming {
+  groupId: string;
+  name: string;
+  suggested: string;
+  messageId: string;
+  chatId: string;
+  excerpt: string;
+  createdAt: number;
+  state: "pending" | "answered";
+}
