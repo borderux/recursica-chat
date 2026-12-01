@@ -10,7 +10,7 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
-import { COLUMNS, boardUrl, cardAgent, dropStatus, filterCount, readQuery, readTask, writeQuery, type BoardQuery, type ColumnKey, type Status } from "../board.ts";
+import { COLUMNS, boardUrl, cardAgent, dropStatus, filterCount, planOptions, readQuery, readTask, writeQuery, type BoardQuery, type ColumnKey, type PlanInfo, type Status } from "../board.ts";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
@@ -22,6 +22,7 @@ import "../board.css";
 interface BoardData {
   tasks: Task[];
   plans: Record<string, string>;
+  planInfo?: Record<string, PlanInfo>;
   options: { agents: string[]; chats: string[]; people: string[]; plans: string[] };
   doneSince: number;
   doneHidden: number;
@@ -240,7 +241,8 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
     ["agent", "Agent", "All agents", byName(o.agents.map((id) => [id, agent(id)?.name ?? "An agent"]))],
     ["chat", "Chat", "All chats", byName(o.chats.map((id) => [id, chatName(id)]))],
     ["person", "Person", "Everyone", byName(o.people.map((id) => [id, who(id)]))],
-    ["plan", "Plan", "All plans", byName(o.plans.map((id) => [id, data?.plans[id] ?? "A plan"]))],
+    // plans newest first, as the server orders them, each with its agent and start
+    ["plan", "Plan", "All plans", planOptions(o.plans, data?.plans ?? {}, data?.planInfo ?? {}, (id) => agent(id)?.name ?? "An agent", dayLabel)],
   ];
   return (
     <>
