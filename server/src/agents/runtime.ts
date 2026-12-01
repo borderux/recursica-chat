@@ -54,6 +54,7 @@ export class AgentWorker {
   private stopping = false;
   private idleTimer?: NodeJS.Timeout;
   private replyBuf = new Map<string, string>(); // sessionId -> reply text
+  private sessionChats = new Map<string, string>(); // sessionId -> its chat, a turn's own fresh session too
   private activeSession?: string;
   private activeChat?: string;
   private activity: ActivityEntry[] = [];
@@ -99,8 +100,7 @@ export class AgentWorker {
   }
   /** Streamed text arrives a few tokens at a time. Consecutive chunks of the same kind become one entry. */
   private streaming: { e: ActivityEntry; chatId: string } | null = null;
-  private chunk(kind: "message" | "thought", text: string): void {
-    const chatId = this.activeChat ?? "";
+  private chunk(kind: "message" | "thought", text: string, chatId = this.activeChat ?? ""): void {
     const s = this.streaming;
     if (s && s.e.kind === kind && s.chatId === chatId && s.e.text.length + text.length <= 4000) {
       s.e.text += text;
@@ -279,6 +279,7 @@ export class AgentWorker {
     this.proc = undefined;
     this.sessions.forEach((s) => this.rt.gateway.revoke(s.token));
     this.sessions.clear(); // engine session ids are kept in the db and re-loaded on restart
+    this.sessionChats.clear();
     this.rt.modelProxy.revoke(this.modelToken);
     this.modelToken = "";
     if (this.stopping) {
@@ -386,10 +387,12 @@ export class AgentWorker {
     let primed = false;
     if (stored && (await conn.loadSession(stored.engine_session_id, cwd, mcp))) {
       sessionId = stored.engine_session_id;
+      this.sessionChats.set(sessionId, chatId);
       primed = true;
       this.log({ kind: "lifecycle", text: "resumed earlier session" }, chatId);
     } else {
       sessionId = await conn.newSession(cwd, mcp);
+      this.sessionChats.set(sessionId, chatId);
       if (fresh) {
         this.log({ kind: "lifecycle", text: "a session of its own for this turn, with no history" }, chatId);
         return { sessionId, token: tok, primed: false, lastSeenTs: now() };
@@ -514,7 +517,7 @@ export class AgentWorker {
       }
       if (r.stopReason === "cancelled") {
         this.svc.setDeliveryState(d.id, "failed", "cancelled");
-        this.log({ kind: "lifecycle", text: "turn cancelled" });
+        this.log({ kind: "lifecycle", text: "turn cancelled" }, d.chatId);
       } else {
         if (textCall && quiet) this.log({ kind: "error", text: "the reply was a tool call written as text, so nothing ran" }, d.chatId);
         else if (textCall)
@@ -560,7 +563,10 @@ export class AgentWorker {
       this.flushStream();
       this.replyBuf.delete(session.sessionId);
       // a session of its own ends with its turn: its token stops working, and nothing keeps it
-      if (marked?.fresh) this.rt.gateway.revoke(session.token);
+      if (marked?.fresh) {
+        this.rt.gateway.revoke(session.token);
+        this.sessionChats.delete(session.sessionId);
+      }
       this.activeSession = undefined;
       this.svc.bus.emitEvent({ type: "typing", chatId: d.chatId, agentId: a.id, on: false });
       if (this.conn && !this.conn.isClosed) this.setState("idle");
@@ -633,35 +639,44 @@ export class AgentWorker {
   }
 
   // ---------------------------------------------------------------- engine events
+  /**
+   * The chat an engine session belongs to: its own chat, found by the session's id, so an update that
+   * arrives after its turn ended still names it. Else the chat of the turn running now, or "" for none.
+   */
+  private chatOfSession(sessionId: string): string {
+    return this.sessionChats.get(sessionId) ?? this.activeChat ?? "";
+  }
+
   private onUpdate(sessionId: string, u: any): void {
     if (!u) return;
+    const chatId = this.chatOfSession(sessionId);
     switch (u.sessionUpdate) {
       case "agent_message_chunk":
         if (u.content?.type === "text") {
           this.replyBuf.set(sessionId, (this.replyBuf.get(sessionId) ?? "") + u.content.text);
-          this.chunk("message", u.content.text);
+          this.chunk("message", u.content.text, chatId);
         }
         break;
       case "agent_thought_chunk":
-        if (u.content?.type === "text") this.chunk("thought", u.content.text);
+        if (u.content?.type === "text") this.chunk("thought", u.content.text, chatId);
         break;
       case "tool_call":
-        this.log({ kind: "tool", text: u.title ?? "tool", status: u.status ?? "pending", toolCallId: u.toolCallId, toolKind: u.kind });
+        this.log({ kind: "tool", text: u.title ?? "tool", status: u.status ?? "pending", toolCallId: u.toolCallId, toolKind: u.kind }, chatId);
         if (this.status.state === "working") this.setState("working", u.title ?? this.status.detail, this.activeChat);
         break;
       case "tool_call_update":
-        this.log({ kind: "tool", text: u.title ?? "", status: u.status ?? "", toolCallId: u.toolCallId, toolKind: u.kind });
+        this.log({ kind: "tool", text: u.title ?? "", status: u.status ?? "", toolCallId: u.toolCallId, toolKind: u.kind }, chatId);
         break;
       case "plan":
         this.log({
           kind: "plan",
           text: (u.entries ?? []).map((e: any) => `${e.status === "completed" ? "[x]" : e.status === "in_progress" ? "[~]" : "[ ]"} ${e.content}`).join("\n"),
-        });
+        }, chatId);
         break;
       case "usage_update": {
         const amount = Number(u.cost?.amount ?? 0);
         if (amount > 0) this.rt.svc.addUsage(this.agentId, 0, Math.round(amount * 1_000_000));
-        this.log({ kind: "usage", text: `${u.used ?? 0} / ${u.size ?? 0} tokens${amount ? ` · $${amount.toFixed(4)}` : ""}` });
+        this.log({ kind: "usage", text: `${u.used ?? 0} / ${u.size ?? 0} tokens${amount ? ` · $${amount.toFixed(4)}` : ""}` }, chatId);
         break;
       }
       default:

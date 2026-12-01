@@ -10,7 +10,10 @@
 //   - memory: a chat's memory stays with the people in that chat, like GET /api/memories. Team and
 //     agent memories go to everyone.
 //   - agent_status: everyone sees whether an agent is busy, but the detail (the start of the message
-//     the agent is working on) and the chat go only to people who can see that chat.
+//     the agent is working on) and the chat go only to people who can see that chat. A status with
+//     no chat, such as an engine's crash, keeps its detail for admins only.
+// An agent_activity entry names the chat it happened in. One with no chat, engine output outside any
+// turn, goes to admins only, like GET /api/agents/:id/activity.
 import type { AgentStatus, BusEvent } from "./bus.ts";
 
 export interface Viewer {
@@ -22,17 +25,17 @@ export interface Viewer {
 
 /** The event as this person may see it, or null for none of it. */
 export function eventFor(e: BusEvent, v: Viewer): BusEvent | null {
-  if (e.type === "agent_status") return { ...e, status: statusSeenBy(e.status, v.seesChat) };
+  if (e.type === "agent_status") return { ...e, status: statusSeenBy(e.status, v.seesChat, v.isAdmin) };
   return eventVisible(e, v) ? e : null;
 }
 
 /**
  * An agent's status as one person may see it. Busy or idle goes to everyone. The detail and the
- * chat go only to people who can see the chat the agent is working in. The REST routes that return
- * an agent use this too (api.ts).
+ * chat go only to people who can see the chat the agent is working in. A status with no chat keeps
+ * its detail for admins only. The REST routes that return an agent use this too (api.ts).
  */
-export function statusSeenBy(status: AgentStatus, seesChat: (chatId: string) => boolean): AgentStatus {
-  if (!status.chatId || seesChat(status.chatId)) return status;
+export function statusSeenBy(status: AgentStatus, seesChat: (chatId: string) => boolean, isAdmin = false): AgentStatus {
+  if (status.chatId ? seesChat(status.chatId) : isAdmin || !status.detail) return status;
   const { chatId: _hidden, ...rest } = status;
   return { ...rest, detail: "" };
 }
@@ -42,6 +45,8 @@ export function eventVisible(e: BusEvent, v: Viewer): boolean {
   switch (e.type) {
     case "chat":
       return v.seesChat(String((e.chat as any)?.id ?? ""));
+    case "agent_activity":
+      return e.chatId ? v.seesChat(e.chatId) : v.isAdmin;
     case "delivery":
       return v.seesChat(String((e.delivery as any)?.chatId ?? ""));
     case "approval": {
