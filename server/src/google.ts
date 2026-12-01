@@ -23,6 +23,9 @@
 //
 // Sign-in only finds an existing account by email: an owner or admin, or anyone whose email is in
 // CIRCLECHAT_GOOGLE_DOMAIN, whatever their role. It never creates an account.
+//
+// Each sign-in records the token's verified Workspace domain (`hd`), or none, for services to see on
+// the person's comments and answers (verifieddomain.ts). Never the email address.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
@@ -31,6 +34,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { allowedOrigins } from "./origin.ts";
 import { refreshPhoto, type Db } from "./profile.ts";
 import { isDeactivated } from "./deactivate.ts";
+import { recordVerifiedDomain } from "./verifieddomain.ts";
 
 export type PasswordSignIn = "all" | "members" | "off";
 
@@ -228,6 +232,7 @@ export function registerGoogleSignIn(api: Hono<any>, deps: GoogleDeps): void {
     if (isDeactivated(deps.db as any, u.id)) return fail(c, "deactivated");
     deleteCookie(c, FLOW_COOKIE, { path: "/auth/google" });
     deps.login(c, u.id);
+    recordVerifiedDomain(deps.db, u.id, claims.hd);
     // a copy of their Google photo (profile.ts): bounded in time, and it never stops the sign-in
     await refreshPhoto(deps.db, u.id, claims.picture);
     return c.redirect("/", 302);

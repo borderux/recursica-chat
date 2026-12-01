@@ -40,6 +40,7 @@ import { now } from "./db.ts";
 import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import { personHandle } from "./profile.ts";
+import { forService } from "./verifieddomain.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 
 export const MAX_COMMENT = 4000;
@@ -351,6 +352,7 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
  * chats its agents are in, drivenagents.ts). An archived task is 404, as for people. A comment from a
  * service is the driven agent's the task belongs to: the agent it's assigned to, or else the one that
  * created it. A task that is no driven agent's is 403. With `choices`, the comment is a question.
+ * A person's comment or answer carries their verified domain, for services only (verifieddomain.ts).
  */
 export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (serviceId: string) => Set<string>): void {
   const { db, svc } = app;
@@ -363,7 +365,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
   api.get("/api/service/tasks/:id/comments", (c) =>
     answer(c, () => {
       const t = serviceTask(me(c), c.req.param("id"));
-      return c.json({ comments: commentsOf(db, t.id) });
+      return c.json({ comments: commentsOf(db, t.id).map((x) => forService(db, x)) });
     }),
   );
   api.post("/api/service/tasks/:id/comments", async (c) => {
@@ -375,7 +377,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      return c.json({ comment: addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices) }, 201);
+      return c.json({ comment: forService(db, addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices)) }, 201);
     });
   });
 }
