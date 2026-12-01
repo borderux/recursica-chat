@@ -124,6 +124,17 @@ test("the keyboard answers: Tab to a choice and Enter; then Answered by, the but
   assert.equal(await page.$eval(`${DIALOG} [data-comment="${ids.q1}"] .tq-above`, (e) => (e as HTMLElement).innerText), "Answered above.");
 });
 
+test("closed and opened again before the next question: the answered question stays, with a note, and no Answer box", async () => {
+  await page.keyboard.press("Escape");
+  await waitClosed("closed");
+  await page.click(`[data-task="${ids.draft}"] .board-card-t b`);
+  await waitOpen("opened again");
+  await page.waitForSelector(`${DIALOG} .bt-question [data-question="${ids.q1}"]`, { timeout: 10_000 });
+  assert.equal(await state(ids.q1), "Answered by @person-b: Leave it out");
+  assert.equal(await page.$eval(`${DIALOG} .bt-question .tq-next`, (e) => (e as HTMLElement).innerText), "Designer has the answer. The next question is on its way.");
+  assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no free-text Answer box");
+});
+
 test("someone else's question and answer arrive live", async () => {
   ids.q2 = ask(ids.draft, "Should the headline stay short?", [
     { value: "short", label: "Keep it short" },

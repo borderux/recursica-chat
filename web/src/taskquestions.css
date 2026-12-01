@@ -10,6 +10,7 @@
 .tq-btn .i { width: 14px; height: 14px; flex: none; }
 .tq-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tq-state { color: var(--ink-2); overflow-wrap: anywhere; }
+.tq-next { margin: 6px 0 0; }
 
 @media (max-width: 600px) {
   .tq-btn { min-height: 44px; font-size: 15px; }

@@ -85,15 +85,16 @@ function ReopenButton({ t, className, onError }: { t: Task; className: string; o
 
 /**
  * The yellow box of a task that needs its person. A question with buttons waiting on it: that question
- * and its buttons; once it's answered, the same question under "Answered by", until the agent moves the
- * task on. No question: the Answer box. While a waiting question's comments load, nothing, never the
- * Answer box. `onQuestion` tells the window which question the box shows.
+ * and its buttons; once it's answered, the same question under "Answered by", with a note that the next
+ * one is on its way, until the agent asks again or moves the task on, also when the window opens again
+ * in between. No question: the Answer box. While the comments load, nothing, never the Answer box.
+ * `onQuestion` tells the window which question the box shows.
  */
 function NeedsYouBox({ t, handle, name, onQuestion }: { t: Task; handle: string; name: string; onQuestion: (id: string) => void }) {
-  const { list, setList, load } = useTaskComments(t.id);
+  const { list, setList, failed, load } = useTaskComments(t.id);
   const [shown, setShown] = useState("");
   const open = openQuestion(list);
-  const box = needsYouBox(list, shown, hasOpenQuestion(t));
+  const box = needsYouBox(list, shown, hasOpenQuestion(t), failed);
   const q = box && "question" in box ? box.question : undefined;
   useEffect(() => {
     if (open && open.id !== shown) setShown(open.id);
