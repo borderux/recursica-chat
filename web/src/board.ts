@@ -83,3 +83,22 @@ export function boardUrl(q: BoardQuery, id = ""): string {
   if (!id) return `/board${s}`;
   return `/board${s ? `${s}&` : "?"}task=${encodeURIComponent(id)}`;
 }
+
+/** A plan's agent and start, from its plan card (server/src/board.ts). */
+export interface PlanInfo {
+  agentId: string;
+  startedAt: number;
+}
+
+/**
+ * The plan menu's entries, in the order given (the server sends the newest first): each plan's title,
+ * its agent and its start, so two plans of the same name tell apart. `agentName` and `when` are the
+ * screen's own: the agent's name, and a time as the app writes it.
+ */
+export function planOptions(ids: string[], titles: Record<string, string>, info: Record<string, PlanInfo>, agentName: (id: string) => string, when: (ts: number) => string): [string, string][] {
+  return ids.map((id) => {
+    const i = info[id];
+    const parts = [titles[id] || "A plan", i?.agentId ? agentName(i.agentId) : "", i?.startedAt ? when(i.startedAt) : ""].filter(Boolean);
+    return [id, parts.join(" · ")];
+  });
+}

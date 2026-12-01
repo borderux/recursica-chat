@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import WebSocket from "ws";
 import { startApp, setupOwner, mockAgent, Client, waitFor, type Harness } from "./helpers.ts";
 import { boardFor, DONE_WINDOW_MS } from "../server/src/board.ts";
-import { COLUMNS, cardAgent, columnOf, dropStatus, filterCount, readQuery, writeQuery } from "../web/src/board.ts";
+import { COLUMNS, cardAgent, columnOf, dropStatus, filterCount, readQuery, writeQuery, planOptions } from "../web/src/board.ts";
 
 test("columns: 2.0's six states in four columns, and where a dropped card goes", () => {
   assert.deepEqual(
@@ -179,6 +179,38 @@ test("the filters: agent, chat, person and plan, alone and together", async () =
     assert.deepEqual(new Set(r.options.agents), new Set([s.designer.id, s.writer.id]));
     assert.deepEqual(new Set(r.options.people), new Set([s.a.id, s.ownerId]));
     assert.deepEqual(r.options.plans, ["plan_launch"], "a plan with no title they may see isn't offered");
+  } finally {
+    await h.close();
+  }
+});
+
+test("the plan menu: newest plan first, each with its agent and start, so two plans of one name tell apart", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const svc = h.app.svc;
+    // two more plans named like the first, in chats Person A may see: one started later, one earlier (in the
+    // agents' chat, which has no message yet: insertMessage keeps a chat's times rising)
+    const later = Date.now() + 60_000;
+    const earlier = 1_000;
+    for (const [chatId, planId, agentId, ts] of [[s.shared.id, "plan_launch_2", s.designer.id, later], [s.agentsOnly, "plan_launch_0", s.writer.id, earlier]] as const) {
+      const step = svc.createTask({ chatId, title: `Step of ${planId}`, assigneeType: "agent", assigneeId: agentId, planId, createdBy: agentId });
+      svc.insertMessage({ chatId, authorType: "agent", authorId: agentId, kind: "plan", body: "Launch plan", meta: { planId, steps: [step] }, ts });
+    }
+    const r = (await s.a.c.get("/api/board")).json;
+    const started = (id: string) => r.planInfo[id].startedAt;
+    assert.deepEqual(r.options.plans, [...r.options.plans].sort((x: string, y: string) => started(y) - started(x)), "newest first");
+    assert.deepEqual([r.options.plans[0], r.options.plans.at(-1)], ["plan_launch_2", "plan_launch_0"]);
+    assert.equal(started("plan_launch_2"), later);
+    assert.equal(r.planInfo.plan_launch_0.agentId, s.writer.id);
+    assert.equal(r.planInfo.plan_launch.agentId, s.designer.id, "the plan card's author is the plan's agent");
+    assert.ok(!("plan_secret" in r.planInfo), "nothing about a plan whose card they may not see");
+    // the menu's labels: the same title, told apart by agent and start
+    const labels = planOptions(r.options.plans, r.plans, r.planInfo, (id) => (id === s.designer.id ? "designer" : "another"), (ts) => `at ${ts}`);
+    assert.deepEqual(labels[0], ["plan_launch_2", `Launch plan · designer · at ${later}`]);
+    assert.equal(new Set(labels.map(([, l]) => l)).size, labels.length, "every label differs");
+    // a plan with no card info still has a label
+    assert.deepEqual(planOptions(["p"], {}, {}, () => "x", () => "y"), [["p", "A plan"]]);
   } finally {
     await h.close();
   }

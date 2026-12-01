@@ -5,6 +5,8 @@
 // - Who sees what: the same rule as GET /api/tasks. Tasks from the chats the person is in, plus the
 //   agents-only chats, which everyone may read. No admin override: the board is a person's own view.
 // - Plan titles come only from the plan cards in those same chats, and only from the task's own chat.
+//   The plan card also gives each plan's agent (its author) and start (its time). The plan menu lists
+//   the plans newest first.
 // - Filters: agent (assigned to it, or created by it), chat, person (assigned to them, or created by
 //   them) and plan. Done and cancelled tasks show the last 14 days by updated_at, unless done=all.
 // - Moving a card is PATCH /api/tasks/:id, with its own permission check. Nothing here writes.
@@ -27,12 +29,19 @@ export interface BoardData {
   tasks: any[];
   /** plan id to title, for the plans of the tasks this person may see */
   plans: Record<string, string>;
-  /** what the filter menus offer: drawn from every task on the board, before any filter */
+  /** plan id to its agent (the plan card's author; "" if a person posted it) and start (the card's time) */
+  planInfo: Record<string, PlanInfo>;
+  /** what the filter menus offer: drawn from every task on the board, before any filter; plans newest first */
   options: { agents: string[]; chats: string[]; people: string[]; plans: string[] };
   /** done and cancelled tasks updated before this are left out (0: none are) */
   doneSince: number;
   /** how many done and cancelled tasks the window left out */
   doneHidden: number;
+}
+
+export interface PlanInfo {
+  agentId: string;
+  startedAt: number;
 }
 
 const isFinished = (t: { status: string }) => t.status === "done" || t.status === "cancelled";
@@ -47,11 +56,14 @@ export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Da
 
   // plan titles: the plan card in the task's own chat, never one from another chat
   const plans: Record<string, string> = {};
-  const planCard = db.prepare("SELECT body FROM messages WHERE kind = 'plan' AND chat_id = ? AND json_extract(meta, '$.planId') = ? LIMIT 1");
+  const planInfo: Record<string, PlanInfo> = {};
+  const planCard = db.prepare("SELECT body, author_type, author_id, ts FROM messages WHERE kind = 'plan' AND chat_id = ? AND json_extract(meta, '$.planId') = ? ORDER BY ts LIMIT 1");
   for (const t of all) {
     if (!t.planId || t.planId in plans) continue;
     const r = planCard.get(t.chatId, t.planId) as any;
-    if (r) plans[t.planId] = String(r.body ?? "").slice(0, 200);
+    if (!r) continue;
+    plans[t.planId] = String(r.body ?? "").slice(0, 200);
+    planInfo[t.planId] = { agentId: r.author_type === "agent" ? String(r.author_id) : "", startedAt: Number(r.ts) };
   }
 
   const agentsOf = (t: any) => [t.assigneeType === "agent" ? t.assigneeId : "", agentIds.has(t.createdBy) ? t.createdBy : ""].filter(Boolean) as string[];
@@ -60,7 +72,7 @@ export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Da
     agents: [...new Set(all.flatMap(agentsOf))],
     chats: [...new Set(all.map((t) => t.chatId as string))],
     people: [...new Set(all.flatMap(peopleOf))],
-    plans: [...new Set(all.map((t) => t.planId as string).filter((p) => p && p in plans))],
+    plans: [...new Set(all.map((t) => t.planId as string).filter((p) => p && p in plans))].sort((x, y) => planInfo[y].startedAt - planInfo[x].startedAt),
   };
 
   const doneSince = f.done === "all" ? 0 : at - DONE_WINDOW_MS;
@@ -76,7 +88,7 @@ export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Da
     }
     return true;
   });
-  return { tasks, plans, options, doneSince, doneHidden };
+  return { tasks, plans, planInfo, options, doneSince, doneHidden };
 }
 
 export function registerBoard(api: Hono<any>, app: App): void {
