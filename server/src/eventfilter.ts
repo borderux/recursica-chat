@@ -55,6 +55,8 @@ export function eventVisible(e: BusEvent, v: Viewer): boolean {
       if (requester?.type === "user" && requester.id === v.userId) return true;
       return ap?.chatId ? v.seesChat(String(ap.chatId)) : v.isAdmin;
     }
+    case "plan_group_naming":
+      return e.userId === v.userId; // plangroupnaming.ts: only the person asked
     case "memory": {
       const m = e.memory as any;
       return m?.scope !== "chat" || v.seesChat(String(m.scopeId ?? ""));

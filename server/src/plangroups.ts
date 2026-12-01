@@ -4,7 +4,7 @@
 // only gathers plans. People see a plan group under the word in web/src/plangroupword.ts.
 //
 // - A service makes a group, or gets the one there is, by a key: POST /api/service/plan-groups
-//   { key, name? }. Keys are one namespace across services, so two services' plans for one piece of
+//   { key, name?, messageId? }. Keys are one namespace across services, so two services' plans for one piece of
 //   work (say `design:week-plan`) land in one group. 201 with { group, created: true } when it's new,
 //   200 with { group, created: false } when the key has one. The name is only for a new group: a
 //   group's name never changes here. With no name, the group is named after its key's last part.
@@ -15,7 +15,11 @@
 //   one group at most: joining another moves it.
 // - The Board (board.ts) lists the groups a person may see, newest first, each with its plans that
 //   person may see. A group is visible when at least one of its plans is; its other plans stay out.
-// - Live: a `plan_group` event in the plan's chat when a plan joins a group, so an open Board reloads.
+// - A group may start from a person's message: messageId, with the key, names that message (a
+//   person's, in a chat the service sees; 404 or 400 otherwise). When the group is new, the message's
+//   author is asked to name it, once (plangroupnaming.ts). Until they answer, the name is the one given.
+// - Live: a `plan_group` event in the plan's chat when a plan joins a group, or its group is renamed,
+//   so an open Board reloads.
 //
 // The tables are made here, as drivenagents.ts makes its own.
 import type { Hono } from "hono";
@@ -25,6 +29,7 @@ import { now } from "./db.ts";
 import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
+import { askToName, namingTables, startMessage, type StartMessage } from "./plangroupnaming.ts";
 
 export const MAX_GROUP_KEY = 120;
 export const MAX_GROUP_NAME = 200;
@@ -54,6 +59,7 @@ export function planGroupTables(db: DB): void {
       plan_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, chat_id TEXT NOT NULL, added_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS plan_group_plans_group ON plan_group_plans(group_id);`);
+  namingTables(db);
 }
 
 const groupOut = (r: any): PlanGroup => ({ id: r.id, key: r.key, name: r.name, createdAt: r.created_at });
@@ -77,14 +83,53 @@ export function parseGroupName(v: unknown, what = "the plan group's name"): stri
   return t;
 }
 
-/** A group's request ({ key, name? }), checked; or the reason it's refused. */
-export function parseGroupRequest(b: any): { key: string; name?: string } | { error: string } {
-  if (!b || typeof b !== "object" || Array.isArray(b)) return { error: "the plan group is { key, name? }" };
+export interface GroupRequest {
+  key: string;
+  name?: string;
+  /** the person's message the group starts from */
+  messageId?: string;
+}
+
+/** A group's request ({ key, name?, messageId? }), checked; or the reason it's refused. */
+export function parseGroupRequest(b: any): GroupRequest | { error: string } {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return { error: "the plan group is { key, name?, messageId? }" };
   const key = parseGroupKey(b.key);
   if (typeof key !== "string") return key;
   const name = parseGroupName(b.name);
   if (typeof name === "object") return name;
-  return name === undefined ? { key } : { key, name };
+  const out: GroupRequest = { key };
+  if (name !== undefined) out.name = name;
+  if (b.messageId !== undefined) {
+    if (typeof b.messageId !== "string" || !b.messageId.trim() || b.messageId.length > 100) return { error: "messageId is the id of the person's message the plan group starts from" };
+    out.messageId = b.messageId.trim();
+  }
+  return out;
+}
+
+/**
+ * A service's group request, checked against what the service may see: its starting message, if any.
+ * Call it before making anything, then joinGroup.
+ */
+export function checkGroupRequest(app: App, scope: ServiceScope, s: ServiceAccount, req: GroupRequest): { req: GroupRequest; start?: StartMessage } | { error: string; status: 400 | 404 } {
+  if (!req.messageId) return { req };
+  const start = startMessage(app, scope, s, req.messageId);
+  return "error" in start ? start : { req, start };
+}
+
+/** The group a checked request names, made now if new (and then its naming asked for), with the plan in it if one is given. */
+export function joinGroup(app: App, checked: { req: GroupRequest; start?: StartMessage }, s: ServiceAccount, plan?: { id: string; chatId: string }): { group: PlanGroup; created: boolean } {
+  const { group, created } = ensureGroup(app.db, checked.req, s.id);
+  if (plan) attachPlan(app, group.id, plan.id, plan.chatId);
+  if (created && checked.start) askToName(app, group, checked.start);
+  return { group, created };
+}
+
+/** A new name for a group; each chat of its plans hears of it. */
+export function renameGroup(app: App, gid: string, name: string): PlanGroup | undefined {
+  app.db.prepare("UPDATE plan_groups SET name = ? WHERE id = ?").run(name, gid);
+  const chats = app.db.prepare("SELECT DISTINCT chat_id FROM plan_group_plans WHERE group_id = ?").all(gid) as any[];
+  for (const r of chats) app.bus.emitEvent({ type: "plan_group", chatId: r.chat_id, groupId: gid });
+  return groupById(app.db, gid);
 }
 
 /** The name a group gets when none is given: its key's last part (`design:week-plan` is "week-plan"). */
@@ -169,7 +214,9 @@ export function registerServicePlanGroups(api: Hono<any>, app: App, scope: Servi
       if (b === undefined) return c.json({ error: "the body must be JSON" }, 400);
       const req = parseGroupRequest(b);
       if ("error" in req) return c.json({ error: req.error }, 400);
-      const { group, created } = ensureGroup(db, req, me(c).id);
+      const checked = checkGroupRequest(app, scope, me(c), req);
+      if ("error" in checked) return c.json({ error: checked.error }, checked.status);
+      const { group, created } = joinGroup(app, checked, me(c));
       return c.json({ group, created }, created ? 201 : 200);
     }),
   );
@@ -188,8 +235,9 @@ export function registerServicePlanGroups(api: Hono<any>, app: App, scope: Servi
       if (b === undefined) return c.json({ error: "the body must be JSON" }, 400);
       const req = parseGroupRequest(b);
       if ("error" in req) return c.json({ error: req.error }, 400);
-      const { group, created } = ensureGroup(db, req, s.id);
-      attachPlan(app, group.id, c.req.param("id"), card.chatId);
+      const checked = checkGroupRequest(app, scope, s, req);
+      if ("error" in checked) return c.json({ error: checked.error }, checked.status);
+      const { group, created } = joinGroup(app, checked, s, { id: c.req.param("id"), chatId: card.chatId });
       return c.json({ group, created, plan: { id: c.req.param("id"), messageId: card.messageId } });
     }),
   );

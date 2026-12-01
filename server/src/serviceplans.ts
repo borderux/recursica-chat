@@ -11,8 +11,8 @@
 //   (403) and is in that chat (409).
 // - title: 1 to 200 characters after trimming. steps: 1 to 20 step titles (propose_plan's limit), each
 //   1 to 200 characters after trimming. Anything else is 400 with the reason: nothing is cut.
-// - planGroup (optional): { key, name? }, the plan group the plan joins (plangroups.ts), made if its
-//   key has none. A bad one is 400, and nothing is made.
+// - planGroup (optional): { key, name?, messageId? }, the plan group the plan joins (plangroups.ts),
+//   made if its key has none. A bad one is 400, and nothing is made.
 // - 201 with { plan: { id, messageId }, tasks }, the tasks as GET /api/service/chats/:id/tasks gives them,
 //   and planGroup: the group's { id, key, name, createdAt } when the plan joined one.
 // - It wakes no one and starts no turn: nothing here delivers anything.
@@ -20,7 +20,7 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import { id } from "./crypto.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
-import { attachPlan, ensureGroup, parseGroupRequest, planGroupTables, registerServicePlanGroups } from "./plangroups.ts";
+import { checkGroupRequest, joinGroup, parseGroupRequest, planGroupTables, registerServicePlanGroups } from "./plangroups.ts";
 
 export const MAX_PLAN_STEPS = 20;
 export const MAX_PLAN_TEXT = 200;
@@ -76,12 +76,13 @@ export function registerServicePlans(api: Hono<any>, app: App, scope: ServiceSco
       if ("error" in plan) return c.json({ error: plan.error }, 400);
       const groupReq = b?.planGroup === undefined ? undefined : parseGroupRequest(b.planGroup);
       if (groupReq && "error" in groupReq) return c.json({ error: groupReq.error }, 400);
+      const checked = groupReq && checkGroupRequest(app, scope, s, groupReq);
+      if (checked && "error" in checked) return c.json({ error: checked.error }, checked.status);
       // as propose_plan (gateway.ts) does it, as the agent
       const planId = id("plan_");
       const steps = plan.steps.map((title) => svc.createTask({ chatId: chat.id, title, assigneeType: "agent", assigneeId: agent.id, planId, createdBy: agent.id }));
       const message = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "plan", body: plan.title, meta: { planId, steps } });
-      const group = groupReq ? ensureGroup(app.db, groupReq, s.id).group : undefined;
-      if (group) attachPlan(app, group.id, planId, chat.id);
+      const group = checked ? joinGroup(app, checked, s, { id: planId, chatId: chat.id }).group : undefined;
       return c.json({ plan: { id: planId, messageId: message.id }, tasks: steps.map((t: any) => svc.task(t.id)), ...(group ? { planGroup: group } : {}) }, 201);
     }),
   );

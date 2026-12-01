@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Naming a plan group a person's message started (ui/plangroupnaming.tsx). Upstream's controls. */
+.pgn { display: grid; gap: 12px; font-size: 14px; }
+.pgn p { margin: 0; }
+.pgn-from { display: grid; gap: 4px; }
+.pgn-from blockquote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--line-strong); background: var(--sunk); border-radius: 0 8px 8px 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.pgn-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.pgn-field .input { width: 100%; height: 40px; font-size: 15px; font-weight: 400; }
+@media (max-width: 600px) { .pgn-field .input { height: 44px; font-size: 16px; } }

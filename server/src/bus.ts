@@ -16,7 +16,9 @@ export type BusEvent =
   | { type: "delivery"; delivery: unknown }
   | { type: "person"; userId: string; deactivated: boolean }
   // a plan joined a plan group, or the group changed, as seen from the plan's chat (plangroups.ts)
-  | { type: "plan_group"; chatId: string; groupId: string };
+  | { type: "plan_group"; chatId: string; groupId: string }
+  // a person is asked to name a plan group, or answered: to that person only (plangroupnaming.ts)
+  | { type: "plan_group_naming"; userId: string; naming: unknown };
 
 export type AgentState = "stopped" | "starting" | "idle" | "working" | "waiting_approval" | "crashed" | "sleeping" | "budget";
 export interface AgentStatus {
