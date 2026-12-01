@@ -7,11 +7,15 @@
 // - Plan titles come only from the plan cards in those same chats, and only from the task's own chat.
 //   The plan card also gives each plan's agent (its author) and start (its time). The plan menu lists
 //   the plans newest first.
+// - Plan groups (plangroups.ts): the groups of those plans, newest first, each with only the plans the
+//   person may see. A group none of their plans is in stays out.
 // - Filters: agent (assigned to it, or created by it), chat, person (assigned to them, or created by
-//   them) and plan. Done and cancelled tasks show the last 14 days by updated_at, unless done=all.
+//   them), plan, and group (the tasks of the group's plans the person may see). Done and cancelled
+//   tasks show the last 14 days by updated_at, unless done=all.
 // - Moving a card is PATCH /api/tasks/:id, with its own permission check. Nothing here writes.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
+import { groupsForPlans, planGroupTables, type BoardPlanGroup } from "./plangroups.ts";
 
 /** Done and cancelled tasks older than this leave the board, unless the person asks for all of them. */
 export const DONE_WINDOW_MS = 14 * 86400_000;
@@ -21,6 +25,8 @@ export interface BoardFilters {
   chat?: string;
   person?: string;
   plan?: string;
+  /** a plan group's id */
+  group?: string;
   /** "all": every done and cancelled task; otherwise the last DONE_WINDOW_MS */
   done?: string;
 }
@@ -33,6 +39,8 @@ export interface BoardData {
   planInfo: Record<string, PlanInfo>;
   /** what the filter menus offer: drawn from every task on the board, before any filter; plans newest first */
   options: { agents: string[]; chats: string[]; people: string[]; plans: string[] };
+  /** the plan groups of options.plans, newest first, each with its plans from options.plans, in that order */
+  planGroups: BoardPlanGroup[];
   /** done and cancelled tasks updated before this are left out (0: none are) */
   doneSince: number;
   /** how many done and cancelled tasks the window left out */
@@ -75,6 +83,9 @@ export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Da
     plans: [...new Set(all.map((t) => t.planId as string).filter((p) => p && p in plans))].sort((x, y) => planInfo[y].startedAt - planInfo[x].startedAt),
   };
 
+  const planGroups = groupsForPlans(db, options.plans);
+  const inGroup = f.group ? new Set(planGroups.find((g) => g.id === f.group)?.plans ?? []) : null;
+
   const doneSince = f.done === "all" ? 0 : at - DONE_WINDOW_MS;
   let doneHidden = 0;
   const tasks = all.filter((t) => {
@@ -82,18 +93,20 @@ export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Da
     if (f.chat && t.chatId !== f.chat) return false;
     if (f.person && !peopleOf(t).includes(f.person)) return false;
     if (f.plan && t.planId !== f.plan) return false;
+    if (inGroup && !inGroup.has(t.planId)) return false;
     if (doneSince && isFinished(t) && t.updatedAt < doneSince) {
       doneHidden++;
       return false;
     }
     return true;
   });
-  return { tasks, plans, planInfo, options, doneSince, doneHidden };
+  return { tasks, plans, planInfo, options, planGroups, doneSince, doneHidden };
 }
 
 export function registerBoard(api: Hono<any>, app: App): void {
+  planGroupTables(app.db);
   api.get("/api/board", (c) => {
     const q = (k: string) => c.req.query(k) || undefined;
-    return c.json(boardFor(app, c.get("user").id, { agent: q("agent"), chat: q("chat"), person: q("person"), plan: q("plan"), done: q("done") }));
+    return c.json(boardFor(app, c.get("user").id, { agent: q("agent"), chat: q("chat"), person: q("person"), plan: q("plan"), group: q("group"), done: q("done") }));
   });
 }
