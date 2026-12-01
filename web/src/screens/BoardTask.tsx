@@ -7,7 +7,9 @@
 //
 // Who changes the status (web/src/taskrules.ts; the server's rule: server/src/taskrules.ts): a task an
 // agent runs is the agent's to move. A person may cancel it, answer it in its chat when it needs them
-// (the Answer box posts an @mention there), and reopen it once it's finished.
+// (the Answer box posts an @mention there), and reopen it once it's finished. When a question with
+// buttons waits on it, the yellow box shows that question and its buttons instead (ui/taskcomments.tsx
+// QuestionBox), never a second, free-text answer.
 //
 // Which tasks it shows: GET /api/tasks, the same rule as the board. A task the person can't see, or
 // one that's gone or archived, shows "not found", and nothing of it.
@@ -17,7 +19,9 @@ import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, UserAv, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { FileChips, TaskAttach, useTaskFiles } from "../ui/files.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
-import { TaskComments } from "../ui/taskcomments.tsx";
+import { QuestionBox, TaskComments, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
+import { needsYouBox, openQuestion } from "../needsyou.ts";
+import { hasOpenQuestion } from "../ui/taskquestions.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { cardAgent, type Status } from "../board.ts";
 import { agentRunNote, isAgentRun, isFinished, statusChoices } from "../taskrules.ts";
@@ -74,6 +78,27 @@ function ReopenButton({ t, className, onError }: { t: Task; className: string; o
       Reopen
     </button>
   );
+}
+
+/**
+ * The yellow box of a task that needs its person. A question with buttons waiting on it: that question
+ * and its buttons; once it's answered, the same question under "Answered by", until the agent moves the
+ * task on. No question: the Answer box. While a waiting question's comments load, nothing, never the
+ * Answer box. `onQuestion` tells the window which question the box shows.
+ */
+function NeedsYouBox({ t, handle, name, onQuestion }: { t: Task; handle: string; name: string; onQuestion: (id: string) => void }) {
+  const { list, setList, load } = useTaskComments(t.id);
+  const [shown, setShown] = useState("");
+  const open = openQuestion(list);
+  const box = needsYouBox(list, shown, hasOpenQuestion(t));
+  const q = box && "question" in box ? box.question : undefined;
+  useEffect(() => {
+    if (open && open.id !== shown) setShown(open.id);
+  }, [open, shown]);
+  useEffect(() => onQuestion(q?.id ?? ""), [q?.id, onQuestion]);
+  if (q) return <QuestionBox q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} />;
+  if (!box) return null;
+  return <AnswerBox t={t} handle={handle} name={name} />;
 }
 
 /** A task that needs its person: the answer goes to its chat, to the agent, and the agent moves the task. */
@@ -171,6 +196,8 @@ export function TaskModal(props: TaskModalProps) {
   const box = useRef<HTMLDivElement>(null);
   // why the server refused a reopen, said plainly in the window
   const [refused, setRefused] = useState("");
+  // the question the yellow box shows, if any: the comment list then shows it without its buttons
+  const [above, setAbove] = useState("");
 
   // the task from the same list as the board: also the one that says "not found"
   const [own, setOwn] = useState<Task | null | undefined>(undefined);
@@ -349,7 +376,7 @@ export function TaskModal(props: TaskModalProps) {
         )}
         {runner && finished && !refused && <p className="small muted bt-note">Reopen it to have {runner.name} redo it.</p>}
         {line && <div className="board-progress">{line}</div>}
-        {runner && t.status === "needs_you" && <AnswerBox t={t} handle={runner.handle} name={runner.name} />}
+        {runner && t.status === "needs_you" && <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} onQuestion={setAbove} />}
         <TaskSettings t={t} />
         <dl className="bt-facts">
           <dt>Assignee</dt>
@@ -389,7 +416,7 @@ export function TaskModal(props: TaskModalProps) {
             <TaskAttach taskId={t.id} />
           </div>
         </section>
-        <TaskComments t={t} />
+        <TaskComments t={t} above={runner && t.status === "needs_you" ? above : ""} />
       </div>
     </Modal>
   );

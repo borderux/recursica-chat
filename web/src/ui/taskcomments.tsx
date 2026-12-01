@@ -5,6 +5,8 @@
 // The list is live (task_comment events). The author, or an admin, deletes one, after a second click
 // to confirm; a deleted one says "Comment deleted". A comment never reaches an agent: asking an agent
 // something stays the Answer box, which posts in the chat. A question's buttons are ui/taskquestions.tsx.
+// A task in Needs you whose question waits shows that question, with its buttons, in the window's
+// yellow box (QuestionBox) in place of the Answer box, so the person answers the real question.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, type Task, type TaskComment } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
@@ -35,15 +37,15 @@ export function CommentCount({ t }: { t: Task }) {
   );
 }
 
-export function TaskComments({ t }: { t: Task }) {
-  const { fail } = useStore();
+/** A task's comments, loaded and kept live: null until they load; `failed` when they couldn't. */
+export function useTaskComments(taskId: string) {
   const [list, setList] = useState<TaskComment[] | null>(null);
   const [failed, setFailed] = useState(false);
   const seq = useRef(0);
   const load = useCallback(() => {
     const n = ++seq.current;
     return api
-      .get<{ comments: TaskComment[] }>(`/api/tasks/${t.id}/comments`)
+      .get<{ comments: TaskComment[] }>(`/api/tasks/${taskId}/comments`)
       .then((r) => {
         if (n !== seq.current) return;
         setList(r.comments);
@@ -52,7 +54,7 @@ export function TaskComments({ t }: { t: Task }) {
       .catch(() => {
         if (n === seq.current) setFailed(true);
       });
-  }, [t.id]);
+  }, [taskId]);
   useEffect(() => {
     setList(null);
     void load();
@@ -60,9 +62,32 @@ export function TaskComments({ t }: { t: Task }) {
   useBus((e) => {
     // reconnected: comments may have come or gone while the connection was down
     if (e.type === "hello") void load();
-    if (e.type !== "task_comment" || e.taskId !== t.id) return;
+    if (e.type !== "task_comment" || e.taskId !== taskId) return;
     setList((l) => (l ? mergeComment(l, e.comment) : l));
   });
+  return { list, setList, failed, load };
+}
+
+/**
+ * A question in the yellow box of a task in Needs you (screens/BoardTask.tsx): the question as it was
+ * asked, with its buttons; once answered, the buttons stay, turned off, under "Answered by".
+ */
+export function QuestionBox({ q, name, onAnswered, reload }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void }) {
+  const { agent } = useStore();
+  const a = q.author.type === "agent" ? agent(q.author.id) : undefined;
+  return (
+    <section className="bt-answer bt-question" aria-label={`${name} needs you`} data-open-question={q.id}>
+      <div className="bt-h">{name} needs you</div>
+      <div className="tc-body">{a ? <Markdown text={q.body} /> : withMentions(q.body)}</div>
+      <QuestionChoices c={q} onAnswered={onAnswered} reload={reload} />
+    </section>
+  );
+}
+
+/** `above`: the question the window's yellow box shows; the list shows it without its buttons, so they're there once. */
+export function TaskComments({ t, above = "" }: { t: Task; above?: string }) {
+  const { fail } = useStore();
+  const { list, setList, failed, load } = useTaskComments(t.id);
 
   const shown = list?.filter((c) => !c.deleted).length ?? 0;
   return (
@@ -75,7 +100,7 @@ export function TaskComments({ t }: { t: Task }) {
       ) : list.length ? (
         <ol className="tc-list">
           {list.map((c) => (
-            <Comment key={c.id} c={c} onError={fail} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} />
+            <Comment key={c.id} c={c} above={c.id === above} onError={fail} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} />
           ))}
         </ol>
       ) : (
@@ -86,7 +111,7 @@ export function TaskComments({ t }: { t: Task }) {
   );
 }
 
-function Comment({ c, onError, onAnswered, reload }: { c: TaskComment; onError: (e: unknown) => void; onAnswered: (a: TaskComment) => void; reload: () => void }) {
+function Comment({ c, above, onError, onAnswered, reload }: { c: TaskComment; above?: boolean; onError: (e: unknown) => void; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const { me, isAdmin, agent, user, who } = useStore();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -124,7 +149,7 @@ function Comment({ c, onError, onAnswered, reload }: { c: TaskComment; onError: 
         ) : (
           <div className="tc-body">{a ? <Markdown text={c.body} /> : withMentions(c.body)}</div>
         )}
-        {!c.deleted && c.choices && <QuestionChoices c={c} onAnswered={onAnswered} reload={reload} />}
+        {!c.deleted && c.choices && (above ? <div className="small muted tq-above">{c.answer ? "Answered above." : "Answer it above."}</div> : <QuestionChoices c={c} onAnswered={onAnswered} reload={reload} />)}
         {asking && (
           <div className="tc-ask" role="group" aria-label="Delete this comment?">
             <span className="small">Delete this comment?</span>

@@ -92,6 +92,13 @@ test("the card shows a Question mark, and the window one real button per choice"
   assert.equal(await page.$eval(`${Q(ids.q1)} [role="group"]`, (e) => e.getAttribute("aria-label")), "Choices");
   assert.equal(await page.$$eval(`${Q(ids.q1)} button`, (l) => l.filter((b) => b.tagName === "BUTTON" && (b as HTMLButtonElement).tabIndex === 0).length), 3, "real buttons, in tab order");
   assert.ok(!(await page.content()).includes("—"), "no em dashes in the UI");
+  // the task needs Person B: the yellow box holds the question and its buttons, never a free-text answer,
+  // and the comment list shows the question once more, without buttons
+  assert.match(await page.$eval(`${DIALOG} .bt-question`, (e) => (e as HTMLElement).innerText), /^Designer needs you\s+What should I do with the pricing section\?/);
+  assert.equal(await page.$$(`${DIALOG} .bt-question [data-question="${ids.q1}"]`).then((l) => l.length), 1, "the buttons are in the box");
+  assert.equal(await page.$$(`${DIALOG} [data-question="${ids.q1}"]`).then((l) => l.length), 1, "and nowhere else");
+  assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no free-text Answer box");
+  assert.equal(await page.$eval(`${DIALOG} [data-comment="${ids.q1}"] .tq-above`, (e) => (e as HTMLElement).innerText), "Answer it above.");
 });
 
 test("the keyboard answers: Tab to a choice and Enter; then Answered by, the buttons off, the card's mark gone", async () => {
@@ -111,6 +118,10 @@ test("the keyboard answers: Tab to a choice and Enter; then Answered by, the but
   await waitFor(async () => (await page.$$(`${DIALOG} .tc-item`)).length === 3, "the answer in the list", 10_000, 100);
   assert.equal(h.app.svc.task(ids.draft).status, "needs_you", "the task's status stays");
   await waitFor(async () => (await mark(ids.draft)) === "", "the card's mark goes, behind the window", 10_000, 100);
+  // still in Needs you: the box keeps the answered question, and no free-text Answer box comes back
+  assert.equal(await page.$$(`${DIALOG} .bt-question [data-question="${ids.q1}"]`).then((l) => l.length), 1, "the answered question stays in the box");
+  assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no free-text Answer box");
+  assert.equal(await page.$eval(`${DIALOG} [data-comment="${ids.q1}"] .tq-above`, (e) => (e as HTMLElement).innerText), "Answered above.");
 });
 
 test("someone else's question and answer arrive live", async () => {
