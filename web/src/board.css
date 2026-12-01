@@ -120,3 +120,9 @@
 .board-sheet .pm-panel { border: 1px solid var(--line); border-radius: 12px; padding: 4px; font-weight: 400; }
 .board-sheet .pm-item, .board-sheet .pm-toggle { min-height: 44px; font-size: 15px; }
 .board-sheet .pm-toggle { width: 44px; }
+
+/* renaming a plan or a plan group in the task window (ui/planrename.tsx) */
+.pr-name .pr-edit { width: 26px; height: 26px; flex: none; color: var(--ink-3); }
+.pr-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pr-form .input { flex: 1; min-width: 160px; height: 32px; }
+@media (max-width: 600px) { .pr-form .input { height: 44px; font-size: 16px; } .pr-name .pr-edit { width: 36px; height: 36px; } }

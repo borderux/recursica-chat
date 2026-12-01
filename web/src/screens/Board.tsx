@@ -10,7 +10,7 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
-import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, dropStatus, filterCount, planMenu, readQuery, readTask, writeQuery, type BoardQuery, type ColumnKey, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
+import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, dropStatus, filterCount, groupOfPlan, planMenu, readQuery, readTask, writeQuery, type BoardQuery, type ColumnKey, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
 import { PlanMenu } from "../ui/planmenu.tsx";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
@@ -58,8 +58,8 @@ export function BoardScreen({ search }: { search: string }) {
   useBus((e) => {
     // reconnected (reconnect.ts): catch up on what changed while the connection was down
     if (e.type === "hello") load().catch(() => {});
-    // a plan joined a plan group (server/src/plangroups.ts)
-    if (e.type === "plan_group") {
+    // a plan joined a plan group, or a plan group or a plan was renamed (server/src/plangroups.ts, planrenames.ts)
+    if (e.type === "plan_group" || (e.type === "message_updated" && e.message.kind === "plan" && data && e.message.body !== data.plans[String(e.message.meta?.planId ?? "")])) {
       clearTimeout(later.current);
       later.current = window.setTimeout(() => load().catch(() => {}), 300);
       return;
@@ -200,7 +200,16 @@ export function BoardScreen({ search }: { search: string }) {
         </div>
       )}
       {taskId && (
-        <TaskModal key={taskId} id={taskId} task={tasks.find((t) => t.id === taskId)} moving={moving[taskId]} plans={data?.plans ?? {}} onMove={move} onClose={closeTask} />
+        <TaskModal
+          key={taskId}
+          id={taskId}
+          task={tasks.find((t) => t.id === taskId)}
+          moving={moving[taskId]}
+          plans={data?.plans ?? {}}
+          planGroup={groupOfPlan(data?.planGroups ?? [], tasks.find((t) => t.id === taskId)?.planId ?? "")}
+          onMove={move}
+          onClose={closeTask}
+        />
       )}
       {sheet && (
         <Modal

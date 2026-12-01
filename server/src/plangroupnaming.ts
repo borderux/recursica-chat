@@ -11,7 +11,8 @@
 // - POST /api/plan-groups/:id/naming { name } names the group; { keep: true } keeps the name it has.
 //   Only the person asked may answer (403), once (409); a group with no naming is 404.
 // - Live: a `plan_group_naming` event, to that person only (eventfilter.ts), when they're asked and
-//   when they answer, so an open app shows the question at once and every tab closes it.
+//   when they answer, so an open app shows the question at once and every tab closes it. Renaming the
+//   group themselves (planrenames.ts) answers it too.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -116,6 +117,14 @@ export function answerNaming(app: App, userId: string, gid: string, b: any): { g
   const naming = namingOut(app.db, row(app.db, gid));
   app.bus.emitEvent({ type: "plan_group_naming", userId, naming });
   return { group, naming };
+}
+
+/** The person asked renamed the group themselves (planrenames.ts): that answers their question. */
+export function answeredByRename(app: App, userId: string, gid: string): void {
+  const r = row(app.db, gid);
+  if (!r || r.user_id !== userId || r.state !== "pending") return;
+  app.db.prepare("UPDATE plan_group_namings SET state = 'answered', answered_at = ? WHERE group_id = ?").run(now(), gid);
+  app.bus.emitEvent({ type: "plan_group_naming", userId, naming: namingOut(app.db, row(app.db, gid)) });
 }
 
 /** The signed-in person's routes. */
