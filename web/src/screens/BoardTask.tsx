@@ -26,6 +26,9 @@ import { progressLine, showsWorking } from "../taskprogress.ts";
 import { cardAgent, type Status } from "../board.ts";
 import { agentRunNote, isAgentRun, isFinished, statusChoices } from "../taskrules.ts";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
+import { Renamable } from "../ui/planrename.tsx";
+import { RENAME_TEXT } from "../planrename.ts";
+import { PLAN_GROUP_WORD } from "../plangroupword.ts";
 
 /**
  * The status menu, on a card and in the task's window: every status for a person's task; for one an
@@ -184,6 +187,8 @@ export interface TaskModalProps {
   /** a move on its way to the server, for a task that isn't on the board */
   moving?: Status;
   plans: Record<string, string>;
+  /** the plan group of the task's plan, when it's in one */
+  planGroup?: { id: string; name: string };
   onMove: (t: Task, s: Status) => void;
   onClose: () => void;
 }
@@ -395,14 +400,19 @@ export function TaskModal(props: TaskModalProps) {
           <dt>Plan</dt>
           <dd>
             {plan ? (
-              <span className="board-plan">
-                <Icon n="list" size="sm" />
-                <span>{plan}</span>
-              </span>
+              <Renamable name={plan} icon={<Icon n="list" size="sm" />} text={RENAME_TEXT.plan} save={(title) => api.patch(`/api/plans/${t.planId}`, { title })} />
             ) : (
               <span className="muted">None</span>
             )}
           </dd>
+          {props.planGroup && (
+            <>
+              <dt>{PLAN_GROUP_WORD}</dt>
+              <dd>
+                <Renamable name={props.planGroup.name} icon={<Icon n="flag" size="sm" />} text={RENAME_TEXT.group} save={(name) => api.patch(`/api/plan-groups/${props.planGroup!.id}`, { name })} />
+              </dd>
+            </>
+          )}
           <dt>Updated</dt>
           <dd>
             {Date.now() - t.updatedAt < 60_000 ? "just now" : ago(t.updatedAt)}

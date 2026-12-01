@@ -166,3 +166,6 @@ export function planMenuLabel(q: Pick<BoardQuery, "group" | "plan">, menu: PlanM
   if (q.plan) return [...menu.groups.flatMap((g) => g.plans), ...menu.loose].find(([p]) => p === q.plan)?.[1] ?? PLAN_MENU_TEXT.missing;
   return PLAN_MENU_TEXT.all;
 }
+
+/** The plan group a plan is in, among the board's, if any. */
+export const groupOfPlan = (groups: PlanGroupInfo[], planId: string) => (planId ? groups.find((g) => g.plans.includes(planId)) : undefined);

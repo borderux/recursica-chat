@@ -27,6 +27,7 @@ import { APP_CATALOG, preset, presetConfig, checkPreset } from "./apps.ts";
 import { registerArchive, TASK_STATUSES } from "./archive.ts";
 import { registerBoard } from "./board.ts";
 import { registerPlanGroupNamings } from "./plangroupnaming.ts";
+import { registerPlanRenames } from "./planrenames.ts";
 import { registerTaskSettings } from "./tasksettings.ts";
 import { agentDirectMessages, DM_CLOSED, NEW_DM_OFF, personMayWrite } from "./agentdms.ts";
 import { registerTaskRules } from "./taskrules.ts";
@@ -238,6 +239,7 @@ export function buildApi(app: App): Hono<Env> {
   registerArchive(api, app, isAdmin);
   registerBoard(api, app);
   registerPlanGroupNamings(api, app); // naming a plan group a person's message started (plangroupnaming.ts)
+  registerPlanRenames(api, app); // renaming a plan or a plan group (planrenames.ts)
   registerTaskSettings(api, app, { isAdmin, seesChat });
   registerTaskRules(api, app, { isAdmin, seesChat });
   registerUploads(api, app.uploads, { isAdmin, seesChat });

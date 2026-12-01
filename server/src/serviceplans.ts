@@ -9,11 +9,13 @@
 //   events, and the status rules work the same as for a plan the agent proposed.
 // - The chat is one the service's agents are in (404 otherwise), and the agent one the service drives
 //   (403) and is in that chat (409).
-// - title: 1 to 200 characters after trimming. steps: 1 to 20 step titles (propose_plan's limit), each
+// - title: 1 to 200 characters after trimming. Or, in its place, subject (1 to 120): the server names
+//   the plan, "<agent> · <subject> · <start>" when no person's message is behind it (planrenames.ts).
+//   steps: 1 to 20 step titles (propose_plan's limit), each
 //   1 to 200 characters after trimming. Anything else is 400 with the reason: nothing is cut.
 // - planGroup (optional): { key, name?, messageId? }, the plan group the plan joins (plangroups.ts),
 //   made if its key has none. A bad one is 400, and nothing is made.
-// - 201 with { plan: { id, messageId }, tasks }, the tasks as GET /api/service/chats/:id/tasks gives them,
+// - 201 with { plan: { id, messageId, title }, tasks }, the tasks as GET /api/service/chats/:id/tasks gives them,
 //   and planGroup: the group's { id, key, name, createdAt } when the plan joined one.
 // - It wakes no one and starts no turn: nothing here delivers anything.
 import type { Hono } from "hono";
@@ -21,6 +23,7 @@ import type { App } from "./app.ts";
 import { id } from "./crypto.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
 import { checkGroupRequest, joinGroup, parseGroupRequest, planGroupTables, registerServicePlanGroups } from "./plangroups.ts";
+import { ownPlanName, parseSubject } from "./planrenames.ts";
 
 export const MAX_PLAN_STEPS = 20;
 export const MAX_PLAN_TEXT = 200;
@@ -28,7 +31,7 @@ export const MAX_PLAN_TEXT = 200;
 /** What drivenagents.ts lends these routes: its scope checks, which refuse with 404 and 403, and its error handling. */
 export interface ServiceScope {
   chatFor(s: ServiceAccount, chatId: string): { id: string };
-  agentFor(s: ServiceAccount, handle: string): { id: string; handle: string };
+  agentFor(s: ServiceAccount, handle: string): { id: string; handle: string; name: string };
   handled(fn: (c: any) => any): (c: any) => Promise<any>;
 }
 
@@ -72,18 +75,25 @@ export function registerServicePlans(api: Hono<any>, app: App, scope: ServiceSco
       }
       const agent = scope.agentFor(s, b?.agent);
       if (!svc.isMember(chat.id, "agent", agent.id)) return c.json({ error: `@${agent.handle} isn't in that chat` }, 409);
-      const plan = parsePlan(b);
-      if ("error" in plan) return c.json({ error: plan.error }, 400);
       const groupReq = b?.planGroup === undefined ? undefined : parseGroupRequest(b.planGroup);
       if (groupReq && "error" in groupReq) return c.json({ error: groupReq.error }, 400);
       const checked = groupReq && checkGroupRequest(app, scope, s, groupReq);
       if (checked && "error" in checked) return c.json({ error: checked.error }, checked.status);
+      // a subject in place of the title: the server names the plan (planrenames.ts)
+      let title = b?.title;
+      if (title === undefined && b?.subject !== undefined) {
+        const subject = parseSubject(b.subject);
+        if (typeof subject !== "string") return c.json({ error: subject.error }, 400);
+        title = checked?.start ? subject : ownPlanName(app.db, agent.name, subject);
+      }
+      const plan = parsePlan({ ...b, title });
+      if ("error" in plan) return c.json({ error: plan.error }, 400);
       // as propose_plan (gateway.ts) does it, as the agent
       const planId = id("plan_");
       const steps = plan.steps.map((title) => svc.createTask({ chatId: chat.id, title, assigneeType: "agent", assigneeId: agent.id, planId, createdBy: agent.id }));
       const message = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "plan", body: plan.title, meta: { planId, steps } });
       const group = checked ? joinGroup(app, checked, s, { id: planId, chatId: chat.id }).group : undefined;
-      return c.json({ plan: { id: planId, messageId: message.id }, tasks: steps.map((t: any) => svc.task(t.id)), ...(group ? { planGroup: group } : {}) }, 201);
+      return c.json({ plan: { id: planId, messageId: message.id, title: plan.title }, tasks: steps.map((t: any) => svc.task(t.id)), ...(group ? { planGroup: group } : {}) }, 201);
     }),
   );
 }
