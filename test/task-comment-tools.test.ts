@@ -106,7 +106,7 @@ test("task_comment: posts as the agent; the events go out, the people's API show
     const api = (await s.a.c.get(`/api/tasks/${s.task.id}/comments`)).json.comments;
     assert.deepEqual(
       api.map((c: any) => [c.author, c.body]),
-      [[{ type: "agent", id: s.designer.id, name: "Designer" }, "@writer the first draft is up."]],
+      [[{ type: "agent", id: s.designer.id, name: "Designer", handle: "designer" }, "@writer the first draft is up."]],
       "in the people's API",
     );
     await new Promise((r) => setTimeout(r, 300));
