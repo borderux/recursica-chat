@@ -231,4 +231,5 @@ export type BusEvent =
   | { type: "memory"; memory: Memory }
   | { type: "chat"; chat: Chat }
   | { type: "delivery"; delivery: Delivery }
-  | { type: "person"; userId: string; deactivated: boolean };
+  | { type: "person"; userId: string; deactivated: boolean }
+  | { type: "plan_group"; chatId: string; groupId: string };

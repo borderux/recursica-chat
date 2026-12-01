@@ -11,12 +11,16 @@
 //   (403) and is in that chat (409).
 // - title: 1 to 200 characters after trimming. steps: 1 to 20 step titles (propose_plan's limit), each
 //   1 to 200 characters after trimming. Anything else is 400 with the reason: nothing is cut.
-// - 201 with { plan: { id, messageId }, tasks }, the tasks as GET /api/service/chats/:id/tasks gives them.
+// - planGroup (optional): { key, name? }, the plan group the plan joins (plangroups.ts), made if its
+//   key has none. A bad one is 400, and nothing is made.
+// - 201 with { plan: { id, messageId }, tasks }, the tasks as GET /api/service/chats/:id/tasks gives them,
+//   and planGroup: the group's { id, key, name, createdAt } when the plan joined one.
 // - It wakes no one and starts no turn: nothing here delivers anything.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import { id } from "./crypto.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
+import { attachPlan, ensureGroup, parseGroupRequest, planGroupTables, registerServicePlanGroups } from "./plangroups.ts";
 
 export const MAX_PLAN_STEPS = 20;
 export const MAX_PLAN_TEXT = 200;
@@ -53,6 +57,8 @@ export function parsePlan(b: any): { title: string; steps: string[] } | { error:
 export function registerServicePlans(api: Hono<any>, app: App, scope: ServiceScope): void {
   const { svc } = app;
   const me = (c: any) => c.get("service") as ServiceAccount;
+  planGroupTables(app.db);
+  registerServicePlanGroups(api, app, scope);
   api.post(
     "/api/service/chats/:id/plans",
     scope.handled(async (c) => {
@@ -68,11 +74,15 @@ export function registerServicePlans(api: Hono<any>, app: App, scope: ServiceSco
       if (!svc.isMember(chat.id, "agent", agent.id)) return c.json({ error: `@${agent.handle} isn't in that chat` }, 409);
       const plan = parsePlan(b);
       if ("error" in plan) return c.json({ error: plan.error }, 400);
+      const groupReq = b?.planGroup === undefined ? undefined : parseGroupRequest(b.planGroup);
+      if (groupReq && "error" in groupReq) return c.json({ error: groupReq.error }, 400);
       // as propose_plan (gateway.ts) does it, as the agent
       const planId = id("plan_");
       const steps = plan.steps.map((title) => svc.createTask({ chatId: chat.id, title, assigneeType: "agent", assigneeId: agent.id, planId, createdBy: agent.id }));
       const message = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "plan", body: plan.title, meta: { planId, steps } });
-      return c.json({ plan: { id: planId, messageId: message.id }, tasks: steps.map((t: any) => svc.task(t.id)) }, 201);
+      const group = groupReq ? ensureGroup(app.db, groupReq, s.id).group : undefined;
+      if (group) attachPlan(app, group.id, planId, chat.id);
+      return c.json({ plan: { id: planId, messageId: message.id }, tasks: steps.map((t: any) => svc.task(t.id)), ...(group ? { planGroup: group } : {}) }, 201);
     }),
   );
 }

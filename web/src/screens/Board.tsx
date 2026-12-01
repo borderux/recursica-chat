@@ -10,7 +10,8 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
-import { COLUMNS, boardUrl, cardAgent, dropStatus, filterCount, planOptions, readQuery, readTask, writeQuery, type BoardQuery, type ColumnKey, type PlanInfo, type Status } from "../board.ts";
+import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, dropStatus, filterCount, planMenu, readQuery, readTask, writeQuery, type BoardQuery, type ColumnKey, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
+import { PlanMenu } from "../ui/planmenu.tsx";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
@@ -23,6 +24,7 @@ interface BoardData {
   tasks: Task[];
   plans: Record<string, string>;
   planInfo?: Record<string, PlanInfo>;
+  planGroups?: PlanGroupInfo[];
   options: { agents: string[]; chats: string[]; people: string[]; plans: string[] };
   doneSince: number;
   doneHidden: number;
@@ -56,6 +58,12 @@ export function BoardScreen({ search }: { search: string }) {
   useBus((e) => {
     // reconnected (reconnect.ts): catch up on what changed while the connection was down
     if (e.type === "hello") load().catch(() => {});
+    // a plan joined a plan group (server/src/plangroups.ts)
+    if (e.type === "plan_group") {
+      clearTimeout(later.current);
+      later.current = window.setTimeout(() => load().catch(() => {}), 300);
+      return;
+    }
     if (e.type !== "task") return;
     // the card changes in place at once; a reload a moment later brings new cards, and applies the filters
     setData((d) => d && { ...d, tasks: e.task.archivedAt ? d.tasks.filter((t) => t.id !== e.task.id) : d.tasks.map((t) => (t.id === e.task.id ? e.task : t)) });
@@ -117,7 +125,7 @@ export function BoardScreen({ search }: { search: string }) {
         <div className="board-filters">
           <FilterMenus q={q} data={data} onChange={setQuery} />
           {n > 0 && (
-            <button className="btn sm ghost" onClick={() => setQuery({ agent: "", chat: "", person: "", plan: "" })}>
+            <button className="btn sm ghost" onClick={() => setQuery(NO_FILTERS)}>
               <Icon n="x" size="sm" />
               Clear
             </button>
@@ -200,7 +208,7 @@ export function BoardScreen({ search }: { search: string }) {
           onClose={() => setSheet(false)}
           footer={
             <>
-              <button className="btn ghost" disabled={!n} onClick={() => setQuery({ agent: "", chat: "", person: "", plan: "" })}>
+              <button className="btn ghost" disabled={!n} onClick={() => setQuery(NO_FILTERS)}>
                 Clear all
               </button>
               <span className="grow" />
@@ -226,9 +234,9 @@ export function BoardScreen({ search }: { search: string }) {
   );
 }
 
-type FilterKey = "agent" | "chat" | "person" | "plan";
+type FilterKey = "agent" | "chat" | "person";
 
-/** The four filter menus: inline on a wide screen, stacked in the sheet on a phone. */
+/** The filter menus: inline on a wide screen, stacked in the sheet on a phone. The last is the plan menu (ui/planmenu.tsx). */
 function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: BoardData | null; onChange: (p: Partial<BoardQuery>) => void; labelled?: boolean }) {
   const { agent, chat, who } = useStore();
   const o = data?.options ?? { agents: [], chats: [], people: [], plans: [] };
@@ -241,9 +249,9 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
     ["agent", "Agent", "All agents", byName(o.agents.map((id) => [id, agent(id)?.name ?? "An agent"]))],
     ["chat", "Chat", "All chats", byName(o.chats.map((id) => [id, chatName(id)]))],
     ["person", "Person", "Everyone", byName(o.people.map((id) => [id, who(id)]))],
-    // plans newest first, as the server orders them, each with its agent and start
-    ["plan", "Plan", "All plans", planOptions(o.plans, data?.plans ?? {}, data?.planInfo ?? {}, (id) => agent(id)?.name ?? "An agent", dayLabel)],
   ];
+  // plan groups newest first, then the plans in none, as the server orders them, each plan with its agent and start
+  const plans = planMenu(data?.planGroups ?? [], o.plans, data?.plans ?? {}, data?.planInfo ?? {}, (id) => agent(id)?.name ?? "An agent", dayLabel);
   return (
     <>
       {menus.map(([k, label, all, opts]) => {
@@ -269,6 +277,14 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
           <span key={k}>{menu}</span>
         );
       })}
+      {labelled ? (
+        <div className="board-field">
+          <span>{PLAN_MENU_TEXT.label}</span>
+          <PlanMenu q={q} menu={plans} onChange={onChange} inline />
+        </div>
+      ) : (
+        <PlanMenu q={q} menu={plans} onChange={onChange} />
+      )}
     </>
   );
 }
