@@ -54,7 +54,7 @@ These need no session.
 | POST | `/api/agents/:id/restart` | Builder | | Stops and starts the process. |
 | POST | `/api/agents/:id/cancel` | Builder, or a member of the chat it is working in | | Cancels the current turn. |
 | POST | `/api/agents/:id/new-session` | Builder | `{ chatId? }` | Forgets the session for one chat, or all chats. Memory is kept. |
-| GET | `/api/agents/:id/activity` | Any | `?limit=300` | `{ status, activity, queued }`: the activity log and waiting deliveries, limited to chats you can see. Each entry names its `chatId`. Engine output with no chat is for builders. |
+| GET | `/api/agents/:id/activity` | Any | `?limit=300` | `{ status, activity, queued }`: the activity log and waiting deliveries, limited to chats you can see. Each entry names its `chatId`. Engine output with no chat is for admins, live over the websocket too. |
 | POST | `/api/agents/import/inspect` | Builder | `{ path }` | What an import of that server folder would bring. |
 | POST | `/api/agents/import` | Builder | `{ path, handle?, name?, roleTitle?, engine?, model?, sandbox? }` | Creates the agent. Returns `imported: { memories, skills }`. |
 
@@ -275,8 +275,8 @@ Connect to `/ws` with the session cookie, or `?token=<session token>`. The serve
 | `message_updated` | `chatId`, `message` (for example an approval card or a plan card that changed) |
 | `chat` | `chat` (created, renamed or members changed) |
 | `typing` | `chatId`, `agentId`, `on` |
-| `agent_status` | `agentId`, `status` |
-| `agent_activity` | `agentId`, `chatId`, `entry`, `append?` |
+| `agent_status` | `agentId`, `status` (busy or idle for everyone; the detail and `chatId` only for people in that chat, and a status with no chat keeps its detail for admins only) |
+| `agent_activity` | `agentId`, `chatId`, `entry`, `append?` (an entry with no chat, engine output outside any turn, goes to admins only) |
 | `approval` | `approval` |
 | `task` | `chatId`, `task` |
 | `task_comment` | `chatId`, `taskId`, `comment` (a new or deleted comment on a task, or a question with its new answer) |

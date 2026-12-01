@@ -37,7 +37,8 @@ test("an agent's status keeps its detail and chat only for people in that chat",
   const hidden = statusSeenBy(status, (id) => id === "c_mine");
   assert.deepEqual(hidden, { state: "working", detail: "", since: 1, heartbeat: 2 });
   assert.deepEqual(statusSeenBy({ ...status, chatId: "c_mine" }, (id) => id === "c_mine"), { ...status, chatId: "c_mine" });
-  assert.deepEqual(statusSeenBy({ ...status, chatId: undefined }, () => false), { ...status, chatId: undefined }, "no chat: nothing to hide");
+  assert.deepEqual(statusSeenBy({ ...status, chatId: undefined }, () => false), { state: "working", detail: "", since: 1, heartbeat: 2 }, "no chat: the detail is for admins only");
+  assert.deepEqual(statusSeenBy({ ...status, chatId: undefined }, () => false, true), { ...status, chatId: undefined }, "no chat, an admin: all of it");
   const e = eventFor({ type: "agent_status", agentId: "a_1", status }, viewer()) as any;
   assert.equal(e.status.detail, "");
   assert.equal(e.status.chatId, undefined);

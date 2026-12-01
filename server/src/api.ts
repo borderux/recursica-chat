@@ -300,7 +300,7 @@ export function buildApi(app: App): Hono<Env> {
   // an agent's status: the detail and chat only for people who can see that chat (eventfilter.ts)
   const statusFor = (aid: string) => {
     const u = tryGetContext<Env>()?.get("user");
-    return statusSeenBy(app.runtime.statusOf(aid), (cid) => !!u && seesChat(u, cid));
+    return statusSeenBy(app.runtime.statusOf(aid), (cid) => !!u && seesChat(u, cid), !!u && isAdmin(u));
   };
   const agentOut = (a: any) => ({ ...a, status: statusFor(a.id), monthCostMicros: svc.monthCostMicros(a.id), managed: managedSince(db, a.id) !== null, starters: startersOf(db, a.id) });
   api.get("/api/agents", (c) => c.json({ agents: svc.agents().map(agentOut) }));
@@ -449,11 +449,10 @@ export function buildApi(app: App): Hono<Env> {
   api.get("/api/agents/:id/activity", (c) => {
     const a = svc.agent(c.req.param("id"));
     if (!a) throw new HttpError(404, "no such agent");
-    // entries from chats this person can't see are left out; engine output with no chat is for builders
+    // entries from chats this person can't see are left out; engine output with no chat is for admins, as live (eventfilter.ts)
     const u = c.get("user");
     const ids = chatIdsFor(u);
-    const builder = RANK[u.role] >= RANK.builder;
-    const ok = (cid: string | undefined) => (cid ? seesChat(u, cid, ids) : builder);
+    const ok = (cid: string | undefined) => (cid ? seesChat(u, cid, ids) : isAdmin(u));
     return c.json({
       status: statusFor(a.id),
       activity: app.runtime
