@@ -80,6 +80,7 @@ export function QuestionBox({ q, name, onAnswered, reload }: { q: TaskComment; n
       <div className="bt-h">{name} needs you</div>
       <div className="tc-body">{a ? <Markdown text={q.body} /> : withMentions(q.body)}</div>
       <QuestionChoices c={q} onAnswered={onAnswered} reload={reload} />
+      {q.answer ? <p className="small muted tq-next">{name} has the answer. The next question is on its way.</p> : null}
     </section>
   );
 }
