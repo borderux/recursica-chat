@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // cli.ts delete-person (server/src/deleteperson.ts): root deletes a deactivated account that has no
-// work, with its sessions, username, look, photo, verified domain, deactivated record, chat
-// memberships and read marks, in one transaction. The owner, admins, an active account and any account with work are
+// work, with its sessions, username, look, photo, verified domain, work roles, deactivated record,
+// chat memberships and read marks, in one transaction. The owner, admins, an active account and any account with work are
 // refused, and nothing changes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { startApp, setupOwner, Client } from "./helpers.ts";
 import { deletePerson } from "../server/src/deleteperson.ts";
 import { recordVerifiedDomain } from "../server/src/verifieddomain.ts";
+import { setRolesOfPerson, useWorkRoles } from "../server/src/workroles.ts";
 
 const PASSWORD = "example-password-1";
 
@@ -34,7 +35,7 @@ async function setup() {
 }
 const rows = (db: any, sql: string, ...args: unknown[]) => Number((db.prepare(sql).get(...args) as any).n);
 
-test("an account that never took part: deleted with its sessions, username, look, photo, verified domain, deactivated record, memberships and read marks", async () => {
+test("an account that never took part: deleted with its sessions, username, look, photo, verified domain, work roles, deactivated record, memberships and read marks", async () => {
   const { h, owner, idOf, signIn, deactivate } = await setup();
   try {
     const db = h.app.db;
@@ -44,6 +45,8 @@ test("an account that never took part: deleted with its sessions, username, look
     assert.equal((await a.put("/api/me/look", { tone: "sky" })).status, 200);
     db.prepare("INSERT INTO user_photos(user_id, type, bytes, sha256, fetched_at) VALUES(?, 'image/png', ?, 'x', 1)").run(id, Buffer.from("png"));
     recordVerifiedDomain(db, id, "example.com");
+    useWorkRoles(db, { roles: ["Role A", "Role B"], newPeople: [] });
+    setRolesOfPerson(db, id, ["Role A", "Role B"]);
     const group = (await owner.post("/api/chats", { name: "Group", users: [id] })).json.chat;
     await a.post(`/api/chats/${group.id}/read`, {});
     await deactivate("person-a@example.com");
@@ -52,7 +55,7 @@ test("an account that never took part: deleted with its sessions, username, look
 
     const lines = deletePerson(db, " Person-A@example.com ");
     assert.deepEqual(lines, [
-      `Deleted person-a@example.com (${id}): sessions, username @example-program, look, photo, verified domain, deactivated record, chat memberships, read marks, account.`,
+      `Deleted person-a@example.com (${id}): sessions, username @example-program, look, photo, verified domain, work roles (2), deactivated record, chat memberships, read marks, account.`,
     ]);
     for (const [table, col] of [
       ["users", "id"],
@@ -61,6 +64,7 @@ test("an account that never took part: deleted with its sessions, username, look
       ["user_looks", "user_id"],
       ["user_photos", "user_id"],
       ["user_verified_domains", "user_id"],
+      ["user_work_roles", "user_id"],
       ["deactivated_users", "user_id"],
       ["chat_members", "member_id"],
       ["chat_reads", "user_id"],

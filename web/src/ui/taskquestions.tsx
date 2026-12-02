@@ -4,10 +4,13 @@
 // per choice; a click answers it at once, with no confirmation, as a comment from the person. Once
 // answered, the buttons stay, turned off, under "Answered by <name>: <label>". If someone answered first,
 // the server's reason shows and the list reloads. The Board card shows a Question mark while one waits.
+// A question for some work roles shows "For: ..." above its buttons, and a person who holds none of them
+// sees the server's refusal under the buttons (ui/workroles.tsx).
 import { useState } from "react";
 import { api, ApiError, type Task, type TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
+import { QuestionFor } from "./workroles.tsx";
 import "../taskquestions.css";
 
 /** Whether a Board card carries the Question mark: a question on the task waits for an answer. */
@@ -29,6 +32,7 @@ export function QuestionMark({ t }: { t: Task }) {
 export function QuestionChoices({ c, onAnswered, reload }: { c: TaskComment; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const { user, who, fail } = useStore();
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState("");
   const choices = c.choices ?? [];
   const ans = c.answer ?? null;
   const pick = (value: string) => {
@@ -42,6 +46,8 @@ export function QuestionChoices({ c, onAnswered, reload }: { c: TaskComment; onA
         onAnswered({ ...c, answer: { by: r.comment.author, choice: value, at: r.comment.createdAt } });
       })
       .catch((e) => {
+        // not one of the question's roles: the reason shows here, where they answered
+        if (e instanceof ApiError && e.status === 403) return setRefused(e.message);
         fail(e);
         // answered already, or gone: show what the server has now
         if (e instanceof ApiError) reload();
@@ -52,6 +58,7 @@ export function QuestionChoices({ c, onAnswered, reload }: { c: TaskComment; onA
   const chosen = ans ? (choices.find((x) => x.value === ans.choice)?.label ?? ans.choice) : "";
   return (
     <div className="tq" data-question={c.id}>
+      <QuestionFor c={c} />
       <div className="tq-choices" role="group" aria-label="Choices">
         {choices.map((x) => {
           const mine = ans?.choice === x.value;
@@ -72,6 +79,11 @@ export function QuestionChoices({ c, onAnswered, reload }: { c: TaskComment; onA
           <span className="muted">Pick one to answer. The answer can't be changed.</span>
         )}
       </div>
+      {refused && !ans && (
+        <div className="small wr-refused" role="alert">
+          {refused}
+        </div>
+      )}
     </div>
   );
 }

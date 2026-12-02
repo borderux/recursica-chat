@@ -13,6 +13,8 @@ import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Icon, UserAv, ago, dayLabel, withMentions } from "./ui.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { QuestionChoices } from "./taskquestions.tsx";
+import { useMyRoles } from "./workroles.tsx";
+import { needsLine } from "../workroles.ts";
 import "../taskcomments.css";
 
 export const MAX_COMMENT = 4000;
@@ -75,9 +77,12 @@ export function useTaskComments(taskId: string) {
 export function QuestionBox({ q, name, onAnswered, reload }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const { agent } = useStore();
   const a = q.author.type === "agent" ? agent(q.author.id) : undefined;
+  // a question for work roles this person doesn't hold names them (ui/workroles.tsx)
+  const mine = useMyRoles();
+  const heading = needsLine(name, q, mine);
   return (
-    <section className="bt-answer bt-question" aria-label={`${name} needs you`} data-open-question={q.id}>
-      <div className="bt-h">{name} needs you</div>
+    <section className="bt-answer bt-question" aria-label={heading} data-open-question={q.id}>
+      <div className="bt-h">{heading}</div>
       <div className="tc-body">{a ? <Markdown text={q.body} /> : withMentions(q.body)}</div>
       <QuestionChoices c={q} onAnswered={onAnswered} reload={reload} />
     </section>

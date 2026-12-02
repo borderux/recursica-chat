@@ -70,6 +70,8 @@ export interface User {
   createdAt?: number;
   /** turned off by an admin: no sign-in, messages kept (server/src/deactivate.ts) */
   deactivated?: boolean;
+  /** their work roles, while the feature is on (server/src/workroles.ts) */
+  workRoles?: string[];
 }
 export type AgentState = "stopped" | "starting" | "idle" | "working" | "waiting_approval" | "crashed" | "sleeping" | "budget";
 export interface AgentStatus {
@@ -179,6 +181,8 @@ export interface TaskComment {
   answer?: { by: { type: "user" | "agent"; id: string; name: string }; choice: string; at: number } | null;
   answerTo?: string | null;
   choice?: string | null;
+  /** On a question for some work roles: who may answer it (server/src/workroles.ts). */
+  workRoles?: string[];
 }
 export interface Memory {
   id: string;

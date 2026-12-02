@@ -33,6 +33,10 @@
 // - An answer is deleted like any comment, and the question stays answered. A deleted question loses
 //   its choices with its body, and can't be answered.
 // - The task JSON gains openQuestions (services.ts task()): its questions that aren't answered or deleted.
+//
+// Work roles (workroles.ts): a service's question may take `workRoles` beside `choices`, kept in a
+// fourth nullable column, work_roles. While they're on, only people who hold a role answer, and only one
+// of the question's roles when it has some; nothing falls back to anyone.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -41,6 +45,7 @@ import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import { personHandle } from "./profile.ts";
 import { forService } from "./verifieddomain.ts";
+import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRolesField, rolesForService } from "./workroles.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 
 export const MAX_COMMENT = 4000;
@@ -70,6 +75,8 @@ export interface TaskComment {
   choice: string | null;
   /** On a question: its answer once there is one, else null. Always null on other comments. */
   answer: { by: Author; choice: string; at: number } | null;
+  /** On a question for some work roles (workroles.ts): the roles that may answer it. Absent otherwise. */
+  workRoles?: string[];
 }
 
 const ready = new WeakSet<object>();
@@ -88,7 +95,7 @@ function table(db: DB): void {
   CREATE INDEX IF NOT EXISTS task_comments_task ON task_comments(task_id, created_at);`);
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -174,6 +181,7 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     answerTo: r.answer_to ?? null,
     choice: r.choice ?? null,
     answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, at: answerRow.created_at } : null,
+    ...(choices ? questionRolesField(db, r.work_roles) : {}),
   };
 }
 
@@ -221,18 +229,20 @@ function announce(app: App, taskId: string, ...commentIds: string[]): TaskCommen
 }
 
 /**
- * Adds a comment to a task, as a person or an agent; with choices, a question. The caller has checked
- * who may. Sends the task_comment and task events, and nothing else: no message, no delivery.
+ * Adds a comment to a task, as a person or an agent; with choices, a question, and with work roles, a
+ * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
+ * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const choices = rawChoices === undefined ? null : parseChoices(rawChoices);
+  const roles = asComment(() => parseQuestionRoles(app.db, rawWorkRoles, !!choices));
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
   const cid = id("tcm_");
   app.db
-    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices) VALUES(?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null);
+    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles) VALUES(?,?,?,?,?,?,?,?)")
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles);
   return announce(app, taskId, cid);
 }
 
@@ -252,6 +262,9 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (!choices) throw new CommentRefusal(400, "That comment isn't a question");
   const prior = answerRowOf(db, questionId);
   if (prior) throw new CommentRefusal(409, `This question was answered already by ${authorName(db, prior.author_type, prior.author_id) || "someone"}`);
+  // work roles: a person with none answers nothing, and a question for some takes only them (workroles.ts)
+  const refused = answerRefusal(db, q.work_roles, userId);
+  if (refused) throw new CommentRefusal(403, refused);
   const picked = choices.find((c) => c.value === rawChoice);
   if (!picked) throw new CommentRefusal(400, `choice must be one of: ${choices.map((c) => c.value).join(", ")}`);
   const cid = id("tcm_");
@@ -282,6 +295,16 @@ export function deleteComment(app: App, taskId: string, commentId: string, by: {
   // a question's choices go with its body; an answer keeps answer_to and choice, so its question stays answered
   app.db.prepare("UPDATE task_comments SET body = '', choices = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?").run(at, by.id, commentId);
   announce(app, taskId, commentId);
+}
+
+/** A work roles refusal as a comment refusal, so the routes answer it the same way. */
+function asComment<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof WorkRolesRefusal) throw new CommentRefusal(e.status, e.message);
+    throw e;
+  }
 }
 
 const answer = async (c: any, f: () => unknown) => {
@@ -352,10 +375,12 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
  * chats its agents are in, drivenagents.ts). An archived task is 404, as for people. A comment from a
  * service is the driven agent's the task belongs to: the agent it's assigned to, or else the one that
  * created it. A task that is no driven agent's is 403. With `choices`, the comment is a question.
- * A person's comment or answer carries their verified domain, for services only (verifieddomain.ts).
+ * A person's comment or answer carries their verified domain and work roles, for services only
+ * (verifieddomain.ts, workroles.ts). A question may take workRoles beside its choices.
  */
 export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (serviceId: string) => Set<string>): void {
   const { db, svc } = app;
+  const seen = (x: TaskComment) => rolesForService(db, forService(db, x));
   const me = (c: any) => c.get("service") as ServiceAccount;
   const serviceTask = (s: ServiceAccount, tid: string) => {
     const t = svc.task(tid);
@@ -365,7 +390,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
   api.get("/api/service/tasks/:id/comments", (c) =>
     answer(c, () => {
       const t = serviceTask(me(c), c.req.param("id"));
-      return c.json({ comments: commentsOf(db, t.id).map((x) => forService(db, x)) });
+      return c.json({ comments: commentsOf(db, t.id).map(seen) });
     }),
   );
   api.post("/api/service/tasks/:id/comments", async (c) => {
@@ -377,7 +402,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      return c.json({ comment: forService(db, addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices)) }, 201);
+      return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"))) }, 201);
     });
   });
 }

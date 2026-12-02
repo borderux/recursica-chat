@@ -12,6 +12,7 @@
 //   CIRCLECHAT_TRUST_PROXY 1 = behind a TLS reverse proxy: honour X-Forwarded-Proto/Host (Secure cookies)
 //   CIRCLECHAT_SEED       path to a seed file applied once on first boot, then deleted (see hosting.ts)
 //   CIRCLECHAT_TASK_SETTINGS_FILE  JSON file declaring per-task settings (see tasksettings.ts)
+//   CIRCLECHAT_WORK_ROLES_FILE  JSON file declaring people's work roles; unset, none (see workroles.ts)
 //   CIRCLECHAT_AGENT_DIRECT_MESSAGES  on (default) | off: off, people talk to an agent in a channel, not a
 //                         direct message (see agentdms.ts)
 //   CIRCLECHAT_GATEWAY_PORT  port of a separate listener for the model gateway's routes; unset, none (see gatewayroute.ts)
@@ -30,6 +31,7 @@ import { allowedOrigins } from "./origin.ts";
 import { toolDefault } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, readClientSecret } from "./google.ts";
 import { taskSettingsOf } from "./tasksettings.ts";
+import { workRolesOf } from "./workroles.ts";
 import { startGatewayRoute } from "./gatewayroute.ts";
 import { agentDirectMessages } from "./agentdms.ts";
 
@@ -69,6 +71,9 @@ if (!masterKey) {
 const port = Number(process.env.CIRCLECHAT_PORT ?? 3100);
 const host = process.env.CIRCLECHAT_HOST ?? "127.0.0.1";
 const app = new App({ dataDir, masterKey, trustProxy: process.env.CIRCLECHAT_TRUST_PROXY === "1", warmOnBoot: process.env.CIRCLECHAT_WARM_ON_BOOT !== "0" });
+// work roles (a bad file logs one error, and they're off), read before the seed file so its owner gets newPeople
+const workRoles = workRolesOf(app.db);
+if (workRoles) console.log(`Work roles: ${workRoles.roles.join(", ")}.${workRoles.newPeople.length ? ` New people get: ${workRoles.newPeople.join(", ")}.` : ""}`);
 
 if (process.env.CIRCLECHAT_SEED) {
   try {

@@ -36,9 +36,22 @@ These need no session.
 |---|---|---|---|---|
 | GET | `/api/me` | Any | | The signed-in person. |
 | PATCH | `/api/me` | Any | `{ name?, password?, currentPassword? }` | A new password needs the current one and signs out other sessions. |
-| GET | `/api/users` | Any | | Everyone in the workspace, with email and role. |
+| GET | `/api/users` | Any | | Everyone in the workspace, with email and role. While [work roles](#work-roles) are on, each person also has `workRoles`, a list (empty when they hold none). |
 | POST | `/api/users` | Admin | `{ email, name, role?, password? }` | `role` is `admin`, `builder` or `member` (default). Without a password, returns a `tempPassword`. |
 | PATCH | `/api/users/:id` | Admin | `{ role }` | The owner's role can't be changed. |
+| GET | `/api/work-roles` | Any | | `{ workRoles: { roles } }`, the install's [work roles](#work-roles), or `{ workRoles: null }` while they're off. |
+| PUT | `/api/users/:id/work-roles` | Admin | `{ workRoles }` | Sets a person's [work roles](#work-roles), any number from the list, replacing the ones they hold. Returns `{ workRoles }`. 400 for a name not on the list, 403 for anyone but an admin or the owner, 404 while work roles are off. |
+
+### Work roles
+
+Work roles say what a person does on the team, such as `"Reviewer"` or `"Approver"`. The web app calls them **Roles**. They're separate from the access role above (owner, admin, builder, member), which they never change. An install declares them in `CIRCLECHAT_WORK_ROLES_FILE` (see [Configuration](configuration.md)); unset, the feature is off, and none of the fields below appear.
+
+- Names match ignoring case, and the API always answers with the file's spelling, in the file's order.
+- Only signed-in people and services see the list: `GET /api/work-roles` with a session, and `GET /api/service/work-roles` with a service's token, both `{ workRoles: { roles } }`, or `{ workRoles: null }` while off. The public `GET /api/state` never carries it.
+- Each account created while the feature is on gets the file's `newPeople` roles, whatever creates it.
+- No role means no permission. While the feature is on, a person who holds no work role answers no question at all. Nothing falls back to "anyone may answer".
+- The server keeps them in a table of its own, `user_work_roles`, one row per role a person holds. A role taken out of the file stays in the table but is ignored: it isn't shown, it lets nobody answer a question, and it can't be given. It counts again if it comes back. Deleting a person (`cli.ts delete-person`) removes their rows.
+- A service sees a person's roles on their comments and answers, and can ask a question that only some roles may answer: see [Questions for some roles](#questions-on-a-task).
 
 ## Agents
 
@@ -144,6 +157,8 @@ A service reads the comments on any task in the chats its agents are in, `GET /a
 
 **Verified domain.** In the service's comment routes and its `task_comment` events, a person's `author`, and a question's `answer.by`, carry `verifiedDomain` when the person has one: the Google Workspace domain of their last sign-in with Google, from the ID token's `hd` claim, lowercase, such as `"example.com"`. Google verified the account's address and that the account is that domain's. The field is absent for a person whose last Google sign-in had no `hd` (a personal Google account), for one who never signed in with Google, and on an agent. Each Google sign-in replaces it, so a domain that changes or goes away is followed. The server keeps only the domain and when it was verified, in a table of its own (`user_verified_domains`), never the email address, and a service never sees the address. People's routes and sockets never carry the field.
 
+**Work roles.** In the same places, a person's `author` and a question's `answer.by` carry `workRoles`, the [work roles](#work-roles) the person holds now, when they hold any. The field is absent for a person with none, while the feature is off, and on an agent. People's routes and sockets never carry it on an author.
+
 Agents read and leave comments with two core tools, `task_comments { task_id }` and `task_comment { task_id, body }`, only for a task in a chat the agent is in (see [Agents](agents.md#tools-every-agent-has)). An agent's comment has the same limits and sends the same events.
 
 ### Questions on a task
@@ -158,14 +173,20 @@ The comment JSON (in both `GET` routes, the `POST` replies and `task_comment` ev
 | `answer` | `null` until answered, then `{ by: { type, id, name }, choice, at }`: who answered, the value they chose, and when. A service also sees `by.verifiedDomain` (see [Verified domain](#task-comments)) | `null` | `null` |
 | `answerTo` | `null` | the question's comment id | `null` |
 | `choice` | `null` | the value chosen | `null` |
+| `workRoles` | on a question for some [work roles](#work-roles): the roles that may answer it. Absent otherwise | absent | absent |
 
 The server keeps them in three nullable columns of `task_comments`: `choices` (the JSON list), `answer_to` and `choice`. An older table gains them in place when the server starts using it. Every task in the task routes, the Board, the `task` events and the service's task routes carries `openQuestions`: its questions that aren't answered or deleted.
 
-- **Asking** (a service): `POST /api/service/tasks/:id/comments` `{ body, choices }`. `body` is the question, with a comment's limits. `choices` is a list of 2 to 6 `{ value, label }`: `value` matches `^[a-z0-9][a-z0-9-]{0,39}$` and is unique in the question; `label` is 1 to 80 characters after trimming. Anything else is 400 with the reason. Without `choices` (or with `choices: null`) the comment is an ordinary one, as before. The question is the driven agent's the task belongs to, by the same rule as a comment. People's `POST /api/tasks/:id/comments` and the agents' `task_comment` tool don't ask questions.
+- **Asking** (a service): `POST /api/service/tasks/:id/comments` `{ body, choices, workRoles? }`. `body` is the question, with a comment's limits. `choices` is a list of 2 to 6 `{ value, label }`: `value` matches `^[a-z0-9][a-z0-9-]{0,39}$` and is unique in the question; `label` is 1 to 80 characters after trimming. Anything else is 400 with the reason. Without `choices` (or with `choices: null`) the comment is an ordinary one, as before. The question is the driven agent's the task belongs to, by the same rule as a comment. People's `POST /api/tasks/:id/comments` and the agents' `task_comment` tool don't ask questions.
+- **Questions for some roles**: `workRoles` beside `choices`, a list of [work role](#work-roles) names, makes a question that only people who hold one of them may answer. Each name must be on the install's list, else 400 naming the ones that aren't; `workRoles` on a comment without `choices` is 400, and so is any name while the feature is off. Absent, `null` or `[]`: anyone who sees the task and holds a work role answers (while the feature is off, anyone who sees the task, as before). The server keeps them in a fourth nullable column, `work_roles`. The question shows `workRoles` in every route and event, for people and services; a role since taken out of the file drops out of it. A question whose roles are all gone from the file, or that has roles while the feature is off, takes an answer from no one. The web app shows "For: Reviewer or Approver" on it, and its yellow box names the roles to a person who holds none of them.
 - **Answering** (a person): `POST /api/tasks/:id/comments/:cid/answer` `{ choice }`, for anyone who can see the task, by the rule above. It is 201 with `{ comment }`, the answer: a comment from the person whose `body` is the choice's label, with `answerTo` and `choice` set. It sends `task_comment` for the answer, then `task_comment` for the question with its `answer`, then the `task` event. It doesn't change the task's status and wakes no agent; the program that asked reads the answer with `GET /api/service/tasks/:id/comments`. The refusals, in the order they're checked:
   - 404: the task is archived or not one the person can see, or the comment isn't on that task.
   - 400: the comment is deleted, or isn't a question.
   - 409: the question was answered already, `"This question was answered already by <name>"`. A question takes one answer.
+  - 403, with [work roles](#work-roles), each with a plain reason, in this order. An admin or the owner is refused too: work roles aren't the access role. The web app shows the reason under the question's buttons.
+    - the question's roles are all gone from the file, or the feature is off: no one may answer, `"This question is for Approver, a role no longer on this server, so no one can answer it."`;
+    - the person holds no work role: `"You have no role yet, so you can't answer questions. An admin can give you a role on the People page."`;
+    - the question is for some work roles and the person holds none of them: `"This question is for a Reviewer or an Approver. An admin can give you a role on the People page."`.
   - 400: `choice` isn't one of the question's values.
 - **Deleting**: questions and answers follow the comment rules (the author, or an admin). Deleting an answer does not reopen its question: the question keeps its `answer`, and the deleted answer keeps `answerTo` and `choice` with an empty `body`. Deleting a question clears its `body` and `choices`, so it can't be answered.
 
