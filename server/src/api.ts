@@ -15,6 +15,7 @@ import { neverByName } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, passwordRefusal, registerGoogleSignIn } from "./google.ts";
 import { handleTaken, registerProfile } from "./profile.ts";
 import { registerFiles } from "./files.ts";
+import { registerFileImages } from "./taskimages.ts";
 import { registerServiceAccounts } from "./serviceaccounts.ts";
 import { managedRefusal, managedSince } from "./managed.ts";
 import { startersOf } from "./starters.ts";
@@ -237,6 +238,7 @@ export function buildApi(app: App): Hono<Env> {
   api.get("/api/me", (c) => c.json({ user: c.get("user") }));
   registerProfile(api, db);
   registerFiles(api, db, app.cfg.dataDir, seesChat);
+  registerFileImages(api, db, app.cfg.dataDir, seesChat); // a PNG or JPEG shown as a picture (taskimages.ts)
   registerArchive(api, app, isAdmin);
   registerBoard(api, app);
   registerPlanGroupNamings(api, app); // naming a plan group a person's message started (plangroupnaming.ts)

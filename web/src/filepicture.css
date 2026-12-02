@@ -1,0 +1,8 @@
+/* A PNG or JPEG shown above its download link (web/src/ui/filepicture.tsx). */
+.file-picture { flex-basis: 100%; margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.file-picture-open { display: block; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: zoom-in; max-width: 100%; overflow: hidden; }
+.file-picture-open:hover { border-color: var(--line-strong); }
+.file-picture-open img { display: block; max-width: 100%; max-height: 480px; height: auto; object-fit: contain; }
+.file-picture-full { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: rgba(23, 24, 31, .8); cursor: zoom-out; }
+.file-picture-full img { max-width: 100%; max-height: calc(100vh - 48px); object-fit: contain; background: #fff; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
+.file-chips:has(> .file-picture) { max-width: none; }

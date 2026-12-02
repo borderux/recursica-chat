@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Files on messages and tasks, an agent's (server/src/files.ts) or a person's upload
-// (server/src/uploads.ts): a download link each, never a preview. The server sends every file as an
-// attachment, so the browser saves the file and never shows or runs it. An upload shows whether its
-// text could be read, and the uploader or an admin may delete it.
+// (server/src/uploads.ts): a download link each. The server sends every file as an attachment, so
+// the browser saves the file and never shows or runs it. A PNG or JPEG also shows as a picture above
+// its link, from the image route, which serves only those by their bytes (filepicture.tsx); nothing
+// else is ever previewed. An upload shows whether its text could be read, and the uploader or an
+// admin may delete it.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
+import { FilePicture } from "./filepicture.tsx";
+import { isPicture } from "../filepicture.ts";
 
 export interface FileRef {
   id: string;
@@ -38,7 +42,7 @@ export function FileChips({ files }: { files?: FileRef[] }) {
         const state = typeof f.text === "object" ? f.text.state : f.text;
         const reason = typeof f.text === "object" ? f.text.reason : (f.reason ?? "");
         const mine = !!f.userId && (f.userId === me.id || isAdmin);
-        return (
+        const chip = (
           <span key={f.id} className="file-chip-wrap">
             <a className="file-chip" href={`/api/files/${encodeURIComponent(f.id)}`} download={f.name} rel="noopener">
               <span className="file-name">{f.name}</span>
@@ -56,6 +60,13 @@ export function FileChips({ files }: { files?: FileRef[] }) {
               </button>
             )}
           </span>
+        );
+        return isPicture(f.name) ? (
+          <FilePicture key={f.id} file={f}>
+            {chip}
+          </FilePicture>
+        ) : (
+          chip
         );
       })}
     </div>
