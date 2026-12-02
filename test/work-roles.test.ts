@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Work roles (server/src/workroles.ts, web/src/workroles.ts): the install's file and its checks, off
-// when unset or bad; new accounts' roles from any path; an admin sets a person's roles; services see
-// them on a person's comments and answers; a question for some roles takes an answer only from a person
-// who holds one; a role taken out of the file is ignored; delete-person removes the rows. Generic names
-// only.
+// when unset or bad; the list for signed-in people and services only; new accounts' roles from any
+// path; an admin sets a person's roles; services see them on a person's comments and answers; no role
+// means no answers, and a question for some roles takes an answer only from a person who holds one; a
+// question whose roles are gone takes none; delete-person removes the rows. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { startApp, setupOwner, mockAgent, Client, waitFor, type Harness } from "
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { applySeed } from "../server/src/hosting.ts";
 import { deletePerson } from "../server/src/deleteperson.ts";
-import { loadWorkRoles, parseWorkRoles, refusalText, rolesOfPerson, useWorkRoles, workRolesOf } from "../server/src/workroles.ts";
+import { NO_ROLE_TEXT, goneText, loadWorkRoles, parseWorkRoles, refusalText, rolesOfPerson, useWorkRoles, workRolesOf } from "../server/src/workroles.ts";
 import { forLine, mayAnswer, needsLine, orList, rolesText, setWorkRoles, workRolesList } from "../web/src/workroles.ts";
 import { needsYouBox, openQuestion } from "../web/src/needsyou.ts";
 import type { TaskComment } from "../web/src/api.ts";
@@ -140,6 +140,8 @@ test("off (no file): nothing new anywhere, and a question can't be for a role", 
     const s = await seed(h);
     const state = await s.a.c.get("/api/state");
     assert.equal("workRoles" in state.json, false, "no workRoles in the state");
+    assert.deepEqual((await s.a.c.get("/api/work-roles")).json, { workRoles: null }, "people's route: null");
+    assert.deepEqual((await s.service("GET", "/api/service/work-roles")).json, { workRoles: null }, "the service's route: null");
     const users = (await s.a.c.get("/api/users")).json.users as any[];
     assert.ok(users.length >= 4);
     for (const u of users) assert.equal("workRoles" in u, false, "no workRoles on a person");
@@ -187,8 +189,17 @@ test("newPeople: the file's roles go to every new account, at setup, an admin's 
       [["Everything"], ["Everything"]],
       "each person carries workRoles, and a person sees their own",
     );
-    assert.deepEqual((await a.c.get("/api/state")).json.workRoles, { roles: ROLES.roles });
-    assert.deepEqual((await new Client(h.url).get("/api/state")).json.workRoles, { roles: ROLES.roles }, "before signing in too, as services read it");
+    // the list: for signed-in people and services, never the public state
+    assert.deepEqual((await a.c.get("/api/work-roles")).json, { workRoles: { roles: ROLES.roles } });
+    assert.equal("workRoles" in (await a.c.get("/api/state")).json, false, "not in the state, signed in");
+    const anon = new Client(h.url);
+    assert.equal("workRoles" in (await anon.get("/api/state")).json, false, "not in the public state");
+    assert.equal((await anon.get("/api/work-roles")).status, 401, "people's route needs a session");
+    serviceCommand(h.app.db, "service-create", ["example-service"]);
+    const token = serviceCommand(h.app.db, "service-token", ["example-service"]).stdout ?? "";
+    assert.deepEqual((await svcCall(h, token)("GET", "/api/service/work-roles")).json, { workRoles: { roles: ROLES.roles } }, "the service's route");
+    assert.equal((await fetch(`${h.url}/api/service/work-roles`)).status, 401, "the service's route needs a token");
+    assert.equal((await fetch(`${h.url}/api/service/work-roles`, { headers: { cookie: a.c.cookie } })).status, 403, "a person's session isn't a token");
 
     // the file read before the routes: a seed file's owner gets them too
     h2 = await startApp();
@@ -247,7 +258,7 @@ test("PUT /api/users/:id/work-roles: admins only, names on the list only, replac
 
 // ---------------------------------------------------------------- questions for roles
 
-test("a question for roles: a holder answers, anyone else gets the plain reason, and unknown names are refused at post time", async () => {
+test("no role, no answers; a question for roles takes only a holder; each refusal has its plain reason; unknown names refused at post time", async () => {
   const h = await startApp();
   try {
     useWorkRoles(h.app.db, { roles: ROLES.roles, newPeople: [] });
@@ -275,20 +286,28 @@ test("a question for roles: a holder answers, anyone else gets the plain reason,
     const refused = await s.answer(s.b.c, q.id);
     assert.equal(refused.status, 403);
     assert.equal(refused.json.error, "This question is for a Reviewer or an Approver. An admin can give you a role on the People page.");
-    assert.equal((await s.answer(s.owner, q.id)).status, 403, "the owner too: work roles aren't the access rank");
+    const none = await s.answer(s.owner, q.id);
+    assert.equal(none.status, 403, "the owner too: work roles aren't the access rank");
+    assert.equal(none.json.error, "You have no role yet, so you can't answer questions. An admin can give you a role on the People page.");
     assert.equal(h.app.svc.task(s.task.id).openQuestions, 1, "still waiting");
 
     const ok = await s.answer(s.a.c, q.id);
     assert.equal(ok.status, 201, "a holder answers");
     assert.equal((await s.answer(s.b.c, q.id)).status, 409, "answered already comes first");
 
-    // a question with no roles: anyone in the chat, as before
+    // a question with no roles: anyone who holds a role, never a person with none
     const open = await s.ask();
     assert.equal("workRoles" in open.json.comment, false);
-    assert.equal((await s.answer(s.b.c, open.json.comment.id)).status, 201);
+    for (const who of [s.owner, s.admin.c]) {
+      const r = await s.answer(who, open.json.comment.id);
+      assert.equal(r.status, 403, "no role, no answer");
+      assert.equal(r.json.error, NO_ROLE_TEXT);
+    }
+    assert.equal((await s.answer(s.b.c, open.json.comment.id)).status, 201, "any role answers a question with none");
 
     assert.equal(refusalText(["Role A"]), "This question is for a Role A. An admin can give you a role on the People page.");
     assert.equal(refusalText(["Role A", "Reviewer", "Everything"]), "This question is for a Role A, a Reviewer or an Everything. An admin can give you a role on the People page.");
+    assert.equal(goneText(["Approver"]), "This question is for Approver, a role no longer on this server, so no one can answer it.");
   } finally {
     await h.close();
   }
@@ -345,13 +364,14 @@ test("services see a person's roles on author and answer.by, in routes and event
   }
 });
 
-test("a role taken out of the file is ignored, not deleted: not shown, not counted, back when it returns", async () => {
+test("a role taken out of the file is ignored, not deleted; a question whose roles are all gone takes no one", async () => {
   const h = await startApp();
   try {
     const db = h.app.db;
     useWorkRoles(db, { roles: ROLES.roles, newPeople: [] });
     const s = await seed(h);
     await s.admin.c.put(`/api/users/${s.a.id}/work-roles`, { workRoles: ["Reviewer", "Approver"] });
+    await s.admin.c.put(`/api/users/${s.b.id}/work-roles`, { workRoles: ["Role A"] });
     const forApprover = (await s.ask({ workRoles: ["Approver"] })).json.comment;
     const forBoth = (await s.ask({ workRoles: ["Approver", "Reviewer"] })).json.comment;
 
@@ -359,10 +379,15 @@ test("a role taken out of the file is ignored, not deleted: not shown, not count
     assert.deepEqual((await s.a.c.get("/api/users")).json.users.find((u: any) => u.id === s.a.id).workRoles, ["Reviewer"], "not shown");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM user_work_roles WHERE user_id = ? AND role = 'Approver'").get(s.a.id) as any).n, 1, "kept in the table");
     const comments = (await s.b.c.get(`/api/tasks/${s.task.id}/comments`)).json.comments as any[];
-    assert.equal("workRoles" in comments.find((x) => x.id === forApprover.id), false, "a question whose only role is gone takes anyone");
+    assert.equal("workRoles" in comments.find((x) => x.id === forApprover.id), false, "a role no longer on the list isn't shown");
     assert.deepEqual(comments.find((x) => x.id === forBoth.id).workRoles, ["Reviewer"]);
-    assert.equal((await s.answer(s.b.c, forApprover.id)).status, 201, "anyone may answer it now");
+    for (const who of [s.a.c, s.b.c]) {
+      const gone = await s.answer(who, forApprover.id);
+      assert.equal(gone.status, 403, "a question whose roles are all gone takes no one, not even a past holder");
+      assert.equal(gone.json.error, "This question is for Approver, a role no longer on this server, so no one can answer it.");
+    }
     const refused = await s.answer(s.b.c, forBoth.id);
+    assert.equal(refused.status, 403);
     assert.equal(refused.json.error, "This question is for a Reviewer. An admin can give you a role on the People page.", "the reason names only roles on the list");
     assert.equal((await s.admin.c.put(`/api/users/${s.b.id}/work-roles`, { workRoles: ["Approver"] })).status, 400, "can't be given");
 
@@ -372,9 +397,13 @@ test("a role taken out of the file is ignored, not deleted: not shown, not count
     useWorkRoles(db, { roles: ROLES.roles, newPeople: [] });
     assert.deepEqual(rolesOfPerson(db, s.a.id), ["Approver"], "back when it returns to the file");
 
-    // the feature off: questions take anyone, nothing shows
+    // the feature off: a question with roles takes no one; one with none takes anyone, as before; nothing shows
     useWorkRoles(db, null);
-    assert.equal((await s.answer(s.b.c, forBoth.id)).status, 201);
+    const off = await s.answer(s.a.c, forBoth.id);
+    assert.equal(off.status, 403);
+    assert.equal(off.json.error, "This question is for Reviewer or Approver, roles no longer on this server, so no one can answer it.");
+    const plain = (await s.ask()).json.comment;
+    assert.equal((await s.answer(s.owner, plain.id)).status, 201, "off: a question with no roles takes anyone");
     assert.equal((await s.a.c.get(`/api/tasks/${s.task.id}/comments`)).json.comments.some((x: any) => "workRoles" in x), false);
   } finally {
     await h.close();
@@ -420,9 +449,13 @@ test("the web app: the list from the state, the For line, who may answer, and th
   assert.equal(mayAnswer(forReviewer, ["Role A"]), false);
   assert.equal(mayAnswer(forReviewer, []), false);
   assert.equal(mayAnswer(forReviewer, null), true, "off, or not known: the server decides");
-  assert.equal(mayAnswer({}, []), true, "no roles: anyone");
+  assert.equal(mayAnswer({}, ["Role A"]), true, "no roles on the question: anyone with a role");
+  assert.equal(mayAnswer({}, []), false, "no role: no answers");
+  assert.equal(mayAnswer({}, null), true, "off: as before");
   assert.equal(needsLine("Designer", forReviewer, ["Role A"]), "Designer needs a Reviewer or an Approver");
   assert.equal(needsLine("Designer", forReviewer, ["Approver"]), "Designer needs you");
+  assert.equal(needsLine("Designer", {}, []), "Designer needs someone with a role");
+  assert.equal(needsLine("Designer", {}, ["Role A"]), "Designer needs you");
 
   const designer = { type: "agent" as const, id: "a_designer", name: "Designer" };
   const q = (id: string, workRoles?: string[]): TaskComment => ({ id, taskId: "t1", author: designer, body: "Go ahead?", createdAt: 1, deleted: false, choices: CHOICES, answer: null, ...(workRoles ? { workRoles } : {}) });

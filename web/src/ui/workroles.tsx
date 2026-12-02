@@ -1,19 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Work roles' controls (web/src/workroles.ts; the server: server/src/workroles.ts), shown as "Roles".
-// On the People page, each person's roles under their email, and for admins a Roles button that opens
+// The install's list comes from GET /api/work-roles, read once after sign-in (never the public
+// /api/state). On the People page, each person's roles under their email, and for admins a Roles button that opens
 // a list of the install's roles to tick (PUT /api/users/:id/work-roles). On a question for some roles,
 // its "For: ..." line. Nothing here shows while the feature is off.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type TaskComment, type User } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { Modal } from "./ui.tsx";
-import { forLine, rolesText, workRolesList } from "../workroles.ts";
+import { forLine, rolesText, setWorkRoles, workRolesList } from "../workroles.ts";
 import "../workroles.css";
 
-/** The signed-in person's roles: null while the feature is off, or before the people load. */
+let reading: Promise<string[] | null> | null = null;
+/** Reads the list once per page; a failed read is tried again next time. */
+function readWorkRoles(): Promise<string[] | null> {
+  reading ??= api
+    .get<{ workRoles: { roles: string[] } | null }>("/api/work-roles")
+    .then((r) => {
+      setWorkRoles(r.workRoles);
+      return workRolesList();
+    })
+    .catch(() => {
+      reading = null;
+      return null;
+    });
+  return reading;
+}
+
+/** The install's work roles: null while the feature is off, or until the list is read. */
+export function useWorkRoles(): string[] | null {
+  const [list, setList] = useState(workRolesList());
+  useEffect(() => {
+    let live = true;
+    void readWorkRoles().then((l) => live && setList(l));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return list;
+}
+
+/** The signed-in person's roles: null while the feature is off, or before the list and the people load. */
 export function useMyRoles(): string[] | null {
   const { me, users } = useStore();
-  if (!workRolesList()) return null;
+  if (!useWorkRoles()) return null;
   return users.find((u) => u.id === me.id)?.workRoles ?? null;
 }
 
@@ -25,7 +55,7 @@ export function QuestionFor({ c }: { c: TaskComment }) {
 
 /** A person's roles, under their email on the People page. */
 export function PersonRoles({ u }: { u: User }) {
-  if (!workRolesList()) return null;
+  if (!useWorkRoles()) return null;
   return <div className="small muted wr-line">Roles: {rolesText(u.workRoles)}</div>;
 }
 
@@ -33,20 +63,20 @@ export function PersonRoles({ u }: { u: User }) {
 export function PersonRolesButton({ u, label }: { u: User; label: string }) {
   const { isAdmin } = useStore();
   const [open, setOpen] = useState(false);
-  if (!isAdmin || !workRolesList()) return null;
+  const roles = useWorkRoles();
+  if (!isAdmin || !roles) return null;
   return (
     <>
       <button className="btn sm soft" onClick={() => setOpen(true)} aria-label={`Roles for ${label}`}>
         Roles
       </button>
-      {open && <RolesModal u={u} label={label} onClose={() => setOpen(false)} />}
+      {open && <RolesModal u={u} label={label} roles={roles} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function RolesModal({ u, label, onClose }: { u: User; label: string; onClose: () => void }) {
+function RolesModal({ u, label, roles, onClose }: { u: User; label: string; roles: string[]; onClose: () => void }) {
   const { fail, reloadUsers, toast } = useStore();
-  const roles = workRolesList() ?? [];
   const [picked, setPicked] = useState<Set<string>>(new Set(u.workRoles ?? []));
   const [busy, setBusy] = useState(false);
   const flip = (r: string) =>
@@ -72,7 +102,7 @@ function RolesModal({ u, label, onClose }: { u: User; label: string; onClose: ()
   return (
     <Modal
       title={`Roles for ${label}`}
-      sub="Questions for a role go to the people who hold it. A person can hold any number."
+      sub="Questions for a role go to the people who hold it. A person with no role can't answer questions."
       onClose={onClose}
       width={420}
       footer={

@@ -17,14 +17,23 @@
 //   gives each new account the `newPeople` roles, whatever made it (setup, an admin adding a person, a
 //   seed file, any later way in). The roles it gives sit in a TEMP table, so nothing about them is
 //   written into the database's schema.
-// - People's routes: GET /api/state carries `workRoles: { roles }` while on (api.ts). GET /api/users
-//   carries each person's `workRoles` while on (api.ts). PUT /api/users/:id/work-roles { workRoles }
-//   sets them: admins only, names on the list only (registerWorkRoles below).
+// - The list is for signed-in people and services only, never the public GET /api/state:
+//   GET /api/work-roles (a session) and GET /api/service/work-roles (a service's token) answer
+//   { workRoles: { roles } }, or { workRoles: null } while off.
+// - People's routes: GET /api/users carries each person's `workRoles` while on (api.ts).
+//   PUT /api/users/:id/work-roles { workRoles } sets them: admins only, names on the list only
+//   (registerWorkRoles below).
 // - Questions (taskcomments.ts): a service may post a question with `workRoles` beside `choices`. Each
 //   name must be on the list, or 400. They're kept in a nullable column of task_comments, work_roles (a
 //   JSON list), and show as `workRoles` on the question, in people's and services' routes and events.
-//   An answer from a person who holds none of them is 403 with a plain reason (answerRefusal). No roles
-//   (absent, empty, or all of them since taken out of the file): anyone who sees the task answers.
+//   No role means no permission, and nothing falls back to "anyone may answer" (answerRefusal, 403
+//   with a plain reason each time):
+//     - while on, a person who holds no role answers no question at all;
+//     - a question with no roles takes an answer from anyone who sees the task and holds any role;
+//     - a question with roles takes one only from a person who holds one of them;
+//     - a question whose roles are all gone from the file, or that has roles while the feature is
+//       off, takes an answer from no one.
+//   While off, a question with no roles takes anyone who sees the task, as before.
 // - Services see a person's roles as `workRoles` on a comment's `author` and on a question's
 //   `answer.by`, in their comment routes and their socket's task_comment events (taskcomments.ts,
 //   drivenagents.ts), like verifiedDomain. Present only when the person holds a role and the feature is
@@ -184,10 +193,10 @@ export function setRolesOfPerson(db: DB, userId: string, names: string[]): strin
 
 // ---------------------------------------------------------------- what people's routes gain
 
-/** What GET /api/state gains: `workRoles: { roles }` while on, else nothing. */
-export function workRolesState(db: DB): { workRoles?: { roles: string[] } } {
+/** GET /api/work-roles and GET /api/service/work-roles: `{ workRoles: { roles } }`, or `{ workRoles: null }` while off. */
+export function workRolesList(db: DB): { workRoles: { roles: string[] } | null } {
   const c = workRolesOf(db);
-  return c ? { workRoles: { roles: [...c.roles] } } : {};
+  return { workRoles: c ? { roles: [...c.roles] } : null };
 }
 
 /** What each person in GET /api/users gains: their `workRoles` while on, else nothing. */
@@ -233,16 +242,21 @@ export function parseQuestionRoles(db: DB, raw: unknown, isQuestion: boolean): s
   return JSON.stringify(known);
 }
 
-/** A question's work roles that are on the list now, from its column. [] for none, and when off. */
-export function questionRoles(db: DB, stored: unknown): string[] {
-  const c = workRolesOf(db);
-  if (!c || typeof stored !== "string" || !stored) return [];
+/** The names in a question's work_roles column, as they were posted. [] for none. */
+function storedRoles(stored: unknown): string[] {
+  if (typeof stored !== "string" || !stored) return [];
   try {
     const v = JSON.parse(stored);
-    return Array.isArray(v) ? onList(c, v.filter((x) => typeof x === "string")).known : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
   }
+}
+
+/** A question's work roles that are on the list now, from its column. [] for none, and when off. */
+export function questionRoles(db: DB, stored: unknown): string[] {
+  const c = workRolesOf(db);
+  return c ? onList(c, storedRoles(stored)).known : [];
 }
 
 /** What a question's JSON gains: `workRoles` when it has some now, else nothing. */
@@ -258,11 +272,29 @@ export const orList = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.
 /** Why a person may not answer a question for these roles, in plain words. */
 export const refusalText = (roles: string[]) => `This question is for ${orList(roles.map(article))}. An admin can give you a role on the People page.`;
 
-/** Why this person may not answer a question with these stored roles, or "" when they may. */
+/** Why a person who holds no role may answer no question. */
+export const NO_ROLE_TEXT = "You have no role yet, so you can't answer questions. An admin can give you a role on the People page.";
+
+/** Why no one may answer a question whose roles are all gone from this server. */
+export const goneText = (roles: string[]) =>
+  `This question is for ${orList(roles)}, ${roles.length === 1 ? "a role" : "roles"} no longer on this server, so no one can answer it.`;
+
+/**
+ * Why this person may not answer a question with these stored roles, or "" when they may. Fails
+ * closed: nothing falls back to anyone.
+ * - the question's roles are all gone from the file, or the feature is off: no one;
+ * - while on, a person who holds no role: no question;
+ * - a question with roles: only a person who holds one of them.
+ */
 export function answerRefusal(db: DB, stored: unknown, userId: string): string {
-  const roles = questionRoles(db, stored);
-  if (!roles.length) return "";
+  const asked = storedRoles(stored);
+  const c = workRolesOf(db);
+  const roles = c ? onList(c, asked).known : [];
+  if (asked.length && !roles.length) return goneText(asked);
+  if (!c) return "";
   const mine = new Set(rolesOfPerson(db, userId).map(key));
+  if (!mine.size) return NO_ROLE_TEXT;
+  if (!roles.length) return "";
   return roles.some((r) => mine.has(key(r))) ? "" : refusalText(roles);
 }
 
@@ -288,16 +320,23 @@ export function rolesForService<C extends { author: Who; answer?: { by: Who } | 
   };
 }
 
-// ---------------------------------------------------------------- people's routes
+// ---------------------------------------------------------------- the routes
+
+/** GET /api/service/work-roles, for a service's token (registered with the service routes, drivenagents.ts). */
+export function registerServiceWorkRoles(api: Hono<any>, app: App): void {
+  api.get("/api/service/work-roles", (c) => c.json(workRolesList(app.db)));
+}
 
 /**
- * PUT /api/users/:id/work-roles { workRoles }, behind the session check: an admin (admin or owner) sets a
- * person's work roles, any number from the list, replacing the ones they hold. Off: 404. Not an admin:
- * 403. A name not on the list: 400. Returns { workRoles }, the person's roles now.
+ * Behind the session check. GET /api/work-roles: the list, or null while off. PUT
+ * /api/users/:id/work-roles { workRoles }: an admin (admin or owner) sets a person's work roles, any
+ * number from the list, replacing the ones they hold. Off: 404. Not an admin: 403. A name not on the
+ * list: 400. Returns { workRoles }, the person's roles now.
  */
 export function registerWorkRoles(api: Hono<any>, app: App, can: { isAdmin: (u: any) => boolean }): void {
   const { db } = app;
   workRolesOf(db); // reads the file now, so new accounts get their roles from the first one
+  api.get("/api/work-roles", (c) => c.json(workRolesList(db)));
   api.put("/api/users/:id/work-roles", async (c) => {
     let body: any;
     try {

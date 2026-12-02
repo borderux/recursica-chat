@@ -35,7 +35,8 @@
 // - The task JSON gains openQuestions (services.ts task()): its questions that aren't answered or deleted.
 //
 // Work roles (workroles.ts): a service's question may take `workRoles` beside `choices`, kept in a
-// fourth nullable column, work_roles. Only people who hold one of them may answer it.
+// fourth nullable column, work_roles. While they're on, only people who hold a role answer, and only one
+// of the question's roles when it has some; nothing falls back to anyone.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -261,7 +262,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (!choices) throw new CommentRefusal(400, "That comment isn't a question");
   const prior = answerRowOf(db, questionId);
   if (prior) throw new CommentRefusal(409, `This question was answered already by ${authorName(db, prior.author_type, prior.author_id) || "someone"}`);
-  // a question for some work roles: only a person who holds one of them (workroles.ts)
+  // work roles: a person with none answers nothing, and a question for some takes only them (workroles.ts)
   const refused = answerRefusal(db, q.work_roles, userId);
   if (refused) throw new CommentRefusal(403, refused);
   const picked = choices.find((c) => c.value === rawChoice);

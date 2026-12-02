@@ -58,7 +58,7 @@ import { parseProgress } from "./taskprogress.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { forService } from "./verifieddomain.ts";
-import { rolesForService } from "./workroles.ts";
+import { registerServiceWorkRoles, rolesForService } from "./workroles.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
 const STATES = ["pending", "taken", "done", "declined"] as const;
@@ -443,6 +443,8 @@ export class DrivenAgents {
 
     // a task's comments: read them, and post one as the driven agent the task belongs to (taskcomments.ts)
     registerServiceTaskComments(api, this.app, (sid) => this.chatIds(sid));
+    // the install's work roles, for questions for some of them (workroles.ts)
+    registerServiceWorkRoles(api, this.app);
     // a plan as one of its agents, with the steps the service gives (serviceplans.ts)
     registerServicePlans(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 

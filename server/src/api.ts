@@ -34,7 +34,7 @@ import { registerTaskRules } from "./taskrules.ts";
 import { registerUploads } from "./uploads.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
-import { personWorkRoles, registerWorkRoles, workRolesState } from "./workroles.ts";
+import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
@@ -155,8 +155,6 @@ export function buildApi(app: App): Hono<Env> {
       passwordSignIn: passwordSignIn(),
       // direct messages to agents, on or off for the server (agentdms.ts)
       agentDirectMessages: agentDirectMessages(),
-      // the install's work roles, while they're on (workroles.ts)
-      ...workRolesState(db),
     });
   });
 
