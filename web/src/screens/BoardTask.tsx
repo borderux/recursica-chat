@@ -22,6 +22,8 @@ import { TaskSettings } from "../ui/tasksettings.tsx";
 import { QuestionBox, TaskComments, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
 import { needsYouBox, openQuestion } from "../needsyou.ts";
 import { hasOpenQuestion } from "../ui/taskquestions.tsx";
+import { useMyRoles } from "../ui/workroles.tsx";
+import { mayAnswer } from "../workroles.ts";
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { cardAgent, type Status } from "../board.ts";
 import { agentRunNote, isAgentRun, isFinished, statusChoices } from "../taskrules.ts";
@@ -92,8 +94,11 @@ function ReopenButton({ t, className, onError }: { t: Task; className: string; o
 function NeedsYouBox({ t, handle, name, onQuestion }: { t: Task; handle: string; name: string; onQuestion: (id: string) => void }) {
   const { list, setList, load } = useTaskComments(t.id);
   const [shown, setShown] = useState("");
-  const open = openQuestion(list);
-  const box = needsYouBox(list, shown, hasOpenQuestion(t));
+  // a question this person may answer first (work roles, ui/workroles.tsx)
+  const myRoles = useMyRoles();
+  const mine = (c: { workRoles?: string[] }) => mayAnswer(c, myRoles);
+  const open = openQuestion(list, mine);
+  const box = needsYouBox(list, shown, hasOpenQuestion(t), mine);
   const q = box && "question" in box ? box.question : undefined;
   useEffect(() => {
     if (open && open.id !== shown) setShown(open.id);

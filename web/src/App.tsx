@@ -19,6 +19,7 @@ import { Reconnecting } from "./ui/Reconnecting.tsx";
 import { PlanGroupNaming } from "./ui/plangroupnaming.tsx";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
+import { setWorkRoles } from "./workroles.ts";
 
 interface Boot {
   setupNeeded: boolean;
@@ -30,6 +31,8 @@ interface Boot {
   passwordSignIn?: "all" | "members" | "off";
   /** direct messages to agents, on or off for the server (server/src/agentdms.ts) */
   agentDirectMessages?: boolean;
+  /** the install's work roles, while they're on (server/src/workroles.ts) */
+  workRoles?: { roles: string[] };
 }
 
 export function App() {
@@ -43,6 +46,7 @@ export function App() {
       .then((b) => {
         setErr("");
         setAgentDirectMessages(b.agentDirectMessages);
+        setWorkRoles(b.workRoles);
         setBoot(b);
       })
       .catch((e) => {

@@ -34,6 +34,7 @@ import { registerTaskRules } from "./taskrules.ts";
 import { registerUploads } from "./uploads.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
+import { personWorkRoles, registerWorkRoles, workRolesState } from "./workroles.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
@@ -154,6 +155,8 @@ export function buildApi(app: App): Hono<Env> {
       passwordSignIn: passwordSignIn(),
       // direct messages to agents, on or off for the server (agentdms.ts)
       agentDirectMessages: agentDirectMessages(),
+      // the install's work roles, while they're on (workroles.ts)
+      ...workRolesState(db),
     });
   });
 
@@ -266,8 +269,9 @@ export function buildApi(app: App): Hono<Env> {
   api.get("/api/users", (c) => {
     const off = deactivatedIds(db);
     const users = db.prepare("SELECT id, email, name, role, created_at AS createdAt FROM users ORDER BY created_at").all() as any[];
-    return c.json({ users: users.map((u) => ({ ...u, deactivated: off.has(u.id) })) });
+    return c.json({ users: users.map((u) => ({ ...u, deactivated: off.has(u.id), ...personWorkRoles(db, u.id) })) });
   });
+  registerWorkRoles(api, app, { isAdmin }); // each person's work roles, and new accounts' (workroles.ts)
   registerDeactivation(api, db, app.bus, (u) => requireRole(u, "admin"), (status, msg) => new HttpError(status, msg));
   api.post("/api/users", async (c) => {
     requireRole(c.get("user"), "admin");

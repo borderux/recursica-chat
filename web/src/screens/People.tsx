@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, type Role } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, Icon, Modal, StatusPill, UserAv, vis } from "../ui/ui.tsx";
+import { PersonRoles, PersonRolesButton } from "../ui/workroles.tsx";
 
 const ROLE_NAMES: Record<Role, string> = { owner: "Owner", admin: "Admin", builder: "Builder", member: "Member" };
 const ROLE_HINT: Record<Role, string> = {
@@ -86,8 +87,10 @@ export function PeopleScreen() {
                     {u.id === me.id ? " · you" : ""}
                     {u.deactivated ? " · deactivated: can't sign in" : ""}
                   </div>
+                  <PersonRoles u={u} />
                 </div>
                 {u.deactivated && <span className="status waiting">Deactivated</span>}
+                <PersonRolesButton u={u} label={who(u.id)} />
                 {isAdmin && u.role !== "owner" && u.id !== me.id && (
                   <button className="btn sm soft" onClick={() => setActive(u.id, !!u.deactivated)} aria-label={`${u.deactivated ? "Reactivate" : "Deactivate"} ${who(u.id)}`}>
                     {u.deactivated ? "Reactivate" : "Deactivate"}
