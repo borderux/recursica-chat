@@ -36,6 +36,7 @@ import { registerUploads } from "./uploads.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
 import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
+import { registerArchiveOnly } from "./archiveonly.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
@@ -109,6 +110,7 @@ export function buildApi(app: App): Hono<Env> {
     console.error(err);
     return c.json({ error: err.message || "server error" }, 500);
   });
+  registerArchiveOnly(api); // CIRCLECHAT_ARCHIVE_ONLY=1: before every route, nothing is deleted (archiveonly.ts)
 
   // ---------------------------------------------------------------- auth
   const userById = (uid: string): User | undefined => db.prepare("SELECT id, email, name, role FROM users WHERE id = ?").get(uid) as any;
