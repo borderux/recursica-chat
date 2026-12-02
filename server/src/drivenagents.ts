@@ -22,7 +22,7 @@
 // - The service attaches text files to a task for the agent, on the task alone and as the agent's
 //   own, with attach_files's names, types and limits (files.ts's attachTaskText), zips the agent's
 //   files of a plan onto a task (zipTaskFiles), and deletes such files of its agents, never anyone
-//   else's (deleteTaskFile).
+//   else's (deleteTaskFile). It attaches a PNG or JPEG to a task the same way (taskimages.ts).
 // - The service archives and restores the tasks of the agents it drives (archive.ts).
 // - The service reads a task's comments, and comments as the agent the task belongs to (taskcomments.ts).
 // - The service posts a plan as one of its agents, its steps given, as propose_plan would (serviceplans.ts).
@@ -57,6 +57,7 @@ import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, s
 import { parseProgress } from "./taskprogress.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
 import { registerServicePlans } from "./serviceplans.ts";
+import { registerServiceTaskFiles } from "./taskimages.ts";
 import { forService } from "./verifieddomain.ts";
 import { registerServiceWorkRoles, rolesForService } from "./workroles.ts";
 
@@ -447,6 +448,8 @@ export class DrivenAgents {
     registerServiceWorkRoles(api, this.app);
     // a plan as one of its agents, with the steps the service gives (serviceplans.ts)
     registerServicePlans(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
+    // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
+    registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
 
     // archive or restore a task of an agent the service drives (archive.ts): it leaves every list, and stays
     for (const action of ["archive", "restore"] as const)

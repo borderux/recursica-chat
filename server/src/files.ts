@@ -27,6 +27,8 @@
 //   paragraph as a heading, and each speaker line's name in bold.
 // - A download needs a session and a person who can see the chat. It is always served as an
 //   attachment, as application/octet-stream, so a browser saves the file and never shows or runs it.
+//   A PNG or JPEG, by its name and its bytes, is also shown as a picture through its own route,
+//   GET /api/files/:id/image, with the same access rule (taskimages.ts). Nothing else is shown.
 import {
   closeSync,
   constants,
