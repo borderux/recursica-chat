@@ -21,11 +21,14 @@ import { profileTables } from "./profile.ts";
 import { fileTables } from "./files.ts";
 import { verifiedDomainTables } from "./verifieddomain.ts";
 import { workRolesTables } from "./workroles.ts";
+import { deletePersonRefusal } from "./archiveonly.ts";
 
 export class DeleteRefusal extends Error {}
 
 /** Deletes the account, or throws DeleteRefusal saying why not. Returns the lines to print. */
 export function deletePerson(db: DB, rawEmail: string): string[] {
+  const archiveOnly = deletePersonRefusal(); // CIRCLECHAT_ARCHIVE_ONLY=1 (archiveonly.ts)
+  if (archiveOnly) throw new DeleteRefusal(archiveOnly);
   deactivationTables(db);
   profileTables(db);
   fileTables(db);
