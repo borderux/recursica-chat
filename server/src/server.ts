@@ -10,6 +10,7 @@ import { REPO_ROOT } from "./agents/engines.ts";
 import { allowedOrigins, originProblem } from "./origin.ts";
 import { isDeactivated } from "./deactivate.ts";
 import { eventFor } from "./eventfilter.ts";
+import { titledStatic } from "./pagetitle.ts";
 
 function readBody(req: IncomingMessage, limit = 2_000_000): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -66,7 +67,7 @@ export function createAgentServer(app: App): HttpServer {
 export function createHttpServer(app: App): HttpServer {
   const api = buildApi(app);
   const apiListener = getRequestListener(api.fetch);
-  const serveStatic = staticHandler(join(REPO_ROOT, "web", "dist"));
+  const serveStatic = titledStatic(staticHandler(join(REPO_ROOT, "web", "dist"))); // CIRCLECHAT_ENVIRONMENT_LABEL (pagetitle.ts)
   // CIRCLECHAT_PUBLIC_URL (see origin.ts); a bad value stops the server here
   const origins = allowedOrigins();
   const refusal = (req: IncomingMessage, socket = false) =>
