@@ -37,6 +37,7 @@ import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
 import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
 import { registerArchiveOnly } from "./archiveonly.ts";
+import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
@@ -158,6 +159,8 @@ export function buildApi(app: App): Hono<Env> {
       passwordSignIn: passwordSignIn(),
       // direct messages to agents, on or off for the server (agentdms.ts)
       agentDirectMessages: agentDirectMessages(),
+      // the agents a service drives speak as themselves (agentvoice.ts)
+      agentVoice: agentVoice(),
     });
   });
 
@@ -250,6 +253,7 @@ export function buildApi(app: App): Hono<Env> {
   registerUploads(api, app.uploads, { isAdmin, seesChat });
   registerTaskStatusBy(api, app); // before the PATCH /api/tasks/:id route: records who set a status
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)
+  registerAgentVoicePeople(api, app, { seesChat }); // stop or background a helper on a status message (agentvoice.ts)
   api.patch("/api/me", async (c) => {
     const u = c.get("user");
     const b = await c.req.json();

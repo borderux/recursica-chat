@@ -21,7 +21,7 @@ These need no session.
 
 | Method | Path | Body or query | Notes |
 |---|---|---|---|
-| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. |
+| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages, agentVoice }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. `agentVoice` is false when `CIRCLECHAT_AGENT_VOICE=off` (see [Agent voice](#agent-voice)). |
 | POST | `/api/setup` | `{ workspace, name, email, password }` | Creates the owner. Only while there are no users, else 409. Password at least 8 characters. Signs in. |
 | POST | `/api/login` | `{ email, password }` | Signs in. 401 on a wrong password, 429 when the limit is reached. |
 | POST | `/api/logout` | | Ends the session. |
@@ -199,6 +199,19 @@ A service posts a plan as an agent it drives, with steps it already knows: `POST
 - `title`: 1 to 200 characters after trimming. `steps`: a list of 1 to 20 step titles, each 1 to 200 characters after trimming. Anything else is 400 with the reason; nothing is cut short.
 - 201 with `{ plan: { id, messageId }, tasks }`, the tasks in step order, as `GET /api/service/chats/:id/tasks` gives them.
 - 404 for a chat none of the service's agents is in, 403 for an agent it doesn't drive, 409 for an agent it drives that isn't in the chat.
+
+### Agent voice
+
+A service speaks in a chat as an agent it drives, in the first person, while `CIRCLECHAT_AGENT_VOICE` is on (the default). Each route has the plan route's scope checks: 404 for a chat none of the service's agents is in, 403 for an agent it doesn't drive, 409 for an agent it drives that isn't in the chat. None of them wakes anyone, starts a turn or delivers anything. With the setting `off`, every route here but the first answers 404 `{ error: "agent voice is off" }`.
+
+- `GET /api/service/features`: `{ agentVoice }`, true or false. Always there.
+- `POST /api/service/chats/:id/agent-messages` `{ agent, text }`: 201 `{ messageId }`. An ordinary `text` message by the agent, shown as markdown. `text` is 1 to 20000 characters after trimming.
+- `POST /api/service/chats/:id/status` `{ agent, line, helpers?, planId? }`: 201 `{ messageId }`. A message by the agent of kind `status`, with `body` = its line and `meta` `{ line, helpers, planId?, done: false }`. `line` is 1 to 200 characters. `helpers` is 0 to 20 of `{ id, name, line, state, taskId? }`: `id` is 1 to 64 of `A-Z a-z 0-9 _ . -`, unique in the message; `name` 1 to 60 characters; `line` 0 to 120; `state` one of `running`, `waiting`, `done`, `failed`, `stopped`; `taskId` a task in that chat. `planId` is a plan with tasks in that chat; the web app then hides that plan's card in the chat (the board keeps its tasks). Runs of whitespace become one space and ends are trimmed; anything else is 400 with the reason, and nothing is cut.
+- `PATCH /api/service/status/:messageId` `{ line?, helpers?, done? }`: 200 with the status body. Only the service that posted it, in a chat it still sees; 404 otherwise. `helpers` replaces the list; each helper's `request` stays with its `id` across replacements, even if it leaves the list and comes back. `message_updated` goes out when something changed.
+- `GET /api/service/status/:messageId`: 200 with the status body, `{ messageId, line, done, helpers: [{ id, name, line, state, taskId?, request? }] }`. `request` is `stop` or `background` once a person asked for it.
+- `POST /api/status/:messageId/helpers/:helperId` `{ action: "stop" | "background" }`, for a person: 200 with the status body. Only a member of the message's chat: 404 for a chat the person can't see, 403 for one they see without being in it (an admin, say), 403 for a service's token. It records the helper's request; stop wins over background, and a `done`, `failed` or `stopped` helper takes none (409). Stop on a helper with a `taskId` first cancels that task with the person's own `PATCH /api/tasks/:id` `{ status: "cancelled" }`, so the task rules apply and the task's `statusBy` names the person. `message_updated` goes out. What a stop or a background means for the helper is the service's to do: it reads `request` in the PATCH answer or with GET.
+
+The web app shows a status message as the agent's: the line, then a row per helper that isn't in the background, with its state, its line and, while it runs or waits, Stop and Background. Backgrounded helpers fold into "N in the background". A service's note with an agent (`meta.agent`) shows as that agent, and the server's note about a request nobody has picked up (`meta.reason: "service_waiting"`, which names its agent in `meta.agent`) reads "I haven't picked this up yet. My service isn't answering." With the setting off, all of them show as before, and a status message shows as a note with its line.
 
 ### Images on a task
 

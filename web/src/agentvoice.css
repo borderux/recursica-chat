@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Agent voice in a chat's thread (ui/agentvoice.tsx): a status message and an agent's note. */
+.voice-status .bub { min-width: 240px; }
+.voice-line { font-size: 15px; }
+.voice-line:not(.done)::after { content: "…"; color: var(--ink-3); }
+.voice-helpers { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.voice-helpers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.voice-helpers b { font-weight: 600; }
+.voice-hline { color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.voice-state { font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--sleep-soft); color: var(--ink-3); }
+.voice-state.running { background: var(--working-soft); color: var(--working); }
+.voice-state.waiting { background: var(--waiting-soft); color: var(--waiting); }
+.voice-state.done { background: var(--done-soft); color: var(--done); }
+.voice-state.failed { background: var(--blocked-soft); color: var(--blocked); }
+.voice-ctl { margin-left: auto; display: inline-flex; gap: 10px; font-size: 12.5px; }
+.voice-ctl .linkbtn { color: var(--ink-3); }
+.voice-ctl .linkbtn:disabled { opacity: .5; cursor: default; }
+.voice-bg { margin-top: 6px; font-size: 12.5px; color: var(--ink-3); }
+.voice-note > .av { --s: 28px; }
+.voice-note .bub { font-size: 13.5px; padding: 6px 12px; color: var(--ink-2); }
