@@ -12,6 +12,7 @@ import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewPart
 import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { AgentChannelModal, DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
+import { useAgentVoice } from "../ui/agentvoice.tsx";
 import {
   AgentAv,
   Cluster,
@@ -586,10 +587,11 @@ function NowStrip({ agents: raw, chatId }: { agents: Agent[]; chatId: string }) 
 }
 
 // ---------------------------------------------------------------- thread rendering
-const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "service"]);
+const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "service", "status"]);
 
 function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approvals: Record<string, Approval> }) {
   const { me } = useStore();
+  const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const out: ReactNode[] = [];
   const authorKey = (m: Message) => (m.kind === "approval" ? `ap:${approvals[m.meta.approvalId]?.agentId ?? ""}` : `${m.authorType}:${m.authorId}`);
   for (let i = 0; i < msgs.length; i++) {
@@ -603,6 +605,11 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
           {m.meta?.originChat && chat.kind === "agents" ? " · hand-off" : ""}
         </div>,
       );
+    const voiced = voice(m);
+    if (voiced !== undefined) {
+      if (voiced) out.push(voiced);
+      continue;
+    }
     if (CENTRED.has(m.kind)) {
       out.push(<CentredNote key={m.id} m={m} />);
       continue;

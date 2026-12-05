@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Agent voice: a service that drives an agent (drivenagents.ts) speaks in the chat as the agent, in the
+// first person, instead of gray service notes. On or off for the whole server: CIRCLECHAT_AGENT_VOICE.
+//
+// - Unset or "on": the routes below answer, and the web app shows a service's note that names an agent
+//   as that agent, the server's "hasn't picked this one up yet" note in the agent's own words, and a
+//   status message in place of the plan card it names. GET /api/state carries agentVoice: true.
+// - "off": every route below except GET /api/service/features answers 404 { error: "agent voice is off" },
+//   and the web app shows notes, plan cards and the waiting note as before. Any other value stops the
+//   server at start, so a typo fails closed.
+//
+// Routes for a service (serviceaccounts.ts's checks, and drivenagents.ts's scope: the chat is one the
+// service's agents are in, else 404; the agent one it drives, else 403, and in that chat, else 409):
+//
+// - GET /api/service/features → { agentVoice }. Answers whether the switch is on or off.
+// - POST /api/service/chats/:id/agent-messages { agent, text } → 201 { messageId }. An ordinary text
+//   message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown only:
+//   it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
+// - POST /api/service/chats/:id/status { agent, line, helpers?, planId? } → 201 { messageId }. A message
+//   by the agent, kind `status`, body = its line, meta { line, helpers, planId?, done: false }: one line
+//   per piece of work that changes in place, with the helpers working on it listed under it.
+//     line: 1 to 200 characters. helpers: 0 to 20 of { id, name, line, state, taskId? }: id 1 to 64 of
+//     [A-Za-z0-9_.-], unique in the message; name 1 to 60 characters; line 0 to 120; state running,
+//     waiting, done, failed or stopped; taskId a task in that chat. planId: a plan with tasks in that
+//     chat. Whitespace runs become one space and ends are trimmed; anything else is 400, nothing is cut.
+// - PATCH /api/service/status/:messageId { line?, helpers?, done? } → 200 with the status body. Only the
+//   service that posted it, in a chat it still sees (404 otherwise). helpers replaces the list
+//   wholesale; each helper's request (below) is kept by its id across replacements. Sends
+//   `message_updated` when something changed.
+// - GET /api/service/status/:messageId → 200 the status body:
+//   { messageId, line, done, helpers: [{ id, name, line, state, taskId?, request? }] }.
+//
+// A person's route (a session; a service's token is refused with 403, and agents have no session):
+//
+// - POST /api/status/:messageId/helpers/:helperId { action: "stop" | "background" } → 200 the status
+//   body. For a member of the message's chat (404 for a chat they can't see, 403 for one they see but
+//   aren't in). Records the helper's request: stop wins over background, and a done, failed or stopped
+//   helper takes none (409). Stop on a helper with a taskId first cancels that task by sending the
+//   person's own PATCH /api/tasks/:id { status: "cancelled" } through the API, so the task rules and
+//   taskstatusby.ts's statusBy apply as if the person had cancelled it. Sends `message_updated`.
+//
+// The server reads requests and nothing more: what a stop or a background means for the helper is the
+// service's to do. Storage: two tables of its own, agent_status (who posted each status message) and
+// agent_status_requests (the people's requests, by message and helper id).
+import type { Hono } from "hono";
+import type { App } from "./app.ts";
+import type { DB } from "./db.ts";
+import { now } from "./db.ts";
+import type { ServiceAccount } from "./serviceaccounts.ts";
+import { serviceForToken } from "./serviceaccounts.ts";
+import type { ServiceScope } from "./serviceplans.ts";
+
+/** Whether agent voice is on. Throws on a value it doesn't know. */
+export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = (env.CIRCLECHAT_AGENT_VOICE ?? "").trim().toLowerCase();
+  if (!raw || raw === "on") return true;
+  if (raw === "off") return false;
+  throw new Error(`CIRCLECHAT_AGENT_VOICE: "${raw}" isn't supported (use on or off, or leave it unset)`);
+}
+
+export const VOICE_OFF = "agent voice is off";
+export const MAX_AGENT_TEXT = 20_000;
+export const MAX_LINE = 200;
+export const MAX_HELPERS = 20;
+export const MAX_HELPER_NAME = 60;
+export const MAX_HELPER_LINE = 120;
+export const HELPER_STATES = ["running", "waiting", "done", "failed", "stopped"] as const;
+export const HELPER_ID = /^[A-Za-z0-9_.-]{1,64}$/;
+export type HelperState = (typeof HELPER_STATES)[number];
+export type HelperRequest = "stop" | "background";
+export interface Helper {
+  id: string;
+  name: string;
+  line: string;
+  state: HelperState;
+  taskId?: string;
+  request?: HelperRequest;
+}
+/** A helper that has finished takes no request. */
+export const helperFinished = (state: string) => state === "done" || state === "failed" || state === "stopped";
+
+class Refusal extends Error {
+  status: 400 | 403 | 404 | 409;
+  constructor(status: 400 | 403 | 404 | 409, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** A line of text: one line, trimmed, min to max characters; or the reason it's refused. */
+export function parseText(v: unknown, what: string, min: number, max: number): string | { error: string } {
+  if (typeof v !== "string") return { error: `${what} is missing: text, ${min} to ${max} characters` };
+  const t = oneLine(v);
+  if (t.length < min) return { error: `${what} is empty` };
+  if (t.length > max) return { error: `${what} is longer than ${max} characters` };
+  return t;
+}
+
+/** The helpers of a status message, checked; or the reason they're refused. Their task ids aren't checked here. */
+export function parseHelpers(v: unknown): Helper[] | { error: string } {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) return { error: `helpers is a list of 0 to ${MAX_HELPERS} helpers` };
+  if (v.length > MAX_HELPERS) return { error: `a status message lists at most ${MAX_HELPERS} helpers` };
+  const out: Helper[] = [];
+  const seen = new Set<string>();
+  for (const [i, h] of v.entries()) {
+    const at = `helper ${i + 1}`;
+    if (!h || typeof h !== "object" || Array.isArray(h)) return { error: `${at} is { id, name, line, state, taskId? }` };
+    if (typeof h.id !== "string" || !HELPER_ID.test(h.id)) return { error: `${at}'s id is 1 to 64 of letters, digits, _ . and -` };
+    if (seen.has(h.id)) return { error: `${at}'s id ${h.id} is used twice` };
+    seen.add(h.id);
+    const name = parseText(h.name, `${at}'s name`, 1, MAX_HELPER_NAME);
+    if (typeof name !== "string") return name;
+    const line = parseText(h.line ?? "", `${at}'s line`, 0, MAX_HELPER_LINE);
+    if (typeof line !== "string") return line;
+    if (!(HELPER_STATES as readonly string[]).includes(h.state)) return { error: `${at}'s state is ${HELPER_STATES.join(", ")}` };
+    const helper: Helper = { id: h.id, name, line, state: h.state };
+    if (h.taskId !== undefined && h.taskId !== null) {
+      if (typeof h.taskId !== "string" || !h.taskId) return { error: `${at}'s taskId is a task's id` };
+      helper.taskId = h.taskId;
+    }
+    out.push(helper);
+  }
+  return out;
+}
+
+/** Stop wins over background: the request a helper has after `asked`. */
+export const nextRequest = (had: HelperRequest | undefined, asked: HelperRequest): HelperRequest => (had === "stop" ? "stop" : asked);
+
+const ready = new WeakSet<object>();
+export function voiceTables(db: DB): void {
+  if (ready.has(db)) return;
+  db.exec(`CREATE TABLE IF NOT EXISTS agent_status (
+      message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+      service_id TEXT NOT NULL, agent_id TEXT NOT NULL, chat_id TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS agent_status_requests (
+      message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, helper_id TEXT NOT NULL,
+      request TEXT NOT NULL CHECK (request IN ('stop','background')), by_id TEXT NOT NULL, at INTEGER NOT NULL,
+      PRIMARY KEY (message_id, helper_id)
+    );`);
+  ready.add(db);
+}
+
+function requestsOf(db: DB, mid: string): Map<string, HelperRequest> {
+  const rows = db.prepare("SELECT helper_id, request FROM agent_status_requests WHERE message_id = ?").all(mid) as any[];
+  return new Map(rows.map((r) => [r.helper_id, r.request]));
+}
+
+/** The status body routes answer with, from the message as stored. */
+function statusBody(app: App, mid: string): { messageId: string; line: string; done: boolean; helpers: Helper[] } {
+  const m = app.svc.message(mid)!;
+  const helpers: Helper[] = (m.meta.helpers ?? []).map((h: Helper) => {
+    const out: Helper = { id: h.id, name: h.name, line: h.line, state: h.state };
+    if (h.taskId) out.taskId = h.taskId;
+    if (h.request) out.request = h.request;
+    return out;
+  });
+  return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers };
+}
+
+/** Writes a status message's line, helpers (with their kept requests) and done, and sends message_updated if anything changed. */
+function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean }): void {
+  const m = app.svc.message(mid);
+  if (!m) return;
+  const requests = requestsOf(app.db, mid);
+  const helpers = (patch.helpers ?? m.meta.helpers ?? []).map((h: Helper) => {
+    const { request: _drop, ...rest } = h;
+    const request = requests.get(h.id);
+    return request ? { ...rest, request } : rest;
+  });
+  const meta = { ...m.meta, line: patch.line ?? m.meta.line, helpers, done: patch.done ?? m.meta.done === true };
+  const body = meta.line;
+  if (body === m.body && JSON.stringify(meta) === JSON.stringify(m.meta)) return;
+  app.db.prepare("UPDATE messages SET body = ?, meta = ? WHERE id = ?").run(body, JSON.stringify(meta), mid);
+  app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, body, meta } });
+}
+
+const json = async (c: any): Promise<any> => {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new Refusal(400, "the body must be JSON");
+  }
+};
+
+/** Answers a refusal with its status and reason; the switch first. */
+const voiced = (fn: (c: any) => any) => async (c: any) => {
+  if (!agentVoice()) return c.json({ error: VOICE_OFF }, 404);
+  try {
+    return await fn(c);
+  } catch (e) {
+    if (e instanceof Refusal) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
+};
+
+/** The service's routes. Called from drivenagents.ts with its scope checks, before the session check. */
+export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: ServiceScope & { chatIds(sid: string): Set<string> }): void {
+  const { db, svc } = app;
+  voiceTables(db);
+  const me = (c: any) => c.get("service") as ServiceAccount;
+
+  // the person's route is for people: a service's token is refused here, before the session check
+  api.use("/api/status/*", async (c, next) => {
+    const t = String(c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (t && serviceForToken(db, t)) return c.json({ error: "this is for people in the chat, not for a service" }, 403);
+    await next();
+  });
+
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice() }));
+
+  /** The chat, and the agent in it, from a service's request. */
+  const speaker = (c: any, b: any) => {
+    const s = me(c);
+    const chat = scope.chatFor(s, c.req.param("id"));
+    const agent = scope.agentFor(s, b?.agent);
+    if (!svc.isMember(chat.id, "agent", agent.id)) throw new Refusal(409, `@${agent.handle} isn't in that chat`);
+    return { s, chat, agent };
+  };
+  const checkTasks = (chatId: string, helpers: Helper[]) => {
+    for (const h of helpers) {
+      if (h.taskId && svc.task(h.taskId)?.chatId !== chatId) throw new Refusal(400, `helper ${h.id}'s taskId isn't a task in this chat`);
+    }
+  };
+  const ownStatus = (c: any) => {
+    const s = me(c);
+    const r = db.prepare("SELECT * FROM agent_status WHERE message_id = ?").get(c.req.param("messageId")) as any;
+    if (!r || r.service_id !== s.id || !scope.chatIds(s.id).has(r.chat_id) || !svc.message(r.message_id)) throw new Refusal(404, "no such status message");
+    return r;
+  };
+
+  api.post(
+    "/api/service/chats/:id/agent-messages",
+    scope.handled(
+      voiced(async (c) => {
+        const b = await json(c);
+        const { chat, agent } = speaker(c, b);
+        if (typeof b.text !== "string" || !b.text.trim()) throw new Refusal(400, `text is missing: markdown, 1 to ${MAX_AGENT_TEXT} characters`);
+        const text = b.text.trim();
+        if (text.length > MAX_AGENT_TEXT) throw new Refusal(400, `text is longer than ${MAX_AGENT_TEXT} characters`);
+        // stored and shown only, as the agent: insertMessage routes nothing, so nobody wakes
+        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: {} });
+        return c.json({ messageId: m.id }, 201);
+      }),
+    ),
+  );
+
+  api.post(
+    "/api/service/chats/:id/status",
+    scope.handled(
+      voiced(async (c) => {
+        const b = await json(c);
+        const { s, chat, agent } = speaker(c, b);
+        const line = parseText(b.line, "line", 1, MAX_LINE);
+        if (typeof line !== "string") throw new Refusal(400, line.error);
+        const helpers = parseHelpers(b.helpers);
+        if ("error" in helpers) throw new Refusal(400, helpers.error);
+        checkTasks(chat.id, helpers);
+        const meta: Record<string, unknown> = { line, helpers, done: false };
+        if (b.planId !== undefined && b.planId !== null) {
+          const known = typeof b.planId === "string" && b.planId && db.prepare("SELECT 1 FROM tasks WHERE plan_id = ? AND chat_id = ? LIMIT 1").get(b.planId, chat.id);
+          if (!known) throw new Refusal(400, "planId isn't a plan in this chat");
+          meta.planId = b.planId;
+        }
+        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "status" as any, body: line, meta });
+        db.prepare("INSERT INTO agent_status(message_id, service_id, agent_id, chat_id, created_at) VALUES(?,?,?,?,?)").run(m.id, s.id, agent.id, chat.id, now());
+        return c.json({ messageId: m.id }, 201);
+      }),
+    ),
+  );
+
+  api.get(
+    "/api/service/status/:messageId",
+    voiced((c) => c.json(statusBody(app, ownStatus(c).message_id))),
+  );
+
+  api.patch(
+    "/api/service/status/:messageId",
+    voiced(async (c) => {
+      const r = ownStatus(c);
+      const b = await json(c);
+      const patch: { line?: string; helpers?: Helper[]; done?: boolean } = {};
+      if (b.line !== undefined) {
+        const line = parseText(b.line, "line", 1, MAX_LINE);
+        if (typeof line !== "string") throw new Refusal(400, line.error);
+        patch.line = line;
+      }
+      if (b.helpers !== undefined) {
+        const helpers = parseHelpers(b.helpers);
+        if ("error" in helpers) throw new Refusal(400, helpers.error);
+        checkTasks(r.chat_id, helpers);
+        patch.helpers = helpers;
+      }
+      if (b.done !== undefined) {
+        if (typeof b.done !== "boolean") throw new Refusal(400, "done is true or false");
+        patch.done = b.done;
+      }
+      writeStatus(app, r.message_id, patch);
+      return c.json(statusBody(app, r.message_id));
+    }),
+  );
+}
+
+/** The person's route. Called from api.ts after the session check. */
+export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesChat: (u: any, chatId: string) => boolean }): void {
+  const { db, svc } = app;
+  voiceTables(db);
+  api.post(
+    "/api/status/:messageId/helpers/:helperId",
+    voiced(async (c) => {
+      const u = c.get("user");
+      const r = db.prepare("SELECT * FROM agent_status WHERE message_id = ?").get(c.req.param("messageId")) as any;
+      const m = r ? svc.message(r.message_id) : undefined;
+      if (!r || !m || !can.seesChat(u, r.chat_id)) throw new Refusal(404, "no such status message");
+      if (!svc.isMember(r.chat_id, "user", u.id)) throw new Refusal(403, "only people in this chat can stop or background a helper");
+      const action = (await json(c))?.action;
+      if (action !== "stop" && action !== "background") throw new Refusal(400, "action is stop or background");
+      const helper = (m.meta.helpers ?? []).find((h: Helper) => h.id === c.req.param("helperId")) as Helper | undefined;
+      if (!helper) throw new Refusal(404, "no such helper on this message");
+      if (helperFinished(helper.state)) throw new Refusal(409, `${helper.name} has ${helper.state === "done" ? "finished" : helper.state}`);
+      const had = requestsOf(db, m.id).get(helper.id);
+      const request = nextRequest(had, action);
+      if (request === "stop" && had !== "stop" && helper.taskId) {
+        // the person's own cancel, through the API: the same rules, statusBy and events as the board's
+        const t = svc.task(helper.taskId);
+        if (t && t.status !== "done" && t.status !== "cancelled") {
+          const headers = new Headers({ "content-type": "application/json" });
+          for (const n of ["cookie", "authorization"]) {
+            const v = c.req.header(n);
+            if (v) headers.set(n, v);
+          }
+          const res = await api.request(`/api/tasks/${encodeURIComponent(t.id)}`, { method: "PATCH", headers, body: JSON.stringify({ status: "cancelled" }) }, c.env);
+          if (res.status !== 200) {
+            const why = ((await res.json().catch(() => ({}))) as any)?.error ?? "the task couldn't be cancelled";
+            return c.json({ error: why }, res.status as any);
+          }
+        }
+      }
+      if (request !== had) {
+        db.prepare(
+          "INSERT INTO agent_status_requests(message_id, helper_id, request, by_id, at) VALUES(?,?,?,?,?) " +
+            "ON CONFLICT(message_id, helper_id) DO UPDATE SET request = excluded.request, by_id = excluded.by_id, at = excluded.at",
+        ).run(m.id, helper.id, request, u.id, now());
+        writeStatus(app, m.id, {});
+      }
+      return c.json(statusBody(app, m.id));
+    }),
+  );
+}

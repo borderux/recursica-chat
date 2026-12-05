@@ -15,6 +15,8 @@
 //   CIRCLECHAT_WORK_ROLES_FILE  JSON file declaring people's work roles; unset, none (see workroles.ts)
 //   CIRCLECHAT_AGENT_DIRECT_MESSAGES  on (default) | off: off, people talk to an agent in a channel, not a
 //                         direct message (see agentdms.ts)
+//   CIRCLECHAT_AGENT_VOICE  on (default) | off: off, a service's agents show as gray notes and plan cards again,
+//                         and the agent voice routes answer 404 (see agentvoice.ts)
 //   CIRCLECHAT_GATEWAY_PORT  port of a separate listener for the model gateway's routes; unset, none (see gatewayroute.ts)
 //   CIRCLECHAT_GATEWAY_HOST  its bind address (default 127.0.0.1)
 //   CIRCLECHAT_GATEWAY_KEY_FILE  file holding the key that listener requires
@@ -34,12 +36,15 @@ import { taskSettingsOf } from "./tasksettings.ts";
 import { workRolesOf } from "./workroles.ts";
 import { startGatewayRoute } from "./gatewayroute.ts";
 import { agentDirectMessages } from "./agentdms.ts";
+import { agentVoice } from "./agentvoice.ts";
 
 // fails here, before anything is written, on a sandbox name it doesn't know
 const sandboxes = allowedSandboxes();
 if (!sandboxes.has("local")) console.log("Sandboxes: docker only. Agents never run as a process on the server.");
 // and on a direct-messages setting it doesn't know
 if (!agentDirectMessages()) console.log("Direct messages to agents: off. People talk to an agent in a channel (CIRCLECHAT_AGENT_DIRECT_MESSAGES=off).");
+// and on an agent voice setting it doesn't know
+if (!agentVoice()) console.log("Agent voice: off. A service's agents show as notes and plan cards (CIRCLECHAT_AGENT_VOICE=off).");
 // and on a tool default it doesn't know
 if (toolDefault() === "block") console.log("Tools: a connected app's tool with no rule is blocked (CIRCLECHAT_TOOL_DEFAULT=block).");
 // fails here too, on an address it can't read

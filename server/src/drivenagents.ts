@@ -57,6 +57,7 @@ import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, s
 import { parseProgress } from "./taskprogress.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
 import { registerServicePlans } from "./serviceplans.ts";
+import { registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { forService } from "./verifieddomain.ts";
 import { registerServiceWorkRoles, rolesForService } from "./workroles.ts";
@@ -208,7 +209,7 @@ export class DrivenAgents {
         authorId: "",
         kind: "system",
         body: `Messages for @${handle} go to ${service}, which hasn't picked this one up yet.`,
-        meta: { reason: "service_waiting", requestId: r.id },
+        meta: { reason: "service_waiting", requestId: r.id, agent: handle },
       });
     }
     return rows.length;
@@ -448,6 +449,8 @@ export class DrivenAgents {
     registerServiceWorkRoles(api, this.app);
     // a plan as one of its agents, with the steps the service gives (serviceplans.ts)
     registerServicePlans(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
+    // the agent's own voice: its messages, and a status line that changes in place (agentvoice.ts)
+    registerServiceAgentVoice(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled, chatIds: (sid) => this.chatIds(sid) });
     // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
 
