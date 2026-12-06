@@ -13,8 +13,10 @@ import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../starters.ts";
 import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
-import { AgentChannelModal, DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
+import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { useAgentVoice } from "../ui/agentvoice.tsx";
+import { ChatQuestion } from "../ui/chatquestion.tsx";
+import { questionOf } from "../chatquestion.ts";
 import {
   AgentAv,
   Cluster,
@@ -71,7 +73,7 @@ export function ChatList({ active }: { active?: string }) {
   const { chats, agent, user, me, go, who: whoIs } = useStore();
   const [filter, setFilter] = useState<ChatFilter>("all");
   const [q, setQ] = useState("");
-  const [menu, setMenu] = useState<"" | "group" | "dm" | "agentChannel">("");
+  const [menu, setMenu] = useState<"" | "group">("");
   // archived chats leave the list; the Archived filter shows them
   const [archived, setArchived] = useState<Chat[]>([]);
   useEffect(() => {
@@ -104,15 +106,7 @@ export function ChatList({ active }: { active?: string }) {
         <h2>
           Chats
           <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-            {agentDirectMessagesOn() ? (
-              <button className="btn icon soft" aria-label="Message an agent" title="Message an agent" onClick={() => setMenu("dm")}>
-                <Icon n="chat" />
-              </button>
-            ) : (
-              <button className="btn icon soft" aria-label="New channel with an agent" title="New channel with an agent" onClick={() => setMenu("agentChannel")}>
-                <Icon n="chat" />
-              </button>
-            )}
+            {/* the one way to start a chat: a group, of one other member or more */}
             <button className="btn icon soft" aria-label="New chat" title="New chat" onClick={() => setMenu("group")}>
               <Icon n="plus" />
             </button>
@@ -164,8 +158,6 @@ export function ChatList({ active }: { active?: string }) {
         ))}
       </div>
       {menu === "group" && <NewChatModal onClose={() => setMenu("")} />}
-      {menu === "dm" && <MessageAgentModal onClose={() => setMenu("")} />}
-      {menu === "agentChannel" && <AgentChannelModal onClose={() => setMenu("")} />}
     </div>
   );
 }
@@ -648,6 +640,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
         {content}
+        {a && m.authorType === "agent" && questionOf(m.meta) && <ChatQuestion q={questionOf(m.meta)!} chatId={m.chatId} agent={a} />}
         <FileChips files={m.meta?.files} />
         {last && (
           <span className="meta">
@@ -1414,17 +1407,22 @@ function PickMembers({ title, options, onClose, onPick }: { title: string; optio
 }
 
 function NewChatModal({ onClose }: { onClose: () => void }) {
-  const { agents, users, me, go, fail, reloadChats } = useStore();
+  const { agents, users, me, go, fail, reloadChats, agent, user } = useStore();
   const [name, setName] = useState("");
   const [sel, setSel] = useState<Member[]>([]);
   const [busy, setBusy] = useState(false);
   const has = (m: Member) => sel.some((x) => x.id === m.id && x.type === m.type);
   const flip = (m: Member) => setSel(has(m) ? sel.filter((x) => !(x.id === m.id && x.type === m.type)) : [...sel, m]);
+  // a chat with one other member needs no name: an agent's name, or the two people's
+  const only = sel.length === 1 ? sel[0] : undefined;
+  const fallback = only ? (only.type === "agent" ? (agent(only.id)?.name ?? "") : `${me.name} and ${user(only.id)?.name ?? "someone"}`) : "";
+  const chatName = name.trim() || fallback;
   const create = async () => {
+    if (!chatName || busy) return;
     setBusy(true);
     try {
       const r = await api.post("/api/chats", {
-        name,
+        name: chatName,
         agents: sel.filter((m) => m.type === "agent").map((m) => m.id),
         users: sel.filter((m) => m.type === "user").map((m) => m.id),
       });
@@ -1440,14 +1438,14 @@ function NewChatModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="New chat"
-      sub="A group for people and agents"
+      sub="With one agent or person, or a group of them"
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" style={{ marginLeft: "auto" }} onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={!name.trim() || busy} onClick={create}>
+          <button className="btn primary" disabled={!chatName || busy} onClick={create}>
             Start the chat
           </button>
         </>
@@ -1458,7 +1456,7 @@ function NewChatModal({ onClose }: { onClose: () => void }) {
           <label className="label" htmlFor="cn">
             Name
           </label>
-          <input id="cn" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Launch crew" autoFocus onKeyDown={(e) => e.key === "Enter" && name.trim() && create()} />
+          <input id="cn" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={fallback || "Launch crew"} autoFocus onKeyDown={(e) => e.key === "Enter" && create()} />
         </div>
         <div>
           <label className="label">Agents</label>
@@ -1493,44 +1491,4 @@ function NewChatModal({ onClose }: { onClose: () => void }) {
 
 export async function openDm(agentId: string): Promise<string> {
   return (await api.post("/api/chats", { dmAgent: agentId })).chat.id;
-}
-
-function MessageAgentModal({ onClose }: { onClose: () => void }) {
-  const { agents, go, fail, reloadChats } = useStore();
-  const pick = async (a: Agent) => {
-    try {
-      const id = await openDm(a.id);
-      await reloadChats();
-      onClose();
-      go(`/chats/${id}`);
-    } catch (e) {
-      fail(e);
-    }
-  };
-  return (
-    <Modal title="Message an agent" sub="One to one, like texting" onClose={onClose} width={460}>
-      {agents.length === 0 && (
-        <div className="small muted">
-          No agents yet.{" "}
-          <span className="linkish" onClick={() => go("/agents/new")}>
-            Add one
-          </span>
-        </div>
-      )}
-      {agents.map((a) => (
-        <div key={a.id} className="row-chat" style={{ margin: 0 }} onClick={() => pick(a)}>
-          <AgentAv a={a} size={40} />
-          <div className="mid">
-            <div className="t">
-              <b>{a.name}</b>
-              <time>@{a.handle}</time>
-            </div>
-            <div className="p">
-              {a.roleTitle || "Agent"} · {statusLabel(a.status)}
-            </div>
-          </div>
-        </div>
-      ))}
-    </Modal>
-  );
 }

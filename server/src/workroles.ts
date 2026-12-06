@@ -4,7 +4,10 @@
 // rank in users.role (owner, admin, builder, member), which this never reads or changes. The web app
 // calls them "Roles".
 //
-// - The file: CIRCLECHAT_WORK_ROLES_FILE, { "roles": ["Role A", "Role B"], "newPeople"?: ["Role A"] }.
+// - The file: CIRCLECHAT_WORK_ROLES_FILE, { "roles": ["Role A", "Role B"], "newPeople"?: ["Role A"],
+//   "unlisted"?: ["Role B"] }. `unlisted`: roles on `roles` that answer the questions they're on like any
+//   other, but are never shown on a task (a question's "who can answer", its refusal, the assignee), such
+//   as a role every question lists. A question whose roles are all unlisted shows them.
 //   `roles`: 1 to 32 names, each 1 to 40 characters with no spaces at either end and no control
 //   characters, unique ignoring case. `newPeople`: roles every account gets when it's created, each on
 //   `roles`. Unset or missing: the feature is off, and nothing new shows anywhere. A file that can't be
@@ -46,6 +49,8 @@ import type { DB } from "./db.ts";
 export interface WorkRolesConfig {
   roles: string[];
   newPeople: string[];
+  /** Roles that answer the questions they're on like any other, but are never shown on a task. */
+  unlisted?: string[];
 }
 
 export const MAX_ROLES = 32;
@@ -59,7 +64,7 @@ const key = (s: string) => s.toLowerCase();
 export function parseWorkRoles(raw: unknown): WorkRolesConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("the file must be an object");
   const top = raw as Record<string, unknown>;
-  for (const k of Object.keys(top)) if (k !== "roles" && k !== "newPeople") throw new Error(`unknown field "${k}"`);
+  for (const k of Object.keys(top)) if (k !== "roles" && k !== "newPeople" && k !== "unlisted") throw new Error(`unknown field "${k}"`);
   if (!Array.isArray(top.roles)) throw new Error('"roles" must be a list of names');
   if (top.roles.length < 1 || top.roles.length > MAX_ROLES) throw new Error(`"roles" needs 1 to ${MAX_ROLES} names, not ${top.roles.length}`);
   const seen = new Map<string, string>();
@@ -82,7 +87,24 @@ export function parseWorkRoles(raw: unknown): WorkRolesConfig {
       return name;
     });
   }
-  return { roles, newPeople };
+  let unlisted: string[] = [];
+  if (top.unlisted !== undefined) {
+    if (!Array.isArray(top.unlisted)) throw new Error('"unlisted" must be a list of role names');
+    unlisted = top.unlisted.map((r, i) => {
+      const name = typeof r === "string" ? seen.get(key(r)) : undefined;
+      if (!name) throw new Error(`unlisted ${i + 1}, ${JSON.stringify(r)}, isn't one of "roles"`);
+      return name;
+    });
+    if (new Set(unlisted).size !== unlisted.length) throw new Error("unlisted lists a role twice");
+  }
+  return { roles, newPeople, ...(unlisted.length ? { unlisted } : {}) };
+}
+
+/** A question's roles as people see them: the unlisted ones left out, unless they're all it has. */
+export function shownRoles(c: WorkRolesConfig | null, roles: string[]): string[] {
+  const hidden = new Set((c?.unlisted ?? []).map(key));
+  const shown = roles.filter((r) => !hidden.has(key(r)));
+  return shown.length ? shown : roles;
 }
 
 /**
@@ -193,10 +215,10 @@ export function setRolesOfPerson(db: DB, userId: string, names: string[]): strin
 
 // ---------------------------------------------------------------- what people's routes gain
 
-/** GET /api/work-roles and GET /api/service/work-roles: `{ workRoles: { roles } }`, or `{ workRoles: null }` while off. */
-export function workRolesList(db: DB): { workRoles: { roles: string[] } | null } {
+/** GET /api/work-roles and GET /api/service/work-roles: `{ workRoles: { roles, unlisted } }`, or `{ workRoles: null }` while off. */
+export function workRolesList(db: DB): { workRoles: { roles: string[]; unlisted: string[] } | null } {
   const c = workRolesOf(db);
-  return { workRoles: c ? { roles: [...c.roles] } : null };
+  return { workRoles: c ? { roles: [...c.roles], unlisted: [...(c.unlisted ?? [])] } : null };
 }
 
 /** What each person in GET /api/users gains: their `workRoles` while on, else nothing. */
@@ -295,7 +317,7 @@ export function answerRefusal(db: DB, stored: unknown, userId: string): string {
   const mine = new Set(rolesOfPerson(db, userId).map(key));
   if (!mine.size) return NO_ROLE_TEXT;
   if (!roles.length) return "";
-  return roles.some((r) => mine.has(key(r))) ? "" : refusalText(roles);
+  return roles.some((r) => mine.has(key(r))) ? "" : refusalText(shownRoles(c, roles));
 }
 
 // ---------------------------------------------------------------- what services see

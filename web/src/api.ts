@@ -169,8 +169,14 @@ export interface Task {
   openQuestions?: number;
   /** How many of those ask for an approval: a choice's value is "approve" (server/src/taskcomments.ts). */
   openApprovals?: number;
+  /** The question that waits first: its title, and the roles that may answer it as people see them (none: anyone). */
+  openQuestion?: { id: string; title?: string; roles: string[] } | null;
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
   answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number } | null;
+  /** Once it's done or cancelled: who finished it, how (done, cancelled, approved, answered) and when (server/src/taskfinished.ts). */
+  /** While its agent's stop stands: one plain sentence, the full reason, whether "Try again" shows, and who asked (server/src/taskstopped.ts). */
+  stopped?: { summary: string; reason: string; retry: boolean; at: number; retried: { by: { type: "user"; id: string; name: string }; at: number } | null } | null;
+  finished?: { how: "done" | "cancelled" | "approved" | "answered"; by: { type: "user" | "agent"; id: string; name: string }; at: number } | null;
   /** What the person who added it from the Board wrote about it, and the plan group they added it to: "" when none (server/src/newtask.ts). */
   description?: string;
   planGroupId?: string;
@@ -184,8 +190,12 @@ export interface TaskComment {
   createdAt: number;
   deleted: boolean;
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
-  choices?: { value: string; label: string; note?: true }[] | null;
-  answer?: { by: { type: "user" | "agent"; id: string; name: string }; choice: string; at: number } | null;
+  choices?: { value: string; label: string; note?: true; description?: string; recommended?: true; reason?: string }[] | null;
+  /** On an answer in the person's own words, `choice` is "own" and `text` holds it. */
+  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; at: number; text?: string } | null;
+  /** On a question: its short title, and whether people may answer in their own words. */
+  title?: string;
+  ownAnswer?: true;
   answerTo?: string | null;
   choice?: string | null;
   /** On a question for some work roles: who may answer it (server/src/workroles.ts). */

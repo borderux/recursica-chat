@@ -33,6 +33,7 @@ import { registerPlanRenames } from "./planrenames.ts";
 import { registerTaskSettings } from "./tasksettings.ts";
 import { agentDirectMessages, DM_CLOSED, NEW_DM_OFF, personMayWrite } from "./agentdms.ts";
 import { registerTaskRules } from "./taskrules.ts";
+import { registerTaskRetry } from "./taskstopped.ts";
 import { registerUploads } from "./uploads.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
@@ -252,6 +253,7 @@ export function buildApi(app: App): Hono<Env> {
   registerPlanRenames(api, app); // renaming a plan or a plan group (planrenames.ts)
   registerTaskSettings(api, app, { isAdmin, seesChat });
   registerTaskRules(api, app, { isAdmin, seesChat });
+  registerTaskRetry(api, app, { seesChat }); // "Try again" on a task its agent stopped (taskstopped.ts)
   registerUploads(api, app.uploads, { isAdmin, seesChat });
   registerTaskStatusBy(api, app); // before the PATCH /api/tasks/:id route: records who set a status
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)

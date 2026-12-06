@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { api, type Agent, type Chat } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { AgentAv, Icon, Modal, statusLabel } from "../ui/ui.tsx";
+import { Icon, Modal } from "../ui/ui.tsx";
 
 let directMessages = true;
 /** Set once at boot, from GET /api/state's agentDirectMessages (absent on an older server: on). */
@@ -21,14 +21,12 @@ export async function startAgentChannel(agent: Agent, name: string): Promise<str
   return (await api.post("/api/chats", { name: name.trim() || agent.name, agents: [agent.id] })).chat.id;
 }
 
-/** Picks an agent, unless one is given, and a name, then starts the channel and opens it. */
-export function AgentChannelModal({ agent: given, onClose }: { agent?: Agent; onClose: () => void }) {
-  const { agents, go, fail, reloadChats } = useStore();
-  const [agent, setAgent] = useState<Agent | undefined>(given);
-  const [name, setName] = useState(given?.name ?? "");
+/** Names a channel with the given agent, then starts it and opens it. */
+export function AgentChannelModal({ agent, onClose }: { agent: Agent; onClose: () => void }) {
+  const { go, fail, reloadChats } = useStore();
+  const [name, setName] = useState(agent.name);
   const [busy, setBusy] = useState(false);
   const start = async () => {
-    if (!agent) return;
     setBusy(true);
     try {
       const id = await startAgentChannel(agent, name);
@@ -41,41 +39,6 @@ export function AgentChannelModal({ agent: given, onClose }: { agent?: Agent; on
       setBusy(false);
     }
   };
-  if (!agent)
-    return (
-      <Modal title="New channel with an agent" sub="People and other agents can join it later" onClose={onClose} width={460}>
-        {agents.length === 0 && (
-          <div className="small muted">
-            No agents yet.{" "}
-            <span className="linkish" onClick={() => go("/agents/new")}>
-              Add one
-            </span>
-          </div>
-        )}
-        {agents.map((a) => (
-          <div
-            key={a.id}
-            className="row-chat"
-            style={{ margin: 0 }}
-            onClick={() => {
-              setAgent(a);
-              setName(a.name);
-            }}
-          >
-            <AgentAv a={a} size={40} />
-            <div className="mid">
-              <div className="t">
-                <b>{a.name}</b>
-                <time>@{a.handle}</time>
-              </div>
-              <div className="p">
-                {a.roleTitle || "Agent"} · {statusLabel(a.status)}
-              </div>
-            </div>
-          </div>
-        ))}
-      </Modal>
-    );
   return (
     <Modal
       title={`New channel with ${agent.name}`}

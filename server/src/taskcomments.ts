@@ -9,7 +9,8 @@
 // - Who: anyone who can see the task's chat, by the same rule as GET /api/tasks (chatsForUser), reads
 //   and posts. A task that is archived, or in a chat the person can't see, is 404. A finished task
 //   (done, cancelled) still takes comments. The author, or an admin (admin or owner), deletes one.
-// - The task JSON gains `commentCount` (services.ts task()): its comments that aren't deleted.
+// - The task JSON gains `commentCount` (services.ts task()): its comments that aren't deleted, and
+//   aren't a question or an answer to one.
 // - Events: `task_comment` { chatId, taskId, comment } for a new or deleted comment, then the `task`
 //   event, so commentCount changes live. Both go to sockets by the task's chat, like every `task` event
 //   (eventfilter.ts).
@@ -39,6 +40,20 @@
 // Work roles (workroles.ts): a service's question may take `workRoles` beside `choices`, kept in a
 // fourth nullable column, work_roles. While they're on, only people who hold a role answer, and only one
 // of the question's roles when it has some; nothing falls back to anyone.
+//
+// Question cards (web/src/ui/questioncard.tsx): a question looks and works the same on the card and in
+// the chat.
+// - A service's question may take `title` (one line, at most MAX_QUESTION_TITLE characters, about the
+//   question itself) and `ownAnswer: true` (people may answer in their own words), kept in two more
+//   nullable columns, title and own_answer. Neither goes on a comment without choices.
+// - A choice may take `description` (what it leads to, at most MAX_CHOICE_DESCRIPTION characters), and
+//   one choice may be `recommended: true` with its `reason` (one line, at most MAX_REASON characters).
+//   The value "own" is kept for an answer in the person's own words.
+// - An answer in the person's own words: POST /api/tasks/:id/comments/:cid/answer { text }, only for a
+//   question with ownAnswer. Its choice is "own" and its body the text; the question's answer carries
+//   `text`. It moves the task on at once, like any choice that isn't a note.
+// - The task JSON gains openQuestion (services.ts task()): the question that waits first, its title and
+//   its roles as people see them (workroles.ts shownRoles), or null.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -47,7 +62,7 @@ import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import { personHandle } from "./profile.ts";
 import { forService } from "./verifieddomain.ts";
-import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRolesField, rolesForService } from "./workroles.ts";
+import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRoles, questionRolesField, rolesForService, shownRoles, workRolesOf } from "./workroles.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { moveOnAnswer } from "./taskanswered.ts";
 
@@ -55,6 +70,12 @@ export const MAX_COMMENT = 4000;
 export const MIN_CHOICES = 2;
 export const MAX_CHOICES = 6;
 export const MAX_CHOICE_LABEL = 80;
+/** A question card (the Question cards part of the header): a question's title, a choice's description and a recommendation's reason. */
+export const MAX_QUESTION_TITLE = 120;
+export const MAX_CHOICE_DESCRIPTION = 400;
+export const MAX_REASON = 200;
+/** The value an answer in the person's own words is kept with: no choice may use it. */
+export const OWN = "own";
 const CHOICE_VALUE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 export interface Choice {
@@ -62,6 +83,11 @@ export interface Choice {
   label: string;
   /** The choice waits for the person's next comment, such as what to change (taskanswered.ts). Absent otherwise. */
   note?: true;
+  /** What the choice leads to, in plain words. Absent when the agent gave none. */
+  description?: string;
+  /** The agent recommends this choice, at most one in a question, with its one-line reason. */
+  recommended?: true;
+  reason?: string;
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
 type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
@@ -78,8 +104,12 @@ export interface TaskComment {
   /** On an answer: the question's id, and the value chosen. */
   answerTo: string | null;
   choice: string | null;
-  /** On a question: its answer once there is one, else null. Always null on other comments. */
-  answer: { by: Author; choice: string; at: number } | null;
+  /** On a question: its answer once there is one, else null. Always null on other comments. `text`: an answer in the person's own words (choice "own"). */
+  answer: { by: Author; choice: string; at: number; text?: string } | null;
+  /** On a question: its short title, when the agent gave one. */
+  title?: string;
+  /** On a question: people may answer in their own words. */
+  ownAnswer?: true;
   /** On a question for some work roles (workroles.ts): the roles that may answer it. Absent otherwise. */
   workRoles?: string[];
 }
@@ -100,7 +130,7 @@ function table(db: DB): void {
   CREATE INDEX IF NOT EXISTS task_comments_task ON task_comments(task_id, created_at);`);
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -142,9 +172,30 @@ export function parseChoices(raw: unknown): Choice[] {
     if (!label) throw new CommentRefusal(400, `choice ${n}'s label is empty`);
     if (label.length > MAX_CHOICE_LABEL) throw new CommentRefusal(400, `choice ${n}'s label is ${label.length} characters, over ${MAX_CHOICE_LABEL}`);
     if (c.note !== undefined && typeof c.note !== "boolean") throw new CommentRefusal(400, `choice ${n}'s note must be true or false`);
-    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}) });
+    if (c.value === OWN) throw new CommentRefusal(400, `choice ${n}'s value, ${OWN}, is kept for an answer in the person's own words`);
+    if (c.description !== undefined && typeof c.description !== "string") throw new CommentRefusal(400, `choice ${n}'s description must be text`);
+    const description = typeof c.description === "string" ? c.description.trim() : "";
+    if (description.length > MAX_CHOICE_DESCRIPTION) throw new CommentRefusal(400, `choice ${n}'s description is ${description.length} characters, over ${MAX_CHOICE_DESCRIPTION}`);
+    if (c.recommended !== undefined && typeof c.recommended !== "boolean") throw new CommentRefusal(400, `choice ${n}'s recommended must be true or false`);
+    const reason = typeof c.reason === "string" ? c.reason.replace(/\s+/g, " ").trim() : c.reason;
+    if (c.recommended === true) {
+      if (out.some((x) => x.recommended)) throw new CommentRefusal(400, "at most one choice is recommended");
+      if (typeof reason !== "string" || !reason) throw new CommentRefusal(400, `choice ${n} is recommended: give its reason, one line`);
+      if (reason.length > MAX_REASON) throw new CommentRefusal(400, `choice ${n}'s reason is ${reason.length} characters, over ${MAX_REASON}`);
+    } else if (c.reason !== undefined) throw new CommentRefusal(400, `choice ${n} has a reason but isn't recommended`);
+    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}) });
   });
   return out;
+}
+
+/** A question's title from a request: undefined, or one line of 1 to MAX_QUESTION_TITLE characters. Throws a 400. */
+export function parseQuestionTitle(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") throw new CommentRefusal(400, "title must be text");
+  const t = raw.trim();
+  if (!t || /[\r\n]/.test(t)) throw new CommentRefusal(400, "a question's title is one line, not empty");
+  if (t.length > MAX_QUESTION_TITLE) throw new CommentRefusal(400, `a question's title is ${t.length} characters, over ${MAX_QUESTION_TITLE}`);
+  return t;
 }
 
 function storedChoices(raw: unknown): Choice[] | null {
@@ -187,8 +238,10 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     choices,
     answerTo: r.answer_to ?? null,
     choice: r.choice ?? null,
-    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, at: answerRow.created_at } : null,
+    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}) } : null,
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
+    ...(choices && r.title ? { title: r.title } : {}),
+    ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
   };
 }
 
@@ -232,10 +285,36 @@ export function openQuestionsOf(db: DB, taskId: string): number {
   ).n;
 }
 
-/** How many of a task's comments aren't deleted: the task JSON's commentCount. */
+/**
+ * The question that waits on a task, the oldest first, for the task JSON's openQuestion: its id, its
+ * title when it has one, and the roles that may answer it as people see them (workroles.ts shownRoles:
+ * none means anyone who sees the task). Null when none waits.
+ */
+export function openQuestionOf(db: DB, taskId: string): { id: string; title?: string; roles: string[] } | null {
+  table(db);
+  const q = db
+    .prepare("SELECT id, title, work_roles FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
+    .get(taskId) as any;
+  if (!q) return null;
+  return { id: q.id, ...(q.title ? { title: q.title } : {}), roles: shownRoles(workRolesOf(db), questionRoles(db, q.work_roles)) };
+}
+
+/** How many of a task's comments aren't deleted: the task JSON's commentCount. Questions and their answers aren't comments to people, so they don't count. */
+/** The answer to the task's latest question, by a person, if it has one: who, the value chosen, when (taskfinished.ts). */
+export function lastAnswerOf(db: DB, taskId: string): { userId: string; choice: string; at: number } | null {
+  table(db);
+  const a = db
+    .prepare(
+      "SELECT a.author_id, a.choice, a.created_at FROM task_comments q JOIN task_comments a ON a.answer_to = q.id " +
+        "WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND a.author_type = 'user' ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1",
+    )
+    .get(taskId) as any;
+  return a ? { userId: a.author_id, choice: a.choice ?? "", at: a.created_at } : null;
+}
+
 export function commentCountOf(db: DB, taskId: string): number {
   table(db);
-  return (db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND deleted_at IS NULL").get(taskId) as any).n;
+  return (db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND deleted_at IS NULL AND choices IS NULL AND answer_to IS NULL").get(taskId) as any).n;
 }
 
 /** Sends task_comment for each comment, in order, then task; returns the first comment. */
@@ -252,16 +331,20 @@ function announce(app: App, taskId: string, ...commentIds: string[]): TaskCommen
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const choices = rawChoices === undefined ? null : parseChoices(rawChoices);
   const roles = asComment(() => parseQuestionRoles(app.db, rawWorkRoles, !!choices));
+  // a question card's title, and whether people may answer in their own words: questions only
+  const title = parseQuestionTitle(card.title);
+  if (card.ownAnswer !== undefined && card.ownAnswer !== null && typeof card.ownAnswer !== "boolean") throw new CommentRefusal(400, "ownAnswer must be true or false");
+  if (!choices && (title !== undefined || card.ownAnswer === true)) throw new CommentRefusal(400, "title and ownAnswer are for a question, with choices");
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
   const cid = id("tcm_");
   app.db
-    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles) VALUES(?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles);
+    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
   if (noteFor) moveOnAnswer(app, taskId, noteFor, at);
@@ -274,7 +357,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
  * answer and for the question, then task. When no other question waits, a task at Needs you goes to
  * Working at once (taskanswered.ts), unless the choice waits for a note. No agent wakes.
  */
-export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now()): TaskComment {
+export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown): TaskComment {
   table(app.db);
   const db = app.db;
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ?").get(questionId, taskId) as any;
@@ -288,7 +371,11 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   // work roles: a person with none answers nothing, and a question for some takes only them (workroles.ts)
   const refused = answerRefusal(db, q.work_roles, userId);
   if (refused) throw new CommentRefusal(403, refused);
-  const picked = choices.find((c) => c.value === rawChoice);
+  // an answer in the person's own words, where the question takes one: kept with the value "own", its text the body
+  const own = rawChoice === undefined && rawText !== undefined;
+  if (own && !q.own_answer) throw new CommentRefusal(400, "This question takes one of its choices only");
+  const text = own ? parseCommentBody(rawText) : "";
+  const picked = own ? { value: OWN, label: text } : choices.find((c) => c.value === rawChoice);
   if (!picked) throw new CommentRefusal(400, `choice must be one of: ${choices.map((c) => c.value).join(", ")}`);
   const cid = id("tcm_");
   // the unique index on answer_to stands behind the check above
@@ -303,7 +390,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     picked.value,
   );
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts)
-  if (!picked.note && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
+  if (!("note" in picked && picked.note) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
   return announce(app, taskId, cid, questionId);
 }
 
@@ -407,7 +494,7 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
     return answer(c, () => {
       const u = c.get("user");
       const t = visibleTask(u, c.req.param("id"));
-      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice")) }, 201);
+      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text")) }, 201);
     });
   });
 }
@@ -444,7 +531,8 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"))) }, 201);
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer") };
+      return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card)) }, 201);
     });
   });
 }

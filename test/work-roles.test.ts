@@ -15,7 +15,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { applySeed } from "../server/src/hosting.ts";
 import { deletePerson } from "../server/src/deleteperson.ts";
 import { NO_ROLE_TEXT, goneText, loadWorkRoles, parseWorkRoles, refusalText, rolesOfPerson, useWorkRoles, workRolesOf } from "../server/src/workroles.ts";
-import { forLine, mayAnswer, needsLine, orList, rolesText, setWorkRoles, workRolesList } from "../web/src/workroles.ts";
+import { mayAnswer, orList, rolesText, setWorkRoles, whoMayAnswer, workRolesList } from "../web/src/workroles.ts";
 import { needsYouBox, openQuestion } from "../web/src/needsyou.ts";
 import type { TaskComment } from "../web/src/api.ts";
 
@@ -190,14 +190,14 @@ test("newPeople: the file's roles go to every new account, at setup, an admin's 
       "each person carries workRoles, and a person sees their own",
     );
     // the list: for signed-in people and services, never the public state
-    assert.deepEqual((await a.c.get("/api/work-roles")).json, { workRoles: { roles: ROLES.roles } });
+    assert.deepEqual((await a.c.get("/api/work-roles")).json, { workRoles: { roles: ROLES.roles, unlisted: [] } });
     assert.equal("workRoles" in (await a.c.get("/api/state")).json, false, "not in the state, signed in");
     const anon = new Client(h.url);
     assert.equal("workRoles" in (await anon.get("/api/state")).json, false, "not in the public state");
     assert.equal((await anon.get("/api/work-roles")).status, 401, "people's route needs a session");
     serviceCommand(h.app.db, "service-create", ["example-service"]);
     const token = serviceCommand(h.app.db, "service-token", ["example-service"]).stdout ?? "";
-    assert.deepEqual((await svcCall(h, token)("GET", "/api/service/work-roles")).json, { workRoles: { roles: ROLES.roles } }, "the service's route");
+    assert.deepEqual((await svcCall(h, token)("GET", "/api/service/work-roles")).json, { workRoles: { roles: ROLES.roles, unlisted: [] } }, "the service's route");
     assert.equal((await fetch(`${h.url}/api/service/work-roles`)).status, 401, "the service's route needs a token");
     assert.equal((await fetch(`${h.url}/api/service/work-roles`, { headers: { cookie: a.c.cookie } })).status, 403, "a person's session isn't a token");
 
@@ -438,9 +438,6 @@ test("the web app: the list from the state, the For line, who may answer, and th
 
   assert.equal(orList(["Role A"]), "Role A");
   assert.equal(orList(["Role A", "Reviewer", "Approver"]), "Role A, Reviewer or Approver");
-  assert.equal(forLine(["Role A", "Reviewer"]), "For: Role A or Reviewer");
-  assert.equal(forLine(undefined), "");
-  assert.equal(forLine([]), "");
   assert.equal(rolesText([]), "No roles");
   assert.equal(rolesText(["Role A", "Reviewer"]), "Role A, Reviewer");
 
@@ -452,10 +449,8 @@ test("the web app: the list from the state, the For line, who may answer, and th
   assert.equal(mayAnswer({}, ["Role A"]), true, "no roles on the question: anyone with a role");
   assert.equal(mayAnswer({}, []), false, "no role: no answers");
   assert.equal(mayAnswer({}, null), true, "off: as before");
-  assert.equal(needsLine("Designer", forReviewer, ["Role A"]), "Designer needs a Reviewer or an Approver");
-  assert.equal(needsLine("Designer", forReviewer, ["Approver"]), "Designer needs you");
-  assert.equal(needsLine("Designer", {}, []), "Designer needs someone with a role");
-  assert.equal(needsLine("Designer", {}, ["Role A"]), "Designer needs you");
+  assert.equal(whoMayAnswer(forReviewer.workRoles), "a Reviewer or an Approver");
+  assert.equal(whoMayAnswer(undefined), "");
 
   const designer = { type: "agent" as const, id: "a_designer", name: "Designer" };
   const q = (id: string, workRoles?: string[]): TaskComment => ({ id, taskId: "t1", author: designer, body: "Go ahead?", createdAt: 1, deleted: false, choices: CHOICES, answer: null, ...(workRoles ? { workRoles } : {}) });

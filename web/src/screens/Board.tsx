@@ -17,6 +17,8 @@ import { PlanMenu } from "../ui/planmenu.tsx";
 import { TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
 import { AnsweredLine, QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
+import { FinishedBy } from "../ui/finishedby.tsx";
+import { StoppedMark } from "../ui/stoppedbox.tsx";
 import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { WithTimes } from "../ui/localtime.tsx";
@@ -306,7 +308,9 @@ function Card(props: { t: Task; onOpen: () => void }) {
   // one label for what the task needs: a waiting question's says it, so the progress line ("awaiting
   // approval") would only say it again
   const need = questionNeed(t);
-  const line = need ? "" : progressLine(t);
+  const line = need ? "" : t.stopped ? t.stopped.summary : progressLine(t);
+  // a question waiting on it: its title heads the card, so two cards that need people read apart
+  const title = (t.status === "needs_you" && t.openQuestion?.title) || t.title;
   return (
     <article
       className="board-card"
@@ -319,17 +323,18 @@ function Card(props: { t: Task; onOpen: () => void }) {
         }
       }}
       tabIndex={0}
-      aria-label={`${t.title}${need ? `. ${need}` : ""}. Open the task`}
+      aria-label={`${title}${need ? `. ${need}` : ""}. Open the task`}
       aria-haspopup="dialog"
     >
       <div className="board-card-t">
         <span className="todo board-box">
           <TaskBox t={t} />
         </span>
-        <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{t.title}</b>
+        <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{title}</b>
       </div>
-      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need) && (
+      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.stopped) && (
         <div className="board-marks">
+          <StoppedMark t={t} />
           <QuestionMark t={t} />
           {t.status === "checking" && <span className="status working">Checking</span>}
           {t.status === "cancelled" && <span className="status off">Cancelled</span>}
@@ -351,10 +356,18 @@ function Card(props: { t: Task; onOpen: () => void }) {
             </dd>
           </>
         )}
-        <dt>Assignee</dt>
-        <dd>
-          <Assignee t={t} />
-        </dd>
+        {(t.status === "done" || t.status === "cancelled") && t.finished ? (
+          <dd className="board-finished">
+            <FinishedBy t={t} />
+          </dd>
+        ) : (
+          <>
+            <dt>Assignee</dt>
+            <dd>
+              <Assignee t={t} />
+            </dd>
+          </>
+        )}
       </dl>
       <div className="board-foot">
         <span className="small muted" title={`Updated ${friendlyTime(t.updatedAt, "time").title}`}>

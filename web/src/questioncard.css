@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* A question on a task, in its window and in the chat (ui/questioncard.tsx). */
+.q-card { gap: 10px; }
+.q-title { font-weight: 700; font-size: 15px; line-height: 1.35; }
+.q-body { line-height: 1.5; }
+.q-body p { margin: 0; }
+.q-who { margin: 0; color: var(--waiting); font-weight: 600; }
+.q-options { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border-radius: 10px; overflow: visible; }
+.q-options th, .q-options td { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--line); font-weight: 400; }
+.q-options tr:first-child th, .q-options tr:first-child td { border-top: 0; }
+.q-options th { width: 38%; }
+.q-options td { color: var(--ink-2); line-height: 1.45; }
+.q-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
+.q-choose { margin-top: 8px; }
+.q-by { display: block; margin-top: 6px; color: var(--waiting); }
+.q-chosen th, .q-chosen td { background: var(--waiting-soft); }
+.q-chosen th { box-shadow: inset 3px 0 0 var(--waiting); }
+.q-not td, .q-not .q-name { opacity: 0.6; }
+.q-own { display: grid; gap: 8px; justify-items: end; }
+.q-own textarea.input { min-height: 56px; }
+.q-own-text { margin: 0; white-space: pre-wrap; }
+.q-state { color: var(--ink-2); }
+/* the badge: its reason only in a tooltip, on hover, on focus or on a tap */
+.q-rec-wrap { position: relative; display: inline-flex; }
+.q-rec { font: inherit; font-size: 11px; font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 0; cursor: help; background: var(--accent-soft); color: var(--accent); }
+.q-rec:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.q-tip {
+  position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; width: max-content; max-width: 260px;
+  padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 400; line-height: 1.4;
+  background: var(--ink); color: var(--surface);
+  visibility: hidden; opacity: 0; transition: opacity 0.12s;
+}
+.q-rec-wrap:hover .q-tip, .q-tip-open { visibility: visible; opacity: 1; }
+/* a narrow window or the chat on a phone: the description under the option */
+@media (max-width: 560px) {
+  .q-options tr { display: grid; }
+  .q-options th { width: auto; }
+  .q-options td { border-top: 0; padding-top: 0; }
+}
+/* a phone: buttons big enough for a thumb */
+@media (max-width: 600px) {
+  .q-choose, .q-own .btn, .q-rec { min-height: 44px; font-size: 15px; }
+  .q-rec { font-size: 12px; padding: 4px 12px; }
+}
+.q-record ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.q-record-q { font-weight: 500; }

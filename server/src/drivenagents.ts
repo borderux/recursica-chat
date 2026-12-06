@@ -56,6 +56,7 @@ import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
+import { registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
@@ -448,6 +449,8 @@ export class DrivenAgents {
 
     // a task's comments: read them, and post one as the driven agent the task belongs to (taskcomments.ts)
     registerServiceTaskComments(api, this.app, (sid) => this.chatIds(sid));
+    // a task its agent stopped on a failure: one plain sentence, the full reason, a "Try again" (taskstopped.ts)
+    registerServiceTaskStopped(api, this.app, (sid) => this.chatIds(sid));
     // the install's work roles, for questions for some of them (workroles.ts)
     registerServiceWorkRoles(api, this.app);
     // a plan as one of its agents, with the steps the service gives (serviceplans.ts)

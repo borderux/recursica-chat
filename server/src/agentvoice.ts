@@ -12,11 +12,17 @@
 // Routes for a service (serviceaccounts.ts's checks, and drivenagents.ts's scope: the chat is one the
 // service's agents are in, else 404; the agent one it drives, else 403, and in that chat, else 409):
 //
-// - GET /api/service/features → { agentVoice, quietLines }. Answers whether the switch is on or off;
-//   quietLines (the quiet note and the hand-off route below) is on exactly when agent voice is.
-// - POST /api/service/chats/:id/agent-messages { agent, text } → 201 { messageId }. An ordinary text
-//   message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown only:
-//   it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
+// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards }. Answers whether
+//   the switch is on or off; quietLines (the quiet note and the hand-off route below) and chatQuestions
+//   (an agent message's question, below) are on exactly when agent voice is. questionCards is always
+//   true: a question may carry a title, its choices' descriptions and a recommendation, and take an
+//   answer in the person's own words (taskcomments.ts). stoppedCards is always true: a task its agent
+//   stopped on a failure shows as stopped, with a "Try again" (taskstopped.ts).
+// - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
+//   text message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown
+//   only: it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
+//   question { taskId, commentId? }: the question it asked on a task in that chat, which people answer
+//   in the chat as on the card (chatquestions.ts); anything else there is 400.
 // - POST /api/service/chats/:id/status { agent, line, helpers?, planId? } → 201 { messageId }. A message
 //   by the agent, kind `status`, body = its line, meta { line, helpers, planId?, done: false }: one line
 //   per piece of work that changes in place, with the helpers working on it listed under it.
@@ -66,6 +72,7 @@ import { serviceForToken } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
 import { id } from "./crypto.ts";
 import { mentions } from "./services.ts";
+import { chatQuestion } from "./chatquestions.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
 export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -286,7 +293,8 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
     await next();
   });
 
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice() }));
+  // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), questionCards: true, stoppedCards: true }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -317,8 +325,11 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         if (typeof b.text !== "string" || !b.text.trim()) throw new Refusal(400, `text is missing: markdown, 1 to ${MAX_AGENT_TEXT} characters`);
         const text = b.text.trim();
         if (text.length > MAX_AGENT_TEXT) throw new Refusal(400, `text is longer than ${MAX_AGENT_TEXT} characters`);
+        // the question it asked on a task, answered here as on the card (chatquestions.ts)
+        const q = b.question === undefined ? undefined : chatQuestion(app, chat.id, agent.id, b.question);
+        if (q && "refused" in q) throw new Refusal(400, q.refused);
         // stored and shown only, as the agent: insertMessage routes nothing, so nobody wakes
-        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: {} });
+        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: q ? { question: q } : {} });
         return c.json({ messageId: m.id }, 201);
       }),
     ),

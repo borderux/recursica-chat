@@ -27,6 +27,9 @@ import {
 import { ChatAvatar, chatTitle, openDm } from "./Chats.tsx";
 import { AgentChannelModal, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { ProviderModal } from "./Settings.tsx";
+import { Markdown } from "../ui/Markdown.tsx";
+import { engineLabel, engineVersion } from "../engineversion.ts";
+import "../agentrepo.css";
 
 interface EngineInfo {
   id: string;
@@ -213,11 +216,13 @@ export function ProfileScreen({ id }: { id: string }) {
     </button>
   );
   const engineDirty = draft.engine !== a.engine || draft.model !== a.model || draft.sandbox !== a.sandbox;
-  // a managed agent's instructions, model, autonomy, sandbox and budget come from the repository
+  // a managed agent's instructions, model, autonomy, sandbox and budget come from the repository: shown
+  // as plain text, with one line that says so, never as controls that refuse a change
   const locked = !!a.managed;
   const canSet = isBuilder && !locked;
-  const fromRepo = <div className="hint">Set by the repository. Changes here are refused.</div>;
   const engineList = engines.some((e) => e.id === a.engine) ? engines : [{ id: a.engine, name: a.engine.startsWith("mock") ? "Test engine" : a.engine } as EngineInfo, ...engines];
+  const current = engineList.find((e) => e.id === draft.engine);
+  const engineHover = current ? engineVersion(current.version ?? "").full : "";
 
   return (
     <div className="main">
@@ -266,6 +271,11 @@ export function ProfileScreen({ id }: { id: string }) {
             </div>
           </div>
 
+          {locked && (
+            <p className="small muted from-repo" data-from-repo-note>
+              The repository sets {a.name}'s instructions, how much it does on its own, its model, sandbox and monthly budget.
+            </p>
+          )}
           <div className="sect">About</div>
           <div className="group" style={{ padding: 16 }}>
             <div className="field-row">
@@ -278,17 +288,29 @@ export function ProfileScreen({ id }: { id: string }) {
                 <input className="input sm" value={draft.roleTitle} onChange={(e) => setDraft({ ...draft, roleTitle: e.target.value })} disabled={!isBuilder} />
               </div>
             </div>
+            {locked && isBuilder && (
+              <div className="row" style={{ marginTop: 10, justifyContent: "flex-end" }}>
+                <button className="btn primary sm" disabled={draft.name === a.name && draft.roleTitle === a.roleTitle} onClick={() => patch({ name: draft.name, roleTitle: draft.roleTitle })}>
+                  Save
+                </button>
+              </div>
+            )}
             <label className="label" style={{ marginTop: 14 }}>
               What should {a.name} know?
             </label>
-            <textarea className="input" style={{ minHeight: 120 }} value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} disabled={!canSet} readOnly={locked} placeholder="How it works, what it should never do, who to ask." />
-            {locked && fromRepo}
-            {isBuilder && (
+            {locked ? (
+              <div className="agent-instructions" data-from-repo>
+                {a.instructions.trim() ? <Markdown text={a.instructions} /> : <span className="muted">Nothing yet.</span>}
+              </div>
+            ) : (
+              <textarea className="input" style={{ minHeight: 120 }} value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} disabled={!canSet} placeholder="How it works, what it should never do, who to ask." />
+            )}
+            {isBuilder && !locked && (
               <div className="row" style={{ marginTop: 10, justifyContent: "flex-end" }}>
                 <button
                   className="btn primary sm"
-                  disabled={(locked || draft.instructions === a.instructions) && draft.name === a.name && draft.roleTitle === a.roleTitle}
-                  onClick={() => patch(locked ? { name: draft.name, roleTitle: draft.roleTitle } : { instructions: draft.instructions, name: draft.name, roleTitle: draft.roleTitle })}
+                  disabled={draft.instructions === a.instructions && draft.name === a.name && draft.roleTitle === a.roleTitle}
+                  onClick={() => patch({ instructions: draft.instructions, name: draft.name, roleTitle: draft.roleTitle })}
                 >
                   Save
                 </button>
@@ -297,8 +319,15 @@ export function ProfileScreen({ id }: { id: string }) {
           </div>
 
           <div className="sect">How much {a.name} does on its own</div>
-          <Seg full value={a.autonomy} options={AUTONOMY} onChange={(v) => canSet && patch({ autonomy: v }, "Updated")} />
-          {locked && fromRepo}
+          {locked ? (
+            <div className="group">
+              <div className="it" data-from-repo>
+                <b style={{ fontWeight: 600 }}>{AUTONOMY.find(([v]) => v === a.autonomy)?.[1] ?? a.autonomy}</b>
+              </div>
+            </div>
+          ) : (
+            <Seg full value={a.autonomy} options={AUTONOMY} onChange={(v) => canSet && patch({ autonomy: v }, "Updated")} />
+          )}
           <div className="hint">
             {a.autonomy === "ask" ? "Asks you before anything outside its own sandbox." : a.autonomy === "act" ? "Works inside its sandbox freely, asks before risky actions." : "Never asks inside its sandbox. Connected apps still follow their own rules."}
           </div>
@@ -309,20 +338,27 @@ export function ProfileScreen({ id }: { id: string }) {
               <EngIcon id={draft.engine} size={34} />
               <div className="grow">
                 <div className="row" style={{ gap: 8 }}>
-                  <select className="input sm" value={draft.engine} onChange={(e) => setDraft({ ...draft, engine: e.target.value })} disabled={!isBuilder} aria-label="Engine">
+                  <select className="input sm" value={draft.engine} onChange={(e) => setDraft({ ...draft, engine: e.target.value })} disabled={!isBuilder} aria-label="Engine" title={engineHover || undefined}>
                     {engineList.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.name}
-                        {e.version ? ` ${e.version}` : ""}
+                      <option key={e.id} value={e.id} title={engineVersion(e.version ?? "").full || undefined}>
+                        {engineLabel(e.name, e.version ?? "")}
                       </option>
                     ))}
                   </select>
-                  <input className="input sm" list="model-list" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="Default model" disabled={!canSet} aria-label="Model" />
-                  <datalist id="model-list">
-                    {models.map((m) => (
-                      <option key={m.value} value={m.value}>{m.label}</option>
-                    ))}
-                  </datalist>
+                  {locked ? (
+                    <span className="engine-model" data-from-repo title="Model">
+                      {a.model || "Default model"}
+                    </span>
+                  ) : (
+                    <>
+                      <input className="input sm" list="model-list" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="Default model" disabled={!canSet} aria-label="Model" />
+                      <datalist id="model-list">
+                        {models.map((m) => (
+                          <option key={m.value} value={m.value}>{m.label}</option>
+                        ))}
+                      </datalist>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -334,16 +370,21 @@ export function ProfileScreen({ id }: { id: string }) {
                 Sandbox
                 <div className="small muted">{draft.sandbox === "docker" ? "Its own container and home folder" : "Runs on this server as a local process"}</div>
               </div>
-              <Seg
-                value={draft.sandbox}
-                options={[
-                  ["docker", "Docker"],
-                  ["local", "Local"],
-                ]}
-                onChange={(v) => canSet && setDraft({ ...draft, sandbox: v })}
-              />
+              {locked ? (
+                <b style={{ fontWeight: 600 }} data-from-repo>
+                  {a.sandbox === "docker" ? "Docker" : "Local"}
+                </b>
+              ) : (
+                <Seg
+                  value={draft.sandbox}
+                  options={[
+                    ["docker", "Docker"],
+                    ["local", "Local"],
+                  ]}
+                  onChange={(v) => canSet && setDraft({ ...draft, sandbox: v })}
+                />
+              )}
             </div>
-            {locked && <div className="it small muted">The model and the sandbox are set by the repository. Changes here are refused.</div>}
             {engineDirty && (
               <div className="it" style={{ justifyContent: "flex-end", gap: 8 }}>
                 <span className="small muted grow">Saving restarts {a.name}. Memory is kept.</span>
@@ -386,7 +427,6 @@ export function ProfileScreen({ id }: { id: string }) {
                 <div className="small muted">monthly budget</div>
               </div>
             </div>
-            {locked && <div className="it small muted">The monthly budget is set by the repository.</div>}
             {canSet && (
               <div className="it">
                 Monthly budget

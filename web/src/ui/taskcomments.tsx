@@ -4,17 +4,15 @@
 // a chat message is: a person's with their @mentions marked, an agent's as Markdown, never as HTML.
 // The list is live (task_comment events). The author, or an admin, deletes one, after a second click
 // to confirm; a deleted one says "Comment deleted". A comment never reaches an agent: asking an agent
-// something stays the Answer box, which posts in the chat. A question's buttons are ui/taskquestions.tsx.
-// A task in Needs you whose question waits shows that question, with its buttons, in the window's
-// yellow box (QuestionBox) in place of the Answer box, so the person answers the real question.
+// something stays the Answer box, which posts in the chat.
+// Questions and their answers aren't comments: they show in the question card (ui/questioncard.tsx) and
+// in the window's record of questions and answers, never in this list, so a comment is never taken for
+// an answer.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, type Task, type TaskComment } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Icon, UserAv, ago, fullTime, withMentions } from "./ui.tsx";
 import { Markdown } from "./Markdown.tsx";
-import { QuestionChoices } from "./taskquestions.tsx";
-import { useMyRoles } from "./workroles.tsx";
-import { needsLine } from "../workroles.ts";
 import "../taskcomments.css";
 
 export const MAX_COMMENT = 4000;
@@ -70,31 +68,17 @@ export function useTaskComments(taskId: string) {
   return { list, setList, failed, load };
 }
 
+/** A comment, not a question or the record of an answer to one. */
+export const isComment = (c: TaskComment) => !c.choices?.length && !c.answerTo;
+
 /**
- * A question in the yellow box of a task in Needs you (screens/BoardTask.tsx): the question as it was
- * asked, with its buttons; once answered, the buttons stay, turned off, under "Answered by".
+ * The comments of a task, from the window's own `useTaskComments`. `asking`: a question waits on the
+ * task, so the box says a comment doesn't answer it.
  */
-export function QuestionBox({ q, name, onAnswered, reload }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void }) {
-  const { agent } = useStore();
-  const a = q.author.type === "agent" ? agent(q.author.id) : undefined;
-  // a question for work roles this person doesn't hold names them (ui/workroles.tsx); one answered
-  // already asks nothing more
-  const mine = useMyRoles();
-  const heading = q.answer ? `Answered. ${name} goes on from here.` : needsLine(name, q, mine);
-  return (
-    <section className="bt-answer bt-question" aria-label={heading} data-open-question={q.id}>
-      <div className="bt-h">{heading}</div>
-      <div className="tc-body">{a ? <Markdown text={q.body} /> : withMentions(q.body)}</div>
-      <QuestionChoices c={q} onAnswered={onAnswered} reload={reload} />
-    </section>
-  );
-}
-
-/** `above`: the question the window's yellow box shows; the list shows it without its buttons, so they're there once. */
-export function TaskComments({ t, above = "" }: { t: Task; above?: string }) {
+export function TaskComments({ t, comments, asking = false }: { t: Task; comments: ReturnType<typeof useTaskComments>; asking?: boolean }) {
   const { fail } = useStore();
-  const { list, setList, failed, load } = useTaskComments(t.id);
-
+  const { setList, failed } = comments;
+  const list = comments.list?.filter(isComment) ?? null;
   const shown = list?.filter((c) => !c.deleted).length ?? 0;
   return (
     <section className="tc" aria-label="Comments">
@@ -106,18 +90,18 @@ export function TaskComments({ t, above = "" }: { t: Task; above?: string }) {
       ) : list.length ? (
         <ol className="tc-list">
           {list.map((c) => (
-            <Comment key={c.id} c={c} above={c.id === above} onError={fail} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} />
+            <Comment key={c.id} c={c} onError={fail} />
           ))}
         </ol>
       ) : (
         <div className="small muted">No comments yet.</div>
       )}
-      <CommentBox t={t} onPosted={(c) => setList((l) => mergeComment(l ?? [], c))} />
+      <CommentBox t={t} asking={asking} onPosted={(c) => setList((l) => mergeComment(l ?? [], c))} />
     </section>
   );
 }
 
-function Comment({ c, above, onError, onAnswered, reload }: { c: TaskComment; above?: boolean; onError: (e: unknown) => void; onAnswered: (a: TaskComment) => void; reload: () => void }) {
+function Comment({ c, onError }: { c: TaskComment; onError: (e: unknown) => void }) {
   const { me, isAdmin, agent, user, who } = useStore();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -155,7 +139,6 @@ function Comment({ c, above, onError, onAnswered, reload }: { c: TaskComment; ab
         ) : (
           <div className="tc-body">{a ? <Markdown text={c.body} /> : withMentions(c.body)}</div>
         )}
-        {!c.deleted && c.choices && (above ? <div className="small muted tq-above">{c.answer ? "Answered above." : "Answer it above."}</div> : <QuestionChoices c={c} onAnswered={onAnswered} reload={reload} />)}
         {asking && (
           <div className="tc-ask" role="group" aria-label="Delete this comment?">
             <span className="small">Delete this comment?</span>
@@ -172,7 +155,7 @@ function Comment({ c, above, onError, onAnswered, reload }: { c: TaskComment; ab
   );
 }
 
-function CommentBox({ t, onPosted }: { t: Task; onPosted: (c: TaskComment) => void }) {
+function CommentBox({ t, asking, onPosted }: { t: Task; asking: boolean; onPosted: (c: TaskComment) => void }) {
   const { fail } = useStore();
   const fid = useId();
   const [text, setText] = useState("");
@@ -200,7 +183,7 @@ function CommentBox({ t, onPosted }: { t: Task; onPosted: (c: TaskComment) => vo
         rows={2}
         value={text}
         maxLength={MAX_COMMENT + 200}
-        placeholder="Add a comment"
+        placeholder={asking ? "Add a comment. It doesn't answer the question." : "Add a comment"}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(e);
@@ -208,7 +191,7 @@ function CommentBox({ t, onPosted }: { t: Task; onPosted: (c: TaskComment) => vo
       />
       <div className="tc-box-f">
         <span className={"small " + (len > MAX_COMMENT ? "tc-over" : "muted")} aria-live="polite">
-          {len > MAX_COMMENT - 400 ? `${len} of ${MAX_COMMENT}` : "A comment doesn't notify the agent. To ask it something, use the chat."}
+          {len > MAX_COMMENT - 400 ? `${len} of ${MAX_COMMENT}` : ""}
         </span>
         <button className="btn sm primary" disabled={!len || len > MAX_COMMENT || busy}>
           Comment

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// A question on a task in its window over the Board (web/src/ui/taskquestions.tsx; the server:
-// server/src/taskcomments.ts): the card shows a Question mark while one waits; the window shows one
-// real button per choice; a click (or Enter) answers at once and the task leaves Needs you, the window
-// saying who answered and that the agent is on it; a note choice opens the note box first. The buttons
-// turn off under "Answered by",
-// and the card's mark goes; someone else's question and answer arrive live; an answer that lost the race
-// shows the server's reason and the list reloads; and on a phone the buttons wrap and stay 44px tall.
-// Generic names and data only.
+// A question on a task in its window over the Board (web/src/ui/questioncard.tsx; the server:
+// server/src/taskcomments.ts): the card shows a mark while one waits; the window shows the question card,
+// its options in a table with a real "Choose this" button each, and never the question among the
+// comments; a click (or Enter) answers at once and the task leaves Needs you, the window saying who
+// answered and that the agent is on it, and the record under the details keeping what was asked and
+// answered; a note choice opens the note box first; the Recommended badge's reason is a tooltip reached
+// by keyboard; an answer in the person's own words; someone else's question and answer arrive live; an
+// answer that lost the race shows the server's reason and the list reloads; and on a phone the buttons
+// stay 44px tall. Generic names and data only.
 // Run: npm run build && node --test e2e/task-questions.e2e.ts
 // TASK_QUESTIONS_SHOTS=<dir> also saves the screenshots for docs/screenshots.
 import { test, before, after } from "node:test";
@@ -28,14 +29,14 @@ const isOpen = () => page.evaluate((sel) => !!document.querySelector(sel), DIALO
 const waitOpen = (what: string) => waitFor(isOpen, what, 10_000, 100);
 const waitClosed = (what: string) => waitFor(async () => !(await isOpen()), what, 10_000, 100);
 const mark = (id: string) => page.evaluate((id) => document.querySelector(`[data-task="${id}"] .tq-mark`)?.textContent ?? "", id);
-const Q = (qid: string) => `${DIALOG} [data-question="${qid}"]`;
-const buttons = (qid: string) =>
-  page.$$eval(`${Q(qid)} button`, (l) => l.map((b) => ({ text: (b as HTMLElement).innerText.trim(), disabled: (b as HTMLButtonElement).disabled, pressed: b.getAttribute("aria-pressed") })));
-const state = (qid: string) => page.$eval(`${Q(qid)} .tq-state`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim());
+const Q = (qid: string) => `${DIALOG} [data-open-question="${qid}"]`;
+const buttons = (qid: string) => page.$$eval(`${Q(qid)} button[data-choice]`, (l) => l.map((b) => ({ text: (b as HTMLElement).innerText.trim(), label: b.getAttribute("aria-label"), disabled: (b as HTMLButtonElement).disabled })));
+const record = (qid: string) => page.$eval(`${DIALOG} [data-record="${qid}"]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()).catch(() => "");
 const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `task-questions-${name}.png`) as `${string}.png` });
 };
-const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean }[], at = Date.now()) => addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices).id;
+const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean } = {}) =>
+  addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices, undefined, card).id;
 const NEXT = [
   { value: "write-again", label: "Write it again" },
   { value: "leave-out", label: "Leave it out" },
@@ -76,7 +77,7 @@ after(async () => {
   await h?.close();
 });
 
-test("the card shows a Question mark, and the window one real button per choice", async () => {
+test("the card shows a mark, and the window the question card: one real button per choice, never among the comments", async () => {
   await page.click('a[aria-label="Board"]');
   await page.waitForSelector(`[data-task="${ids.draft}"]`);
   assert.equal(await mark(ids.draft), "Needs your answer", "the card's label: its question has no approve choice");
@@ -85,46 +86,39 @@ test("the card shows a Question mark, and the window one real button per choice"
   await page.click(`[data-task="${ids.draft}"] .board-card-t b`);
   await waitOpen("the task opens");
   await page.waitForSelector(Q(ids.q1));
-  assert.match(await page.$eval(`${DIALOG} [data-comment="${ids.q1}"]`, (e) => (e as HTMLElement).innerText), /What should I do with the pricing section\?/);
+  assert.match(await page.$eval(`${Q(ids.q1)} .q-body`, (e) => (e as HTMLElement).innerText), /What should I do with the pricing section\?/);
   assert.deepEqual(await buttons(ids.q1), [
-    { text: "Write it again", disabled: false, pressed: null },
-    { text: "Leave it out", disabled: false, pressed: null },
-    { text: "Stop the set", disabled: false, pressed: null },
+    { text: "Choose this", label: "Choose this: Write it again", disabled: false },
+    { text: "Choose this", label: "Choose this: Leave it out", disabled: false },
+    { text: "Choose this", label: "Choose this: Stop the set", disabled: false },
   ]);
-  assert.equal(await page.$eval(`${Q(ids.q1)} [role="group"]`, (e) => e.getAttribute("aria-label")), "Choices");
-  assert.equal(await page.$$eval(`${Q(ids.q1)} button`, (l) => l.filter((b) => b.tagName === "BUTTON" && (b as HTMLButtonElement).tabIndex === 0).length), 3, "real buttons, in tab order");
+  assert.deepEqual(await page.$$eval(`${Q(ids.q1)} .q-options th .q-name`, (l) => l.map((e) => (e as HTMLElement).innerText.trim())), ["Write it again", "Leave it out", "Stop the set"], "each option's name, on the left");
   assert.ok(!(await page.content()).includes("—"), "no em dashes in the UI");
-  // the task needs Person B: the yellow box holds the question and its buttons, never a free-text answer,
-  // and the comment list shows the question once more, without buttons
-  assert.match(await page.$eval(`${DIALOG} .bt-question`, (e) => (e as HTMLElement).innerText), /^Designer needs you\s+What should I do with the pricing section\?/);
-  assert.equal(await page.$$(`${DIALOG} .bt-question [data-question="${ids.q1}"]`).then((l) => l.length), 1, "the buttons are in the box");
-  assert.equal(await page.$$(`${DIALOG} [data-question="${ids.q1}"]`).then((l) => l.length), 1, "and nowhere else");
+  const all = await page.$eval(DIALOG, (e) => (e as HTMLElement).innerText);
+  assert.doesNotMatch(all, /runs this task|Pick one to answer|can't be changed|doesn't notify the agent|For: /, "none of the old lines");
+  assert.equal(await page.$$(`${DIALOG} [data-comment="${ids.q1}"]`).then((l) => l.length), 0, "the question isn't a comment");
+  assert.equal(await page.$$(`${DIALOG} .tc-item`).then((l) => l.length), 1, "only the agent's comment is");
   assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no free-text Answer box");
-  assert.equal(await page.$eval(`${DIALOG} [data-comment="${ids.q1}"] .tq-above`, (e) => (e as HTMLElement).innerText), "Answer it above.");
+  assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "no status menu on an agent's task");
+  assert.equal(await page.$$(`.overlay [data-cancel-task]`).then((l) => l.length), 1, "Cancel task, at the foot");
+  assert.equal(await record(ids.q1), "What should I do with the pricing section? Waiting for an answer.", "the record under the details");
 });
 
-test("the keyboard answers: Tab to a choice and Enter; then Answered by, the buttons off, the card's mark gone", async () => {
+test("the keyboard answers: Tab to a choice and Enter; the task moves on, the record keeps the answer, the card's mark goes", async () => {
   await page.focus(`${Q(ids.q1)} button[data-choice="write-again"]`);
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement)?.dataset.choice), "leave-out", "Tab moves to the next choice");
   await page.keyboard.press("Enter");
-  await waitFor(async () => /^Answered by/.test(await state(ids.q1)), "answered", 10_000, 100);
-  assert.equal(await state(ids.q1), "Answered by @person-b: Leave it out");
-  assert.deepEqual(await buttons(ids.q1), [
-    { text: "Write it again", disabled: true, pressed: "false" },
-    { text: "Leave it out", disabled: true, pressed: "true" },
-    { text: "Stop the set", disabled: true, pressed: "false" },
-  ]);
+  await waitFor(async () => /answered Leave it out/.test(await record(ids.q1)), "answered", 10_000, 100);
+  assert.match(await record(ids.q1), /^What should I do with the pricing section\? @person-b answered Leave it out, today at /);
   const row = h.app.db.prepare("SELECT author_type, author_id, body, answer_to, choice FROM task_comments WHERE answer_to = ?").get(ids.q1) as any;
   assert.deepEqual({ ...row }, { author_type: "user", author_id: ids.b, body: "Leave it out", answer_to: ids.q1, choice: "leave-out" }, "stored once, as Person B's");
-  await waitFor(async () => (await page.$$(`${DIALOG} .tc-item`)).length === 3, "the answer in the list", 10_000, 100);
   assert.equal(h.app.svc.task(ids.draft).status, "working", "nothing else waits: the task leaves Needs you at once");
   await waitFor(async () => (await mark(ids.draft)) === "", "the card's mark goes, behind the window", 10_000, 100);
-  // the window says who answered what and that the agent is on it; no yellow box, no free-text Answer box
   await page.waitForSelector(`${DIALOG} .bt-answered`, { timeout: 10_000 });
   assert.match(await page.$eval(`${DIALOG} .bt-answered`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()), /^Person B answered "Leave it out" today at \d{1,2}:\d\d(\s[AP]M)?\. Designer is on it\.$/);
-  assert.equal(await page.$$(`${DIALOG} .bt-question`).then((l) => l.length), 0, "the yellow box is gone");
-  assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no free-text Answer box");
+  assert.equal(await page.$$(Q(ids.q1)).then((l) => l.length), 0, "the question card is gone");
+  assert.equal(await page.$$(`${DIALOG} .tc-item`).then((l) => l.length), 1, "and the answer isn't a comment");
   assert.equal(await page.$$(`[data-task="${ids.draft}"] .board-answered`).then((l) => l.length), 1, "the card says it too");
 });
 
@@ -134,7 +128,7 @@ test("a choice that waits for a note: the note box, then the comment moves the t
     { value: "approve", label: "Approve" },
     { value: "change", label: "Ask for a change", note: true },
   ]);
-  await page.waitForSelector(`${DIALOG} .bt-question [data-question="${ids.qn}"]`, { timeout: 10_000 });
+  await page.waitForSelector(Q(ids.qn), { timeout: 10_000 });
   await page.click(`${Q(ids.qn)} button[data-choice="change"]`);
   await page.waitForSelector(`${DIALOG} [data-note-for="${ids.qn}"] textarea`, { timeout: 10_000 });
   assert.match(await page.$eval(`${DIALOG} [data-note-for="${ids.qn}"] .bt-h`, (e) => (e as HTMLElement).innerText), /^You picked "Ask for a change"\. Tell Designer more$/);
@@ -144,6 +138,44 @@ test("a choice that waits for a note: the note box, then the comment moves the t
   await waitFor(async () => h.app.svc.task(ids.draft).status === "working", "moved on by the note", 10_000, 100);
   await page.waitForSelector(`${DIALOG} .bt-answered`, { timeout: 10_000 });
   assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no box left");
+});
+
+test("the card's title, descriptions, the Recommended badge's reason by keyboard, and an answer in the person's own words", async () => {
+  h.app.svc.updateTask(ids.draft, { status: "needs_you" });
+  ids.qo = ask(
+    ids.draft,
+    "Should the plan change when a shift is added at short notice?",
+    [
+      { value: "auto", label: "Adjust at once", description: "The plan changes as soon as the shift is added." },
+      { value: "ask", label: "Ask first", description: "The person confirms each change.", recommended: true, reason: "People asked to stay in control." },
+    ],
+    Date.now(),
+    { title: "Question about short-notice shifts", ownAnswer: true },
+  );
+  await page.waitForSelector(Q(ids.qo), { timeout: 10_000 });
+  assert.equal(await page.$eval(`${Q(ids.qo)} .q-title`, (e) => (e as HTMLElement).innerText), "Question about short-notice shifts");
+  const heading = await page.$eval(DIALOG, (d) => document.getElementById(d.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
+  assert.equal(heading, "Question about short-notice shifts", "the window's title is the question's");
+  assert.deepEqual(await page.$$eval(`${Q(ids.qo)} .q-options td`, (l) => l.map((e) => (e as HTMLElement).innerText.trim()).slice(0, 2)), ["The plan changes as soon as the shift is added.", "The person confirms each change."]);
+  // the badge: its reason hidden until focus, then described to screen readers
+  const tip = `${Q(ids.qo)} [role="tooltip"]`;
+  assert.equal(await page.$eval(tip, (e) => getComputedStyle(e).visibility), "hidden", "the reason isn't on screen");
+  await page.focus(`${Q(ids.qo)} button[data-choice="auto"]`);
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement)?.innerText), "Recommended", "the badge is in the tab order");
+  const described = await page.evaluate(() => document.getElementById(document.activeElement?.getAttribute("aria-describedby") ?? "")?.textContent);
+  assert.equal(described, "People asked to stay in control.", "read out by screen readers");
+  await waitFor(async () => (await page.$eval(tip, (e) => getComputedStyle(e).visibility)) === "visible", "shown on focus", 5_000, 50);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.$eval(tip, (e) => e.classList.contains("q-tip-open")), false, "Escape closes the tip");
+  assert.ok(await isOpen(), "and leaves the window open");
+  // the person's own words
+  await page.type(`${Q(ids.qo)} [data-option="own"] textarea`, "Only for shifts over four hours.");
+  await page.click(`${Q(ids.qo)} [data-option="own"] button`);
+  await waitFor(async () => /answered "Only for shifts over four hours\."/.test(await record(ids.qo)), "the own answer in the record", 10_000, 100);
+  const own = h.app.db.prepare("SELECT body, choice FROM task_comments WHERE answer_to = ?").get(ids.qo) as any;
+  assert.deepEqual({ ...own }, { body: "Only for shifts over four hours.", choice: "own" });
+  assert.equal(h.app.svc.task(ids.draft).status, "working", "the task moves on");
 });
 
 test("someone else's question and answer arrive live", async () => {
@@ -159,8 +191,8 @@ test("someone else's question and answer arrive live", async () => {
   await new Promise((r) => setTimeout(r, 200));
   await shot("desktop");
   assert.equal((await owner.post(`/api/tasks/${ids.draft}/comments/${ids.q2}/answer`, { choice: "short" })).status, 201);
-  await waitFor(async () => (await state(ids.q2)) === "Answered by @person-a: Keep it short", "answered, live", 10_000, 100);
-  assert.deepEqual((await buttons(ids.q2)).map((b) => b.disabled), [true, true]);
+  await waitFor(async () => /^Should the headline stay short\? @person-a answered Keep it short/.test(await record(ids.q2)), "answered, live", 10_000, 100);
+  assert.equal(await page.$$(Q(ids.q2)).then((l) => l.length), 0, "its card goes");
 });
 
 test("too late: the server's reason shows, and the list reloads", async () => {
@@ -173,13 +205,13 @@ test("too late: the server's reason shows, and the list reloads", async () => {
   h.app.db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice) VALUES('tcm_race', ?, 'user', ?, 'Not yet', ?, ?, 'no')").run(ids.draft, ids.c, Date.now(), ids.q3);
   await page.click(`${Q(ids.q3)} button[data-choice="yes"]`);
   await waitFor(async () => /This question was answered already by Person C/.test((await page.$eval(".toast", (e) => (e as HTMLElement).innerText).catch(() => "")) as string), "the reason", 10_000, 100);
-  await waitFor(async () => (await state(ids.q3)) === "Answered by @person-c: Not yet", "reloaded", 10_000, 100);
+  await waitFor(async () => /@person-c answered Not yet/.test(await record(ids.q3)), "reloaded", 10_000, 100);
   assert.equal((h.app.db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE answer_to = ?").get(ids.q3) as any).n, 1, "still one answer");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 });
 
-test("phone: the buttons wrap, stay at least 44px tall, and nothing runs past the screen", async () => {
+test("phone: the buttons stay at least 44px tall, and nothing runs past the screen", async () => {
   ids.q4 = ask(ids.venue, "The venue for 80 people has two dates. Which one?", [
     { value: "first-date", label: "Take the first date, the Friday afternoon" },
     { value: "second-date", label: "Take the second date" },
@@ -189,17 +221,17 @@ test("phone: the buttons wrap, stay at least 44px tall, and nothing runs past th
   await page.goto(`${h.url}/board?task=${ids.venue}`, { waitUntil: "networkidle0" });
   await waitOpen("open on a phone");
   await page.waitForSelector(Q(ids.q4), { timeout: 10_000 });
-  await page.$eval(`${DIALOG} .tc`, (e) => e.scrollIntoView({ block: "start" }));
+  await page.$eval(Q(ids.q4), (e) => e.scrollIntoView({ block: "start" }));
   await new Promise((r) => setTimeout(r, 200));
-  const m = await page.$$eval(`${Q(ids.q4)} button`, (l) => l.map((b) => b.getBoundingClientRect()).map((r) => ({ h: r.height, top: r.top, right: r.right })));
+  const m = await page.$$eval(`${Q(ids.q4)} button[data-choice]`, (l) => l.map((b) => b.getBoundingClientRect()).map((r) => ({ h: r.height, top: r.top, right: r.right })));
   assert.ok(m.every((r) => r.h >= 44), `44px tall (${m.map((r) => r.h).join(", ")})`);
-  assert.ok(new Set(m.map((r) => Math.round(r.top))).size > 1, "they wrap onto more than one line");
+  assert.ok(new Set(m.map((r) => Math.round(r.top))).size === 3, "one per row");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways page scroll");
   const wide = await page.$$eval(`${DIALOG} *`, (l) => l.filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).length);
   assert.equal(wide, 0, "nothing inside runs past the screen");
   await shot("phone");
   await page.tap(`${Q(ids.q4)} button[data-choice="second-date"]`);
-  await waitFor(async () => (await state(ids.q4)) === "Answered by @person-b: Take the second date", "answered on a phone", 10_000, 100);
+  await waitFor(async () => /@person-b answered Take the second date/.test(await record(ids.q4)), "answered on a phone", 10_000, 100);
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 });
