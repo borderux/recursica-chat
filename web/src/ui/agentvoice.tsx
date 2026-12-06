@@ -6,7 +6,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, tintVars } from "./ui.tsx";
-import { helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
+import { helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import "../agentvoice.css";
 
@@ -57,6 +57,36 @@ export function useAgentVoice(msgs: Message[]): (m: Message) => ReactNode | null
   };
 }
 
+/** A helper's name: it opens the helper's card when the row names one, else its url; with both, the url follows the name. */
+function HelperName({ h }: { h: StatusHelper }) {
+  const { go } = useStore();
+  const card = helperCard(h);
+  const href = helperHref(h);
+  if (!card) return <b>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{h.name}</a> : h.name}</b>;
+  return (
+    <>
+      <b>
+        <a
+          href={card}
+          title={`Open ${h.name}'s card`}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab opens it the browser's way
+            e.preventDefault();
+            go(card);
+          }}
+        >
+          {h.name}
+        </a>
+      </b>
+      {href && (
+        <a className="voice-out" href={href} target="_blank" rel="noopener noreferrer" title={`Open what ${h.name} made`} aria-label={`Open what ${h.name} made`}>
+          ↗
+        </a>
+      )}
+    </>
+  );
+}
+
 function StatusMessage({ m }: { m: Message }) {
   const { agent, go, fail } = useStore();
   const a = agent(m.authorId)!;
@@ -86,7 +116,7 @@ function StatusMessage({ m }: { m: Message }) {
               {view.rows.map((h) => (
                 <li key={h.id}>
                   <span className={"voice-state " + h.state}>{helperStateLabel(h)}</span>
-                  <b>{helperHref(h) ? <a href={helperHref(h)} target="_blank" rel="noopener noreferrer">{h.name}</a> : h.name}</b>
+                  <HelperName h={h} />
                   {h.line && (
                     <span className="voice-hline">
                       <VoiceText text={h.line} />
