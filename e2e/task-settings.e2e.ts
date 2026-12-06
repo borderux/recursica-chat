@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Per-task settings in the browser (web/src/ui/tasksettings.tsx): each card on the Board and each row
-// on the Tasks screen shows its settings; the creator or an admin changes one from its menu, others
-// see it read-only; a task moved to a cloud model shows "Cloud since ..."; the history opens from the
-// card; and the phone layout. Generic settings and data only.
+// Per-task settings in the browser (web/src/ui/tasksettings.tsx): a task's window, opened from its Board
+// card, and each row on the Tasks screen show its settings (the card itself carries none); the creator
+// or an admin changes one from its menu, others see it read-only; a task moved to a cloud model shows
+// "Cloud since ..."; the history opens from the window; and the phone layout. Generic settings and data
+// only.
 // Run: npm run build && node --test e2e/task-settings.e2e.ts
 // TASK_SETTINGS_SHOTS=<dir> also saves the screenshots for docs/screenshots.
 import { test, before, after } from "node:test";
@@ -27,6 +28,16 @@ const ids: Record<string, string> = {};
 const text = (p: Page) => p.evaluate(() => document.body.innerText);
 const waitText = (p: Page, re: RegExp, what: string, ms = 20_000) => waitFor(async () => re.test(await text(p)), what, ms, 150);
 const card = (id: string) => `[data-task="${id}"]`;
+const DIALOG = '.overlay [role="dialog"]';
+/** Opens a task's window from its Board card: its settings show there. */
+const openTask = async (p: Page, id: string) => {
+  await p.click(`${card(id)} .board-card-t b`);
+  await p.waitForSelector(`${DIALOG} .ts-row`);
+};
+const closeTask = async (p: Page) => {
+  if (await p.$(DIALOG)) await p.keyboard.press("Escape");
+  await p.waitForSelector(DIALOG, { hidden: true });
+};
 const shot = async (p: Page, name: string) => {
   if (SHOTS) await p.screenshot({ path: join(SHOTS, `task-settings-${name}.png`) as `${string}.png` });
 };
@@ -82,7 +93,7 @@ before(async () => {
   svc.insertMessage({ chatId: launch, authorType: "agent", authorId: designer, kind: "plan", body: "Launch plan", meta: { planId: "plan_launch", steps: steps.map((s) => svc.task(s)) } });
   svc.setTaskProgress(ids.draft, "Step 3 of 8");
   ids.bTask = task("Book the venue", personB, ["user", personB]);
-  task("Set up the repo", me, ["user", me], "done");
+  ids.done = task("Set up the repo", me, ["user", me], "done");
   // a few choices away from the default, by the owner
   assert.equal((await owner.put(`/api/tasks/${ids.copy}/settings`, { review: "thorough" })).status, 200);
   assert.equal((await owner.put(`/api/tasks/${ids.draft}/settings`, { speed: "fast" })).status, 200);
@@ -105,57 +116,72 @@ after(async () => {
   if (keyDir) rmSync(keyDir, { recursive: true, force: true });
 });
 
-test("the board shows each card's settings, and the cloud mark with its text", async () => {
+test("a card carries no settings; its task's window shows them, and the cloud mark with its text", async () => {
   await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
-  await page.waitForSelector(`${card(ids.draft)} .ts-cloud`);
-  const mark = await page.$eval(`${card(ids.draft)} .ts-cloud`, (e) => ({ text: (e as HTMLElement).innerText, title: e.getAttribute("title") ?? "", label: e.getAttribute("aria-label") ?? "" }));
+  await page.waitForSelector(card(ids.draft));
+  assert.equal(await page.$$eval(".board-card .ts-row", (l) => l.length), 0, "no settings on a card");
+  await openTask(page, ids.draft);
+  const mark = await page.$eval(`${DIALOG} .ts-cloud`, (e) => ({ text: (e as HTMLElement).innerText, title: e.getAttribute("title") ?? "", label: e.getAttribute("aria-label") ?? "" }));
   assert.match(mark.text, /^Cloud since \d\d:\d\d$/);
   assert.match(mark.title, /^Draft the landing page moved to a cloud model at .+: the local models gave no answer for 15 minutes\.$/);
   assert.ok(mark.label.startsWith(mark.text) && mark.label.includes(mark.title), "the label carries the text");
-  assert.equal(await page.$$eval(".ts-cloud", (l) => l.length), 1, "only the task that moved");
-  const sel = (id: string, k: string) => page.$eval(`${card(id)} select[aria-label^="${k} of"]`, (e) => (e as HTMLSelectElement).value);
-  assert.equal(await sel(ids.draft, "Speed"), "fast");
-  assert.equal(await sel(ids.copy, "Review"), "thorough");
-  assert.equal(await sel(ids.publish, "Speed"), "slow", "the default");
-  // a done task: read-only chips
-  const done = await page.$$eval("[data-col=done] .ts-chip:not(.ts-edit)", (l) => l.length);
-  assert.ok(done >= 2, "a done task's settings are read-only");
+  const sel = (k: string) => page.$eval(`${DIALOG} select[aria-label^="${k} of"]`, (e) => (e as HTMLSelectElement).value);
+  assert.equal(await sel("Speed"), "fast");
   assert.ok(!(await page.content()).includes("—"), "no em dashes in the UI");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways page scroll");
   await shot(page, "desktop");
+  await closeTask(page);
+  await openTask(page, ids.copy);
+  assert.equal(await sel("Review"), "thorough");
+  assert.equal(await page.$$eval(`${DIALOG} .ts-cloud`, (l) => l.length), 0, "only the task that moved");
+  await closeTask(page);
+  await openTask(page, ids.publish);
+  assert.equal(await sel("Speed"), "slow", "the default");
+  await closeTask(page);
+  // a done task: read-only chips
+  await openTask(page, ids.done);
+  assert.equal(await page.$$eval(`${DIALOG} .ts-chip:not(.ts-edit)`, (l) => l.length), 2, "a done task's settings are read-only");
+  await closeTask(page);
 });
 
 test("the creator or an admin changes a setting from its menu, without opening the chat; the history lists it", async () => {
-  await page.select(`${card(ids.publish)} select[aria-label^="Speed of"]`, "fast");
+  await openTask(page, ids.publish);
+  await page.select(`${DIALOG} select[aria-label^="Speed of"]`, "fast");
   await waitFor(() => h.app.svc.task(ids.publish).settings.speed === "fast", "saved");
-  assert.ok(page.url().endsWith("/board"), "the menu doesn't open the chat");
-  await page.click(`${card(ids.publish)} button[aria-label^="Settings history"]`);
+  assert.equal(new URL(page.url()).pathname, "/board", "the menu doesn't open the chat");
+  await page.click(`${DIALOG} button[aria-label^="Settings history"]`);
   await page.waitForSelector(".ts-history li");
   await waitText(page, /Speed: Slow to Fast/, "the change in the history");
   assert.match(await text(page), /@\S+, Today \d\d:\d\d/, "who and when");
-  assert.ok(page.url().endsWith("/board"), "the history doesn't open the chat");
+  assert.equal(new URL(page.url()).pathname, "/board", "the history doesn't open the chat");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".ts-history", { hidden: true });
+  await closeTask(page);
   // the cloud task's history shows its cloud text too
-  await page.click(`${card(ids.draft)} button[aria-label^="Settings history"]`);
+  await openTask(page, ids.draft);
+  await page.click(`${DIALOG} button[aria-label^="Settings history"]`);
   await waitText(page, /moved to a cloud model/, "the cloud text in the history");
   await shot(page, "history");
   await page.keyboard.press("Escape");
+  await page.waitForSelector(".ts-history", { hidden: true });
+  await closeTask(page);
 });
 
 test("a refused change goes back", async () => {
+  await openTask(page, ids.hero);
   await page.setRequestInterception(true);
   const refuse = (r: any) => (r.method() === "PUT" && r.url().includes("/settings") ? r.respond({ status: 403, contentType: "application/json", body: '{"error":"Only the task\'s creator or an admin can change its settings"}' }) : r.continue());
   page.on("request", refuse);
   try {
-    await page.select(`${card(ids.hero)} select[aria-label^="Review of"]`, "thorough");
+    await page.select(`${DIALOG} select[aria-label^="Review of"]`, "thorough");
     await waitText(page, /creator or an admin/, "the error shows");
-    await waitFor(async () => (await page.$eval(`${card(ids.hero)} select[aria-label^="Review of"]`, (e) => (e as HTMLSelectElement).value)) === "quick", "back to quick");
+    await waitFor(async () => (await page.$eval(`${DIALOG} select[aria-label^="Review of"]`, (e) => (e as HTMLSelectElement).value)) === "quick", "back to quick");
     assert.equal(h.app.svc.task(ids.hero).settings.review, "quick");
   } finally {
     page.off("request", refuse);
     await page.setRequestInterception(false);
   }
+  await closeTask(page);
 });
 
 test("another member sees the settings read-only, and their own task's as menus", async () => {
@@ -165,13 +191,18 @@ test("another member sees the settings read-only, and their own task's as menus"
     await p.setViewport({ width: 1440, height: 960 });
     await signIn(p, "person-b@example.com");
     await p.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
-    await p.waitForSelector(`${card(ids.draft)} .ts-chip`);
-    assert.equal(await p.$$eval(`${card(ids.draft)} select[aria-label^="Speed of"]`, (l) => l.length), 0, "no menu on the owner's task");
-    const chip = await p.$eval(`${card(ids.draft)} .ts-chip`, (e) => ({ text: (e as HTMLElement).innerText, label: e.getAttribute("aria-label") ?? "" }));
+    await p.waitForSelector(card(ids.draft));
+    await openTask(p, ids.draft);
+    await p.waitForSelector(`${DIALOG} .ts-chip`);
+    assert.equal(await p.$$eval(`${DIALOG} select[aria-label^="Speed of"]`, (l) => l.length), 0, "no menu on the owner's task");
+    const chip = await p.$eval(`${DIALOG} .ts-chip`, (e) => ({ text: (e as HTMLElement).innerText, label: e.getAttribute("aria-label") ?? "" }));
     assert.match(chip.text, /Speed\s*Fast/);
     assert.match(chip.label, /creator or an admin/);
-    assert.equal(await p.$$eval(`${card(ids.bTask)} select[aria-label^="Speed of"]`, (l) => l.length), 1, "a menu on their own task");
-    assert.match((await p.$eval(`${card(ids.draft)} .ts-cloud`, (e) => e.getAttribute("title"))) ?? "", /moved to a cloud model/, "the cloud mark for everyone");
+    assert.match((await p.$eval(`${DIALOG} .ts-cloud`, (e) => e.getAttribute("title"))) ?? "", /moved to a cloud model/, "the cloud mark for everyone");
+    await closeTask(p);
+    await openTask(p, ids.bTask);
+    assert.equal(await p.$$eval(`${DIALOG} select[aria-label^="Speed of"]`, (l) => l.length), 1, "a menu on their own task");
+    await closeTask(p);
   } finally {
     await ctx.close();
   }
@@ -190,19 +221,21 @@ test("the Tasks screen's rows show the settings and the cloud mark", async () =>
   await waitFor(() => h.app.svc.task(ids.hero).settings.speed === "slow", "back to slow");
 });
 
-test("phone: the settings fit the card, with no sideways page scroll", async () => {
+test("phone: the settings fit the task's window, with no sideways page scroll", async () => {
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
-  await page.waitForSelector(`${card(ids.draft)} .ts-cloud`);
-  // the In progress column, where the cloud mark is
+  await page.waitForSelector(card(ids.draft));
+  // the In progress column, where the cloud task is
   await page.evaluate((id) => document.querySelector(`[data-task="${id}"]`)!.closest("[data-col]")!.scrollIntoView({ inline: "start" }), ids.draft);
   await new Promise((r) => setTimeout(r, 300));
-  const m = await page.evaluate((id) => {
-    const c = document.querySelector(`[data-task="${id}"]`)!.getBoundingClientRect();
-    const row = document.querySelector(`[data-task="${id}"] .ts-row`)!.getBoundingClientRect();
-    return { page: document.documentElement.scrollWidth, view: window.innerWidth, card: c.right, row: row.right };
-  }, ids.draft);
+  await openTask(page, ids.draft);
+  const m = await page.evaluate((sel) => {
+    const box = document.querySelector(sel)!.getBoundingClientRect();
+    const row = document.querySelector(`${sel} .ts-row`)!.getBoundingClientRect();
+    return { page: document.documentElement.scrollWidth, view: window.innerWidth, box: box.right, row: row.right };
+  }, DIALOG);
   assert.ok(m.page <= m.view, `no sideways page scroll (${m.page} > ${m.view})`);
-  assert.ok(m.row <= m.card + 0.5, "the settings stay inside the card");
+  assert.ok(m.row <= m.box + 0.5, "the settings stay inside the window");
   await shot(page, "phone");
+  await closeTask(page);
 });

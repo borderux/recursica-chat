@@ -298,7 +298,7 @@ test("a task an agent runs: Cancel only, an Answer box when it needs you, Reopen
   // finished: no status menu, Reopen in its place, and the agent is asked to redo it
   await openCard(ids.email);
   assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "no status menu");
-  assert.equal(await page.$$(`[data-task="${ids.email}"] select.board-status`).then((l) => l.length), 0, "none on the card either");
+  assert.equal(await page.$$(`[data-task="${ids.email}"] select, [data-task="${ids.email}"] button`).then((l) => l.length), 0, "none on the card either: no menu, no Reopen");
   await page.click(`${DIALOG} button[aria-label^="Reopen"]`);
   await waitFor(() => h.app.svc.task(ids.email).status === "todo", "back to To do", 10_000, 100);
   await waitFor(() => lastMessage(ids.launch)?.body === '@writer Reopened by Person A: please redo "Write the launch email".', "the message to the agent", 10_000, 100);

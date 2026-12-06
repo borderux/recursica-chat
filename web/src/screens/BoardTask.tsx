@@ -25,6 +25,7 @@ import { hasOpenQuestion } from "../ui/taskquestions.tsx";
 import { useMyRoles } from "../ui/workroles.tsx";
 import { mayAnswer } from "../workroles.ts";
 import { progressLine, showsWorking } from "../taskprogress.ts";
+import { WithTimes } from "../ui/localtime.tsx";
 import { cardAgent, type Status } from "../board.ts";
 import { agentRunNote, isAgentRun, isFinished, statusChoices } from "../taskrules.ts";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
@@ -385,7 +386,7 @@ export function TaskModal(props: TaskModalProps) {
           <p className="small muted bt-note">{t.status === "needs_you" ? `${runner.name} runs this task: answer it below, or cancel it.` : `${runner.name} runs this task: you can cancel it, not move it.`}</p>
         )}
         {runner && finished && !refused && <p className="small muted bt-note">Reopen it to have {runner.name} redo it.</p>}
-        {line && <div className="board-progress">{line}</div>}
+        {line && <div className="board-progress"><WithTimes text={line} /></div>}
         {runner && t.status === "needs_you" && <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} onQuestion={setAbove} />}
         <TaskSettings t={t} />
         <dl className="bt-facts">

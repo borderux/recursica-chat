@@ -5,8 +5,10 @@ import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
+import { plainTimes } from "../localtime.ts";
 import { CallPreview, previewOf } from "../ui/toolpreview.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
+import { WithTimes } from "../ui/localtime.tsx";
 import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../starters.ts";
 import { draftKey, useDraft } from "../drafts.ts";
@@ -55,7 +57,7 @@ export function ChatAvatar({ c, size = 48 }: { c: Chat; size?: number }) {
 
 /** Markdown to plain text for one-line previews. */
 function plainMd(s: string): string {
-  return s
+  return plainTimes(s)
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
@@ -92,7 +94,7 @@ export function ChatList({ active }: { active?: string }) {
     if (m.authorType === "user") who = m.authorId === me.id ? "You" : whoIs(m.authorId);
     if (m.authorType === "agent" && c.kind !== "dm") who = agent(m.authorId)?.name ?? "";
     const text =
-      m.kind === "plan" ? `Plan: ${m.body}` : m.kind === "memory" ? `Saved to memory: ${m.body}` : m.kind === "approval" ? m.body : (m.authorType === "agent" ? plainMd(m.body) : m.body).replace(/\s+/g, " ");
+      m.kind === "plan" ? `Plan: ${m.body}` : m.kind === "memory" ? `Saved to memory: ${m.body}` : m.kind === "approval" ? m.body : (m.authorType === "agent" ? plainMd(m.body) : plainTimes(m.body)).replace(/\s+/g, " ");
     return who ? `${who}: ${text}` : text;
   };
   return (
@@ -694,7 +696,7 @@ function CentredNote({ m }: { m: Message }) {
       <div className="pill-c note">
         <Icon n="zap" size="sm" className="ic-sm" />
         {m.meta.replay ? "Replayed: " : ""}
-        {m.body}
+        <span><WithTimes text={m.body} /></span>
       </div>
     );
   if (m.kind === "error")
@@ -708,7 +710,7 @@ function CentredNote({ m }: { m: Message }) {
   return (
     <div className={"pill-c" + (m.meta.reason === "hop_limit" ? " warn" : " note")}>
       {guard ? <AgentAv a={guard} size={28} dot={false} /> : <Icon n="flag" size="sm" className="ic-sm" />}
-      {m.body}
+      <span><WithTimes text={m.body} /></span>
     </div>
   );
 }
@@ -761,7 +763,7 @@ function PlanCard({ m }: { m: Message }) {
               )}
               <span className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>
                 {t.title}
-                {progressLine(t) && <span className="task-progress">{progressLine(t)}</span>}
+                {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>}
               </span>
               <span className="who">
                 {t.status === "needs_you" && <Icon n="lock" size="sm" className="muted" />}
