@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { MAX_PROGRESS, parseProgress } from "../server/src/taskprogress.ts";
-import { progressLine, showsWorking } from "../web/src/taskprogress.ts";
+import { lastLine, progressLine, showsWorking } from "../web/src/taskprogress.ts";
 
 const svcCall = (h: Harness, t: string) => async (method: string, path: string, body?: unknown) => {
   const r = await fetch(h.url + path, {
@@ -88,6 +88,11 @@ test("the web app: the progress line shows while a task runs, and the Working ma
   assert.equal(progressLine({ status: "done", progress: "Step 43 of 43" }), "", "not once it's done");
   assert.equal(progressLine({ status: "cancelled", progress: "Step 3 of 43" }), "");
   assert.equal(progressLine({ status: "working" }), "");
+  // the finished task's own window keeps its last line, such as who approved it and when
+  assert.equal(lastLine({ status: "done", progress: "Approved in v2 by Person A, {time:2026-12-06T17:18:00Z}" }), "Approved in v2 by Person A, {time:2026-12-06T17:18:00Z}");
+  assert.equal(lastLine({ status: "cancelled", progress: " Stopped by Person A " }), "Stopped by Person A");
+  assert.equal(lastLine({ status: "working", progress: "Step 3 of 43" }), "", "a running task's line is progressLine's");
+  assert.equal(lastLine({ status: "done" }), "");
   // a task that waits its turn, such as a last step after the others, isn't working while its agent works on another
   assert.equal(showsWorking({ status: "todo" }), false);
   assert.equal(showsWorking({ status: "working" }), true);

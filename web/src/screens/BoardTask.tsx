@@ -27,7 +27,7 @@ import { needsYouBox } from "../needsyou.ts";
 import { AnsweredLine } from "../ui/taskquestions.tsx";
 import { useMyRoles } from "../ui/workroles.tsx";
 import { mayAnswer } from "../workroles.ts";
-import { progressLine, showsWorking } from "../taskprogress.ts";
+import { lastLine, progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
 import { cardAgent, type Status } from "../board.ts";
 import { agentRunNote, isAgentRun, isFinished, statusChoices } from "../taskrules.ts";
@@ -385,7 +385,8 @@ export function TaskModal(props: TaskModalProps) {
   const c = chat(t.chatId);
   const aid = cardAgent(t, (x) => !!agent(x));
   const a = aid ? agent(aid) : undefined;
-  const line = progressLine(t);
+  // a finished task keeps its last line here, such as who approved it and when; its card on the board doesn't
+  const line = progressLine(t) || lastLine(t);
   const plan = props.plans[t.planId] ?? "";
   const finished = t.status === "done" || t.status === "cancelled";
   const toChat = `/chats/${t.chatId}`;
