@@ -119,13 +119,31 @@ One message is read by people in many time zones, so a program that writes one (
 | PUT | `/api/memories/paused` | Admin | `{ paused }` | Pauses or resumes memory. |
 | GET | `/api/tasks` | Any | `?chat=<id>` | Tasks in chats you can see. |
 | GET | `/api/board` | Any | `?agent=&chat=&person=&plan=&done=all` | The Board: `{ tasks, plans, options, doneSince, doneHidden }`. Open tasks in the chats you're in and in agents-only chats, with no admin override, like `/api/tasks`. `plans`: plan titles from those chats only. Done and cancelled tasks from the last 14 days, unless `done=all`. |
-| POST | `/api/tasks` | Member of the chat | `{ chatId, title, assigneeType?, assigneeId? }` | |
+| POST | `/api/tasks` | Member of the chat | `{ chatId, title, assigneeType?, assigneeId? }` | 400 for an assignee who isn't in the chat (a person, or one of its agents), or a deactivated person. |
+| GET | `/api/board/new-task` | Member of the chat | `?chat=<id>` | The add-a-task form's choices: `{ people, agents, plans, planGroups }` (below). |
+| POST | `/api/board/tasks` | Member of the chat | `{ chatId, title, description?, assignee?, planId?, planGroupId? }` | A task a person adds from the Board, in To do. 201 `{ task }` (below). |
 | PATCH | `/api/tasks/:id` | Any | `{ status?, title?, assigneeType?, assigneeId? }` | `status`: `todo`, `working`, `needs_you`, `checking`, `done`, `cancelled`. 404 unless you can see the task's chat. 403 for a status a person may not set on a task an agent runs (see below). |
 | POST | `/api/tasks/:id/reopen` | Any | | A done or cancelled task an agent runs: back to `todo`, and a message from you in the task's chat, `@<agent> Reopened by <you>: please redo "<title>".`, which wakes the agent the usual way. `{ task, message }`. 404 unless you can see the task's chat. 409 for a task that isn't an agent's or isn't finished, an archived task or chat, an agent no longer in the chat, or an agent a service drives when that service can't redo work: `<agent> can't redo a finished task. Ask in the chat for a new run.` |
 | PUT | `/api/service-accounts/:name/redo` | Admin | `{ redo }` | Whether the service can redo a finished task (see below). 404 for no such service. |
 | GET | `/api/task-settings` | Any | | `{ settings }`: the settings this install declares (`CIRCLECHAT_TASK_SETTINGS_FILE`), for the menus. |
 | PUT | `/api/tasks/:id/settings` | The task's creator, or an admin | `{ "<key>": "<value>", ... }` | 404 unless you can see the task's chat. 403 for anyone else. 400 for an unknown key or value, or a done or cancelled task. Each changed key writes one history row, and the `task` event goes out. |
 | GET | `/api/tasks/:id/settings/history` | Any | | `{ changes }`, newest first: `{ id, key, oldValue, newValue, byType, byId, at }`. 404 unless you can see the task's chat. No route edits or deletes a change. |
+
+### Adding a task from the Board
+
+The "+" in the Board's To do column opens a form: a title (required), a description, the chat, who the task is for (a person or an agent in that chat) and, optionally, the plan group or plan to link it to. The server makes every check; the form offers only what `GET /api/board/new-task?chat=<id>` lists for the chat: its people who aren't deactivated (`{ id, name }`), its agents (`{ id, handle, name }`), the plans whose card is in the chat (`{ id, title }`, newest first) and the plan groups of those plans (`{ id, name }`, newest first). That route is 404 for no such chat and 403 for a person who isn't in it.
+
+`POST /api/board/tasks` `{ chatId, title, description?, assignee?: { type: "user" | "agent", id }, planId?, planGroupId? }` makes the task in To do, created by you, and answers 201 `{ task }`. The refusals, in the order they're checked:
+
+- 400: a title of 1 to 500 characters, and a description of at most 10000 (both trimmed).
+- 404: no such chat. 403: you're not in the chat. Unlike a message, adding a task never steps you into an agents-only chat.
+- 409: the chat is archived. 403: a direct message to an agent while those are off, as for a message.
+- 400: the assignee is in the chat: a person who isn't deactivated, or one of the chat's agents.
+- 400: a plan or a plan group, not both; the plan's card is in the chat; the plan group has a plan in the chat.
+
+A task for an agent asks that agent exactly as your message in the chat would, and never more. Your message `@<agent> <title>`, with the description after a blank line, is posted in the chat with `meta.taskId`, so everyone there sees what was asked, and it goes to that agent alone, from you, the usual way. An agent a service drives reaches its service as an ordinary request from you, and the service runs every check it runs on a chat request. Who may ask which agent is the chat's rule: you and the agent are both in the chat.
+
+Every task in the task routes, the Board, the `task` events and the service's task routes carries `description` and `planGroupId`, both `""` when none. A task linked to a plan group is in that group's Board filter, and the group is listed even when none of its plans is on the Board. The server keeps them in a table of its own (`task_details`).
 
 ### Who can change a task's status
 

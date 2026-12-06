@@ -9,6 +9,7 @@ import { progressOf, writeProgress } from "./taskprogress.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
 import { answeredOf } from "./taskanswered.ts";
+import { taskDetailsOf } from "./newtask.ts";
 import { commentCountOf, openApprovalsOf, openQuestionsOf } from "./taskcomments.ts";
 import { NOT_QUIET } from "./agentvoice.ts";
 
@@ -515,6 +516,7 @@ export class Services {
         openQuestions: openQuestionsOf(this.db, r.id), // its questions that wait for an answer (taskcomments.ts)
         openApprovals: openApprovalsOf(this.db, r.id), // those that ask for an approval (taskcomments.ts)
         answered: answeredOf(this.db, r), // the answer that moved it on from Needs you, while that stands (taskanswered.ts)
+        ...taskDetailsOf(this.db, r), // its description and the goal a person added it to (newtask.ts)
       }
     );
   }

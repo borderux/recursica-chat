@@ -20,6 +20,7 @@ import { AnsweredLine, QuestionMark, questionNeed } from "../ui/taskquestions.ts
 import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { WithTimes } from "../ui/localtime.tsx";
+import { ADD_TASK, NewTaskModal } from "./NewTask.tsx";
 import "../board.css";
 
 interface BoardData {
@@ -41,6 +42,25 @@ export function BoardScreen({ search }: { search: string }) {
   // moves on their way to the server: shown at once, dropped again if the server refuses
   const [moving, setMoving] = useState<Record<string, Status>>({});
   const [sheet, setSheet] = useState(false);
+  // the add-a-task form (NewTask.tsx), and the button that opened it, which gets the focus back
+  const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement | null>(null);
+  const closeAdd = () => {
+    setAdding(false);
+    requestAnimationFrame(() => addButton.current?.focus());
+  };
+  const addTaskButton = (
+    <button
+      ref={addButton}
+      type="button"
+      className="btn icon ghost sm board-add"
+      aria-label={ADD_TASK}
+      data-tip={ADD_TASK}
+      onClick={() => setAdding(true)}
+    >
+      <Icon n="plus" size="sm" />
+    </button>
+  );
 
   // only the latest load lands: an older answer (other filters, or from before a move) never overwrites it
   const seq = useRef(0);
@@ -128,7 +148,11 @@ export function BoardScreen({ search }: { search: string }) {
       </div>
       {data && !data.tasks.length && !n && !data.doneHidden ? (
         <div className="big-empty board-empty">
-          <Empty icon="board">No tasks yet. Agents add them when they post a plan.</Empty>
+          <Empty icon="board">No tasks yet. Agents add them when they post a plan, and you can add one yourself.</Empty>
+          <button type="button" ref={addButton} className="btn" onClick={() => setAdding(true)}>
+            <Icon n="plus" size="sm" />
+            {ADD_TASK}
+          </button>
         </div>
       ) : (
         <div className="board-cols" role="list" aria-label="Task board">
@@ -146,6 +170,7 @@ export function BoardScreen({ search }: { search: string }) {
                   <i className="board-dot" />
                   <b>{col.label}</b>
                   <span className="board-count num">{list.length}</span>
+                  {col.key === "todo" && addTaskButton}
                   {col.key === "done" && data && (data.doneHidden > 0 || q.allDone) && (
                     <button className="btn sm ghost board-window" onClick={() => setQuery({ allDone: !q.allDone })}>
                       {q.allDone ? "Last 14 days" : `Show all (${data.doneHidden} older)`}
@@ -170,9 +195,19 @@ export function BoardScreen({ search }: { search: string }) {
           task={tasks.find((t) => t.id === taskId)}
           moving={moving[taskId]}
           plans={data?.plans ?? {}}
-          planGroup={groupOfPlan(data?.planGroups ?? [], tasks.find((t) => t.id === taskId)?.planId ?? "")}
+          planGroup={groupOfPlan(data?.planGroups ?? [], tasks.find((t) => t.id === taskId)?.planId ?? "") ?? data?.planGroups?.find((g) => g.id && g.id === tasks.find((t) => t.id === taskId)?.planGroupId)}
           onMove={move}
           onClose={closeTask}
+        />
+      )}
+      {adding && (
+        <NewTaskModal
+          chatId={q.chat || undefined}
+          onClose={closeAdd}
+          onAdded={() => {
+            closeAdd();
+            load().catch(() => {});
+          }}
         />
       )}
       {sheet && (
