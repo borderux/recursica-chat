@@ -12,6 +12,8 @@
 // - Filters: agent (assigned to it, or created by it), chat, person (assigned to them, or created by
 //   them), plan, and group (the tasks of the group's plans the person may see). Done and cancelled
 //   tasks show the last 14 days by updated_at, unless done=all.
+//   A task a person added to a plan group straight away (newtask.ts) is in that group's filter, and the group is
+//   listed even when none of its plans is on the board.
 // - Moving a card is PATCH /api/tasks/:id, with its own permission check. Nothing here writes.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
@@ -84,6 +86,13 @@ export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Da
   };
 
   const planGroups = groupsForPlans(db, options.plans);
+  // a plan group a person added a task to straight away (newtask.ts), with none of these plans in it: listed too
+  const direct = [...new Set(all.map((t) => t.planGroupId as string).filter((g) => g && !planGroups.some((x) => x.id === g)))];
+  if (direct.length) {
+    const rows = db.prepare(`SELECT id, name, created_at FROM plan_groups WHERE id IN (${direct.map(() => "?").join(",")})`).all(...direct) as any[];
+    planGroups.push(...rows.map((g) => ({ id: g.id as string, name: g.name as string, createdAt: g.created_at as number, plans: [] as string[] })));
+    planGroups.sort((x, y) => y.createdAt - x.createdAt);
+  }
   const inGroup = f.group ? new Set(planGroups.find((g) => g.id === f.group)?.plans ?? []) : null;
 
   const doneSince = f.done === "all" ? 0 : at - DONE_WINDOW_MS;
@@ -93,7 +102,7 @@ export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Da
     if (f.chat && t.chatId !== f.chat) return false;
     if (f.person && !peopleOf(t).includes(f.person)) return false;
     if (f.plan && t.planId !== f.plan) return false;
-    if (inGroup && !inGroup.has(t.planId)) return false;
+    if (inGroup && !inGroup.has(t.planId) && t.planGroupId !== f.group) return false;
     if (doneSince && isFinished(t) && t.updatedAt < doneSince) {
       doneHidden++;
       return false;

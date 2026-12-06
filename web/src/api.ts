@@ -171,6 +171,9 @@ export interface Task {
   openApprovals?: number;
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
   answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number } | null;
+  /** What the person who added it from the Board wrote about it, and the plan group they added it to: "" when none (server/src/newtask.ts). */
+  description?: string;
+  planGroupId?: string;
 }
 /** A comment on a task (server/src/taskcomments.ts): plain text; a deleted one has no body. */
 export interface TaskComment {

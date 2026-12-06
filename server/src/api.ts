@@ -27,6 +27,7 @@ import { statusSeenBy } from "./eventfilter.ts";
 import { APP_CATALOG, preset, presetConfig, checkPreset } from "./apps.ts";
 import { registerArchive, TASK_STATUSES } from "./archive.ts";
 import { registerBoard } from "./board.ts";
+import { assigneeRefusal, registerNewTask } from "./newtask.ts";
 import { registerPlanGroupNamings } from "./plangroupnaming.ts";
 import { registerPlanRenames } from "./planrenames.ts";
 import { registerTaskSettings } from "./tasksettings.ts";
@@ -246,6 +247,7 @@ export function buildApi(app: App): Hono<Env> {
   registerFileImages(api, db, app.cfg.dataDir, seesChat); // a PNG or JPEG shown as a picture (taskimages.ts)
   registerArchive(api, app, isAdmin);
   registerBoard(api, app);
+  registerNewTask(api, app); // a task a person adds from the Board, and the form's choices (newtask.ts)
   registerPlanGroupNamings(api, app); // naming a plan group a person's message started (plangroupnaming.ts)
   registerPlanRenames(api, app); // renaming a plan or a plan group (planrenames.ts)
   registerTaskSettings(api, app, { isAdmin, seesChat });
@@ -695,6 +697,8 @@ export function buildApi(app: App): Hono<Env> {
   api.post("/api/tasks", async (c) => {
     const b = await c.req.json();
     canSee(c.get("user"), String(need(b.chatId, "chatId")));
+    const notHere = assigneeRefusal(app, String(b.chatId), b.assigneeType, b.assigneeId); // newtask.ts
+    if (notHere) throw bad(notHere);
     return c.json({
       task: svc.createTask({
         chatId: b.chatId,

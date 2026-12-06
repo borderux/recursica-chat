@@ -122,3 +122,20 @@
 .pr-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pr-form .input { flex: 1; min-width: 160px; height: 32px; }
 @media (max-width: 600px) { .pr-form .input { height: 44px; font-size: 16px; } .pr-name .pr-edit { width: 36px; height: 36px; } }
+
+/* adding a task (screens/NewTask.tsx): the "+" in To do's header, with its tooltip on hover and focus */
+.board-col-h .board-add { margin-left: auto; width: 28px; height: 28px; position: relative; }
+.board-add[data-tip]:hover::after,
+.board-add[data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; white-space: nowrap;
+  background: var(--ink); color: #fff; font-size: 12.5px; font-weight: 500; padding: 4px 8px; border-radius: 8px; pointer-events: none;
+}
+.board-empty .btn { margin-top: 12px; }
+.nt-field { display: grid; gap: 6px; }
+.nt-field .input { width: 100%; font: inherit; }
+.nt-field textarea.input { height: auto; min-height: 96px; resize: vertical; padding: 8px 12px; }
+.nt-req { font-weight: 400; }
+.bt select.nt-select { width: 100%; max-width: 360px; }
+.nt-note { margin: -4px 0 0; }
+.bt-desc { display: grid; gap: 6px; }
+.bt-desc-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }

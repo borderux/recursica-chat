@@ -442,6 +442,12 @@ export function TaskModal(props: TaskModalProps) {
         {line && <div className="board-progress"><WithTimes text={line} /></div>}
         {runner && t.status === "needs_you" && <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} onQuestion={setAbove} />}
         <TaskSettings t={t} />
+        {!!t.description && (
+          <section className="bt-desc" aria-label="Description">
+            <div className="bt-h">Description</div>
+            <p className="bt-desc-text">{t.description}</p>
+          </section>
+        )}
         <dl className="bt-facts">
           <dt>Assignee</dt>
           <dd>
