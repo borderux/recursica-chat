@@ -14,7 +14,8 @@ import { COLUMNS, cardAgent, columnOf, dropStatus, filterCount, readQuery, write
 test("columns: 2.0's six states in four columns, and where a dropped card goes", () => {
   assert.deepEqual(
     COLUMNS.map((c) => c.label),
-    ["Needs you", "To do", "In progress", "Done"],
+    ["To do", "Needs you", "In progress", "Done"],
+    "Needs you between To do and In progress",
   );
   assert.equal(columnOf("checking"), "progress", "checking sits with working");
   assert.equal(columnOf("cancelled"), "done", "cancelled sits with done");

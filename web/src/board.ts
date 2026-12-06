@@ -15,10 +15,13 @@ export interface Column {
   target: Status;
 }
 
-/** 2.0's task states, in four columns: checking sits with working, cancelled with done. */
+/**
+ * 2.0's task states, in four columns: checking sits with working, cancelled with done. Needs you sits
+ * between To do and In progress, where a task waiting on a person stands in its work.
+ */
 export const COLUMNS: Column[] = [
-  { key: "needs_you", label: "Needs you", statuses: ["needs_you"], target: "needs_you" },
   { key: "todo", label: "To do", statuses: ["todo"], target: "todo" },
+  { key: "needs_you", label: "Needs you", statuses: ["needs_you"], target: "needs_you" },
   { key: "progress", label: "In progress", statuses: ["working", "checking"], target: "working" },
   { key: "done", label: "Done", statuses: ["done", "cancelled"], target: "done" },
 ];
