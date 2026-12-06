@@ -4,9 +4,8 @@
 // in ui/agentvoice.tsx.
 //
 // With it on:
-// - a `status` message is the agent's own: its line, then a row per helper that isn't in the
-//   background, with Stop and Background while the helper runs or waits; the backgrounded ones
-//   collapse into "N in the background";
+// - a `status` message is the agent's own: its line, then a row per helper, with Stop while the
+//   helper runs or waits;
 // - the plan card a status message names (meta.planId) is hidden in the chat: the board keeps its tasks;
 // - a service's note that names an agent (meta.agent) is shown as that agent, small;
 // - the server's "hasn't picked this one up yet" note is the agent's, in the first person;
@@ -39,26 +38,22 @@ export const WAITING_LINE = "I haven't picked this up yet. My service isn't answ
 export const quietLine = (m: { kind: string; meta: Record<string, any> }, on = voice) =>
   on && (m.kind === "service" || m.kind === "text") && m.meta?.quiet === true;
 
-/** What a status message shows: its line, the helpers in rows, and how many are in the background. */
-export function statusView(meta: Record<string, any> | undefined): { line: string; done: boolean; rows: StatusHelper[]; background: number } {
+/** What a status message shows: its line and a row per helper. */
+export function statusView(meta: Record<string, any> | undefined): { line: string; done: boolean; rows: StatusHelper[] } {
   const helpers: StatusHelper[] = Array.isArray(meta?.helpers) ? meta!.helpers : [];
   return {
     line: String(meta?.line ?? ""),
     done: meta?.done === true,
-    rows: helpers.filter((h) => h.request !== "background"),
-    background: helpers.filter((h) => h.request === "background").length,
+    rows: helpers,
   };
 }
 
-/** Whether a helper's row offers Stop and Background: while it runs or waits, the message isn't done and no stop is asked. */
+/** Whether a helper's row offers Stop: while it runs or waits, the message isn't done and no stop is asked. */
 export const helperControls = (h: Pick<StatusHelper, "state" | "request">, done: boolean) => !done && (h.state === "running" || h.state === "waiting") && h.request !== "stop";
 
 /** The word for a helper's state in its row. */
 export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request">): string =>
   h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? "working" : h.state;
-
-/** "1 in the background", "3 in the background". */
-export const backgroundLine = (n: number) => `${n} in the background`;
 
 /** The plans whose cards a status message stands in for. */
 export function plansShownAsStatus(msgs: { kind: string; meta: Record<string, any> }[], on = voice): Set<string> {

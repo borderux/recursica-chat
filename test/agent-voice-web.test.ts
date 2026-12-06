@@ -3,7 +3,7 @@
 // and that with it off every message shows as before. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentVoiceOn, backgroundLine, helperControls, helperStateLabel, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, helperControls, helperStateLabel, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -57,7 +57,7 @@ test("quiet lines: a quiet note or hand-off is hidden and notifies no one with t
   assert.deepEqual(voiceOf(msg("status", { quiet: true, line: "I'm drafting" }), plans, true), { as: "status" }, "only notes and text messages are quiet");
 });
 
-test("a status message's rows: backgrounded helpers collapse, controls only while running or waiting", () => {
+test("a status message's rows: every helper is a row, controls only while running or waiting and no stop asked", () => {
   const view = statusView({
     line: "I'm reading section 3 of 10",
     done: false,
@@ -70,13 +70,11 @@ test("a status message's rows: backgrounded helpers collapse, controls only whil
     ],
   });
   assert.equal(view.line, "I'm reading section 3 of 10");
-  assert.deepEqual(view.rows.map((h) => h.id), ["a", "d", "e"]);
-  assert.equal(view.background, 2);
-  assert.equal(backgroundLine(view.background), "2 in the background");
-  assert.deepEqual(view.rows.map((h) => helperControls(h, false)), [true, false, false], "none once a stop is asked, none on a done helper");
+  assert.deepEqual(view.rows.map((h) => h.id), ["a", "b", "c", "d", "e"], "a helper backgrounded through the API is an ordinary row");
+  assert.deepEqual(view.rows.map((h) => helperControls(h, false)), [true, true, true, false, false], "none once a stop is asked, none on a done helper");
   assert.equal(helperControls({ state: "waiting" }, false), true);
   assert.equal(helperControls({ state: "running" }, true), false, "a done message has no controls");
   for (const s of ["failed", "stopped"] as const) assert.equal(helperControls({ state: s }, false), false, s);
-  assert.deepEqual(view.rows.map(helperStateLabel), ["working", "stopping", "done"]);
-  assert.deepEqual(statusView(undefined), { line: "", done: false, rows: [], background: 0 });
+  assert.deepEqual(view.rows.map(helperStateLabel), ["working", "waiting", "working", "stopping", "done"]);
+  assert.deepEqual(statusView(undefined), { line: "", done: false, rows: [] });
 });

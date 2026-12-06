@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Agent voice in a chat's thread (web/src/agentvoice.ts, server/src/agentvoice.ts): a status message as
-// the agent's own, with its helpers and their Stop and Background, and a service's note as the agent.
+// the agent's own, with its helpers and their Stop, and a service's note as the agent.
 import { useMemo, useState, type ReactNode } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, tintVars } from "./ui.tsx";
-import { backgroundLine, helperControls, helperStateLabel, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
+import { helperControls, helperStateLabel, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
 import "../agentvoice.css";
 
 /**
@@ -39,10 +39,10 @@ function StatusMessage({ m }: { m: Message }) {
   const a = agent(m.authorId)!;
   const view = statusView(m.meta);
   const [busy, setBusy] = useState("");
-  const ask = async (h: StatusHelper, action: "stop" | "background") => {
+  const stop = async (h: StatusHelper) => {
     setBusy(h.id);
     try {
-      await api.post(`/api/status/${m.id}/helpers/${encodeURIComponent(h.id)}`, { action });
+      await api.post(`/api/status/${m.id}/helpers/${encodeURIComponent(h.id)}`, { action: "stop" });
     } catch (e) {
       fail(e);
     } finally {
@@ -65,11 +65,8 @@ function StatusMessage({ m }: { m: Message }) {
                   {h.line && <span className="voice-hline">{h.line}</span>}
                   {helperControls(h, view.done) && (
                     <span className="voice-ctl">
-                      <button className="linkbtn" disabled={busy === h.id} title={`Stop ${h.name}`} onClick={() => ask(h, "stop")}>
+                      <button className="linkbtn" disabled={busy === h.id} title={`Stop ${h.name}`} onClick={() => stop(h)}>
                         Stop
-                      </button>
-                      <button className="linkbtn" disabled={busy === h.id} title={`Let ${h.name} finish out of this line`} onClick={() => ask(h, "background")}>
-                        Background
                       </button>
                     </span>
                   )}
@@ -77,7 +74,6 @@ function StatusMessage({ m }: { m: Message }) {
               ))}
             </ul>
           )}
-          {view.background > 0 && <div className="voice-bg">{backgroundLine(view.background)}</div>}
         </div>
         <span className="meta">
           <time>{hhmm(m.ts)}</time>
