@@ -26,6 +26,7 @@ import {
   StatusPill,
   UserAv,
   dayLabel,
+  fullTime,
   hhmm,
   shortWhen,
   statusLabel,
@@ -152,7 +153,7 @@ export function ChatList({ active }: { active?: string }) {
             <div className="mid">
               <div className="t">
                 <b>{chatTitle(c, agent)}</b>
-                <time>{shortWhen(c.last?.ts ?? c.createdAt)}</time>
+                <time title={fullTime(c.last?.ts ?? c.createdAt)}>{shortWhen(c.last?.ts ?? c.createdAt)}</time>
               </div>
               <div className="b">
                 <span className="p">{preview(c)}</span>
@@ -602,8 +603,8 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
     const next = msgs[i + 1];
     if (!prev || m.ts - prev.ts > 30 * 60_000 || new Date(m.ts).toDateString() !== new Date(prev.ts).toDateString())
       out.push(
-        <div key={"w" + m.id} className="when">
-          {dayLabel(m.ts)}
+        <div key={"w" + m.id} className="when" title={fullTime(m.ts)}>
+          {dayLabel(m.ts).replace(/^./, (c) => c.toUpperCase())}
           {m.meta?.originChat && chat.kind === "agents" ? " · hand-off" : ""}
         </div>,
       );
@@ -650,7 +651,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
         <FileChips files={m.meta?.files} />
         {last && (
           <span className="meta">
-            <time>{hhmm(m.ts)}</time>
+            <time title={fullTime(m.ts)}>{hhmm(m.ts)}</time>
             {m.meta?.handoff && " · handed over"}
             {a && m.authorType === "agent" && (
               <>

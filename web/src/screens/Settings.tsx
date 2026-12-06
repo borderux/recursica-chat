@@ -8,6 +8,7 @@ import { AgentAv, COLOURS, EngIcon, Empty, Icon, Modal, dollars } from "../ui/ui
 import { chatTitle } from "./Chats.tsx";
 import { Apps, McpServers, ToolLog, Triggers } from "./Integrations.tsx";
 import { YourProfile } from "./Profile.tsx";
+import { friendlyTime } from "../localtime.ts";
 
 export function SettingsScreen({ section, id }: { section: string; id?: string }) {
   const { go, hosted, isAdmin } = useStore();
@@ -798,10 +799,9 @@ function Hosting() {
   if (!h) return <div className="page"><p className="muted">Loading…</p></div>;
   const kb = (n: number) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
   const toDate = (s: string) => new Date(s.includes("T") ? s : s.replace(" ", "T") + "Z");
-  // "18 Nov 2026" and "18 Nov, 13:00": short and the same everywhere
-  const day = (s: string | null) => (s ? toDate(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "never");
-  const when = (s: string | null) =>
-    s ? toDate(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+  // in the reader's zone and clock, in words: "Nov 18", "today at 1:00 PM" (localtime.ts)
+  const day = (s: string | null) => (s ? friendlyTime(toDate(s).getTime(), "date").text : "never");
+  const when = (s: string | null) => (s ? friendlyTime(toDate(s).getTime(), "time").text : "never");
   const bigger = h.plans.filter((p) => p.monthly > h.monthly);
   return (
     <div className="page">

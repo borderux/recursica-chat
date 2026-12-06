@@ -151,7 +151,7 @@ test("clicking a card opens its task over the board, with the task's fields and 
   assert.equal(label, "Draft the landing page", "labelled by the task's title");
   await waitText(page, /brief\.md/, "the task's file");
   const t = await dialogText();
-  for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Agent\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Plan\s*Launch plan/, /Updated\s*\d+ min ago, Today \d\d:\d\d/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since \d\d:\d\d/, /Files/, /Attach/, /Open in chat/])
+  for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Agent\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Plan\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
     assert.match(t, want);
   assert.match(t, /Comments\s*No comments yet\./, "the comments (e2e/task-comments.e2e.ts)");
   assert.equal(await statusValue(), "working");

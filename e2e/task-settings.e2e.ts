@@ -122,7 +122,7 @@ test("a card carries no settings; its task's window shows them, and the cloud ma
   assert.equal(await page.$$eval(".board-card .ts-row", (l) => l.length), 0, "no settings on a card");
   await openTask(page, ids.draft);
   const mark = await page.$eval(`${DIALOG} .ts-cloud`, (e) => ({ text: (e as HTMLElement).innerText, title: e.getAttribute("title") ?? "", label: e.getAttribute("aria-label") ?? "" }));
-  assert.match(mark.text, /^Cloud since \d\d:\d\d$/);
+  assert.match(mark.text, /^Cloud since today at \d{1,2}:\d\d(\s[AP]M)?$/);
   assert.match(mark.title, /^Draft the landing page moved to a cloud model at .+: the local models gave no answer for 15 minutes\.$/);
   assert.ok(mark.label.startsWith(mark.text) && mark.label.includes(mark.title), "the label carries the text");
   const sel = (k: string) => page.$eval(`${DIALOG} select[aria-label^="${k} of"]`, (e) => (e as HTMLSelectElement).value);
@@ -152,7 +152,7 @@ test("the creator or an admin changes a setting from its menu, without opening t
   await page.click(`${DIALOG} button[aria-label^="Settings history"]`);
   await page.waitForSelector(".ts-history li");
   await waitText(page, /Speed: Slow to Fast/, "the change in the history");
-  assert.match(await text(page), /@\S+, Today \d\d:\d\d/, "who and when");
+  assert.match(await text(page), /@\S+, today at \d{1,2}:\d\d(\s[AP]M)?/, "who and when");
   assert.equal(new URL(page.url()).pathname, "/board", "the history doesn't open the chat");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".ts-history", { hidden: true });
@@ -211,7 +211,7 @@ test("another member sees the settings read-only, and their own task's as menus"
 test("the Tasks screen's rows show the settings and the cloud mark", async () => {
   await page.goto(`${h.url}/tasks/${ids.launch}`, { waitUntil: "networkidle0" });
   await page.waitForSelector(".todo .ts-row");
-  await waitText(page, /Cloud since \d\d:\d\d/, "the cloud mark on its row");
+  await waitText(page, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, "the cloud mark on its row");
   assert.ok((await page.$$("xpath/.//li[contains(., 'Review the copy')]//select[starts-with(@aria-label, 'Review of')]")).length === 1);
   await page.select('.todo select[aria-label="Speed of Pick the hero image"]', "fast");
   await waitFor(() => h.app.svc.task(ids.hero).settings.speed === "fast", "saved from the Tasks screen");

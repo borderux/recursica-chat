@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type Grant } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
-import { AgentAv, Empty, Filters, Icon, Modal, Seg, Toggle, Tri, shortWhen, hhmm, dollars, type Decision } from "../ui/ui.tsx";
+import { AgentAv, Empty, Filters, Icon, Modal, Seg, Toggle, Tri, shortWhen, dayLabel, dollars, type Decision } from "../ui/ui.tsx";
 import { ChatAvatar, MemberChip, argsSummary, chatTitle } from "./Chats.tsx";
 
 
@@ -1348,7 +1348,7 @@ export function ToolLog() {
               return (
                 <tr key={c.id} className="click" onClick={() => setOpen(c)}>
                   <td className="num">
-                    {shortWhen(c.ts) === hhmm(c.ts) ? hhmm(c.ts) : `${shortWhen(c.ts)} ${hhmm(c.ts)}`}
+                    {dayLabel(c.ts)}
                   </td>
                   <td>
                     <AgentAv a={a} size={28} dot={false} /> {a?.name ?? "agent"}
@@ -1369,7 +1369,7 @@ export function ToolLog() {
         </table>
       )}
       {open && (
-        <Modal title={open.tool} sub={`${agent(open.agentId)?.name ?? "agent"} · ${new Date(open.ts).toLocaleString()}`} onClose={() => setOpen(null)}>
+        <Modal title={open.tool} sub={`${agent(open.agentId)?.name ?? "agent"} · ${dayLabel(open.ts)}`} onClose={() => setOpen(null)}>
           <label className="label">Arguments</label>
           <pre className="json">{JSON.stringify(open.args, null, 2)}</pre>
           <label className="label" style={{ marginTop: 14 }}>

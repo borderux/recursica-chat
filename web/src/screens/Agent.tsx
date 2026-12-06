@@ -531,7 +531,7 @@ function toLines(entries: ActivityEntry[]): Line[] {
 }
 
 function TermLine({ l }: { l: Line }) {
-  const t = <span className="tt">{new Date(l.ts).toLocaleTimeString(undefined, { hour12: false })} </span>;
+  const t = <span className="tt">{new Date(l.ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" })} </span>;
   let body: ReactNode;
   switch (l.kind) {
     case "prompt":
