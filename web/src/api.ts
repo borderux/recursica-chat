@@ -169,6 +169,8 @@ export interface Task {
   openQuestions?: number;
   /** How many of those ask for an approval: a choice's value is "approve" (server/src/taskcomments.ts). */
   openApprovals?: number;
+  /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
+  answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number } | null;
 }
 /** A comment on a task (server/src/taskcomments.ts): plain text; a deleted one has no body. */
 export interface TaskComment {
@@ -179,7 +181,7 @@ export interface TaskComment {
   createdAt: number;
   deleted: boolean;
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
-  choices?: { value: string; label: string }[] | null;
+  choices?: { value: string; label: string; note?: true }[] | null;
   answer?: { by: { type: "user" | "agent"; id: string; name: string }; choice: string; at: number } | null;
   answerTo?: string | null;
   choice?: string | null;

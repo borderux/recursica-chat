@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// A task leaves Needs you as soon as a person answers it, so its card never looks as if the agent still
+// waits on them.
+//
+// - When a person answers a question (taskcomments.ts answerQuestion) on a task at Needs you, and no
+//   other question still waits on it, the server moves the task to Working at once. A choice marked
+//   `note: true` (one that waits for the person's next comment, such as "Ask for a change") moves it
+//   only when that comment comes: the person's first comment after the answer.
+// - The move clears the task's progress line (taskprogress.ts): it was written while the task waited,
+//   so it's out of date. The agent writes a new one when it goes on.
+// - Storage: one table of its own, never upstream's: task_answered, one row per task, the answer that
+//   last moved it and when. Each move replaces the row.
+// - The task JSON gains `answered` (services.ts task()): null, or { by: { type: "user", id, name },
+//   label, at }, who answered, the label of the choice they picked, and when they answered. It is set
+//   while the move stands: the task is still at the status the move set, and no question was asked on
+//   it since. Null too when the answer or the person's account is gone.
+// - The program that asked still reads the answer with its comments route, as before; setting the task
+//   to Working again changes nothing. Asking a new question at Needs you puts the task back there.
+import type { App } from "./app.ts";
+import type { DB } from "./db.ts";
+import { now } from "./db.ts";
+import { writeProgress } from "./taskprogress.ts";
+
+export interface Answered {
+  by: { type: "user"; id: string; name: string };
+  label: string;
+  at: number;
+}
+
+const MOVED_TO = "working";
+
+const ready = new WeakSet<object>();
+function table(db: DB): void {
+  if (ready.has(db)) return;
+  db.exec(`CREATE TABLE IF NOT EXISTS task_answered (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    answer_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );`);
+  ready.add(db);
+}
+
+/**
+ * Moves a task at Needs you on, to Working, for an answer (`answerId`, the answer comment's id): records
+ * the answer, clears the progress line and refreshes its plan card. The caller sends the task event,
+ * after the comment events (taskcomments.ts announce), so the task goes out once, as it now is. A task
+ * at any other status is left as it is. Returns whether it moved.
+ */
+export function moveOnAnswer(app: App, taskId: string, answerId: string, at = now()): boolean {
+  table(app.db);
+  const t = app.svc.task(taskId);
+  if (!t || t.status !== "needs_you") return false;
+  app.db
+    .prepare("INSERT INTO task_answered(task_id, answer_id, status, at) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET answer_id = excluded.answer_id, status = excluded.status, at = excluded.at")
+    .run(taskId, answerId, MOVED_TO, at);
+  writeProgress(app.db, taskId, "");
+  app.db.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?").run(MOVED_TO, now(), taskId);
+  if (t.planId) app.svc.refreshPlanCard(t.planId);
+  return true;
+}
+
+/** The answer that moved the task on, while the move stands; else null. */
+export function answeredOf(db: DB, row: { id: string; status: string }): Answered | null {
+  table(db);
+  const r = db
+    .prepare(
+      "SELECT s.status, a.body, a.created_at, a.author_id, a.rowid AS arow, u.name FROM task_answered s JOIN task_comments a ON a.id = s.answer_id AND a.deleted_at IS NULL JOIN users u ON u.id = a.author_id WHERE s.task_id = ?",
+    )
+    .get(row.id) as any;
+  if (!r || r.status !== row.status) return null;
+  // a question asked after the answer: the agent asked something new
+  const newer = db.prepare("SELECT 1 FROM task_comments WHERE task_id = ? AND choices IS NOT NULL AND rowid > ? LIMIT 1").get(row.id, r.arow);
+  if (newer) return null;
+  return { by: { type: "user", id: r.author_id, name: r.name }, label: r.body, at: r.created_at };
+}

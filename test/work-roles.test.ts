@@ -465,5 +465,5 @@ test("the web app: the list from the state, the For line, who may answer, and th
   assert.equal(openQuestion([notMine, mine], may), mine, "one this person may answer comes first");
   assert.equal(openQuestion([notMine], may), notMine, "else the oldest waiting");
   assert.equal(openQuestion([notMine, mine]), notMine, "no roles given: the oldest, as before");
-  assert.deepEqual(needsYouBox([notMine, mine], "", true, may), { question: mine });
+  assert.deepEqual(needsYouBox([notMine, mine], may), { question: mine });
 });

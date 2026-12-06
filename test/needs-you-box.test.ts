@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The yellow "needs you" box of a task's window (web/src/needsyou.ts): a question with buttons that
-// waits shows there, never a free-text Answer box beside it; once answered it stays until the agent moves
-// the task on; the Answer box only when there's no question. Generic names only.
+// waits shows there, never a free-text Answer box beside it; an answer that waits for a note opens the
+// note box; once answered, nothing more is asked; the Answer box only when the agent asked an open
+// question. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { needsYouBox, openQuestion } from "../web/src/needsyou.ts";
+import { needsYouBox, openQuestion, waitingNote } from "../web/src/needsyou.ts";
 import type { TaskComment } from "../web/src/api.ts";
 
 const designer = { type: "agent" as const, id: "a_designer", name: "Designer" };
@@ -20,7 +21,7 @@ const question = (over: Partial<TaskComment> = {}) => comment({ body: "What shou
 test("a waiting question with buttons fills the box, never the Answer box", () => {
   const note = comment();
   const q = question();
-  assert.deepEqual(needsYouBox([note, q], "", true), { question: q });
+  assert.deepEqual(needsYouBox([note, q]), { question: q });
   // the oldest waiting question first; an answered or removed one doesn't wait
   const answered = question({ answer: { by: personA, choice: "leave-out", at: 1 } });
   const gone = question({ deleted: true });
@@ -30,21 +31,45 @@ test("a waiting question with buttons fills the box, never the Answer box", () =
   assert.equal(openQuestion([comment({ choices: [] })]), undefined, "no choices, no buttons: not this kind of question");
 });
 
-test("while a waiting question's comments load: nothing, never the Answer box; with no question waiting: the Answer box", () => {
-  assert.equal(needsYouBox(null, "", true), null);
-  assert.deepEqual(needsYouBox(null, "", false), { answerBox: true });
-  assert.deepEqual(needsYouBox([comment()], "", false), { answerBox: true });
-  assert.deepEqual(needsYouBox([], "", false), { answerBox: true });
+test("while the comments load: nothing, never the Answer box; with no question at all: the Answer box", () => {
+  assert.equal(needsYouBox(null), null);
+  assert.deepEqual(needsYouBox([comment()]), { answerBox: true });
+  assert.deepEqual(needsYouBox([]), { answerBox: true });
 });
 
-test("once answered, the box keeps the question, under Answered by, until the agent moves the task on", () => {
+const answerOf = (q: TaskComment, choice: string, by = personA): TaskComment[] => [
+  { ...q, answer: { by, choice, at: q.createdAt + 1 } },
+  comment({ author: by, body: CHOICES.find((c) => c.value === choice)?.label ?? choice, answerTo: q.id, choice }),
+];
+
+test("once answered, the box shows the question answered and no free-text box: the agent asked nothing open", () => {
   const q = question();
-  assert.deepEqual(needsYouBox([q], "", true), { question: q });
-  const now = { ...q, answer: { by: personA, choice: "leave-out", at: 2 } };
-  // the task's count drops to 0 at once; the box still shows the question it showed, now answered
-  assert.deepEqual(needsYouBox([now], q.id, false), { question: now });
-  // an answered question it never showed (from before) doesn't come back: the Answer box
-  assert.deepEqual(needsYouBox([now], "", false), { answerBox: true });
-  // a question removed after it was shown: the Answer box
-  assert.deepEqual(needsYouBox([{ ...now, deleted: true }], q.id, false), { answerBox: true });
+  const [answered, reply] = answerOf(q, "leave-out");
+  assert.deepEqual(needsYouBox([answered, reply]), { question: answered });
+  // reopened later, still the answered question, never an empty Answer box
+  assert.deepEqual(needsYouBox([comment(), answered, reply]), { question: answered });
+  // the agent wrote a comment since: it asked something in words, so the Answer box
+  assert.deepEqual(needsYouBox([answered, reply, comment({ body: "Which colour should the header be?" })]), { answerBox: true });
+  // a new question since: that question
+  const next = question();
+  assert.deepEqual(needsYouBox([answered, reply, next]), { question: next });
+  // a question removed: as if it was never asked
+  assert.deepEqual(needsYouBox([{ ...answered, deleted: true }, reply]), { answerBox: true });
+});
+
+test("a choice that waits for a note opens the note box until the person's next comment", () => {
+  const q = question({ choices: [{ value: "approve", label: "Approve" }, { value: "change", label: "Ask for a change", note: true }] });
+  const [answered, reply] = answerOf(q, "change");
+  assert.equal(waitingNote([answered, reply]), answered);
+  assert.deepEqual(needsYouBox([answered, reply]), { note: answered });
+  // an agent's comment doesn't count as the note
+  assert.deepEqual(needsYouBox([answered, reply, comment()]), { note: answered });
+  // the person's comment is the note: nothing waits
+  const theNote = comment({ author: personA, body: "Make the header shorter." });
+  assert.equal(waitingNote([answered, reply, theNote]), undefined);
+  assert.deepEqual(needsYouBox([answered, reply, theNote]), { question: answered });
+  // an ordinary choice waits for nothing
+  const [plain, plainReply] = answerOf(q, "approve");
+  assert.equal(waitingNote([plain, plainReply]), undefined);
+  assert.equal(waitingNote(null), undefined);
 });

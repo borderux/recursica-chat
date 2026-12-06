@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A question on a task in its window over the Board (web/src/ui/taskquestions.tsx; the server:
 // server/src/taskcomments.ts): the card shows a Question mark while one waits; the window shows one
-// real button per choice; a click (or Enter) answers at once, the buttons turn off under "Answered by",
+// real button per choice; a click (or Enter) answers at once and the task leaves Needs you, the window
+// saying who answered and that the agent is on it; a note choice opens the note box first. The buttons
+// turn off under "Answered by",
 // and the card's mark goes; someone else's question and answer arrive live; an answer that lost the race
 // shows the server's reason and the list reloads; and on a phone the buttons wrap and stay 44px tall.
 // Generic names and data only.
@@ -33,7 +35,7 @@ const state = (qid: string) => page.$eval(`${Q(qid)} .tq-state`, (e) => (e as HT
 const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `task-questions-${name}.png`) as `${string}.png` });
 };
-const ask = (tid: string, body: string, choices: { value: string; label: string }[], at = Date.now()) => addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices).id;
+const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean }[], at = Date.now()) => addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices).id;
 const NEXT = [
   { value: "write-again", label: "Write it again" },
   { value: "leave-out", label: "Leave it out" },
@@ -116,12 +118,32 @@ test("the keyboard answers: Tab to a choice and Enter; then Answered by, the but
   const row = h.app.db.prepare("SELECT author_type, author_id, body, answer_to, choice FROM task_comments WHERE answer_to = ?").get(ids.q1) as any;
   assert.deepEqual({ ...row }, { author_type: "user", author_id: ids.b, body: "Leave it out", answer_to: ids.q1, choice: "leave-out" }, "stored once, as Person B's");
   await waitFor(async () => (await page.$$(`${DIALOG} .tc-item`)).length === 3, "the answer in the list", 10_000, 100);
-  assert.equal(h.app.svc.task(ids.draft).status, "needs_you", "the task's status stays");
+  assert.equal(h.app.svc.task(ids.draft).status, "working", "nothing else waits: the task leaves Needs you at once");
   await waitFor(async () => (await mark(ids.draft)) === "", "the card's mark goes, behind the window", 10_000, 100);
-  // still in Needs you: the box keeps the answered question, and no free-text Answer box comes back
-  assert.equal(await page.$$(`${DIALOG} .bt-question [data-question="${ids.q1}"]`).then((l) => l.length), 1, "the answered question stays in the box");
+  // the window says who answered what and that the agent is on it; no yellow box, no free-text Answer box
+  await page.waitForSelector(`${DIALOG} .bt-answered`, { timeout: 10_000 });
+  assert.match(await page.$eval(`${DIALOG} .bt-answered`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()), /^Person B answered "Leave it out" today at \d{1,2}:\d\d(\s[AP]M)?\. Designer is on it\.$/);
+  assert.equal(await page.$$(`${DIALOG} .bt-question`).then((l) => l.length), 0, "the yellow box is gone");
   assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no free-text Answer box");
-  assert.equal(await page.$eval(`${DIALOG} [data-comment="${ids.q1}"] .tq-above`, (e) => (e as HTMLElement).innerText), "Answered above.");
+  assert.equal(await page.$$(`[data-task="${ids.draft}"] .board-answered`).then((l) => l.length), 1, "the card says it too");
+});
+
+test("a choice that waits for a note: the note box, then the comment moves the task on", async () => {
+  h.app.svc.updateTask(ids.draft, { status: "needs_you" });
+  ids.qn = ask(ids.draft, "Approve the hero section?", [
+    { value: "approve", label: "Approve" },
+    { value: "change", label: "Ask for a change", note: true },
+  ]);
+  await page.waitForSelector(`${DIALOG} .bt-question [data-question="${ids.qn}"]`, { timeout: 10_000 });
+  await page.click(`${Q(ids.qn)} button[data-choice="change"]`);
+  await page.waitForSelector(`${DIALOG} [data-note-for="${ids.qn}"] textarea`, { timeout: 10_000 });
+  assert.match(await page.$eval(`${DIALOG} [data-note-for="${ids.qn}"] .bt-h`, (e) => (e as HTMLElement).innerText), /^You picked "Ask for a change"\. Tell Designer more$/);
+  assert.equal(h.app.svc.task(ids.draft).status, "needs_you", "it waits for the note");
+  await page.type(`${DIALOG} [data-note-for="${ids.qn}"] textarea`, "Make the headline shorter.");
+  await page.click(`${DIALOG} [data-note-for="${ids.qn}"] button.primary`);
+  await waitFor(async () => h.app.svc.task(ids.draft).status === "working", "moved on by the note", 10_000, 100);
+  await page.waitForSelector(`${DIALOG} .bt-answered`, { timeout: 10_000 });
+  assert.equal(await page.$$(`${DIALOG} .bt-answer textarea`).then((l) => l.length), 0, "no box left");
 });
 
 test("someone else's question and answer arrive live", async () => {

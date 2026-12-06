@@ -7,11 +7,14 @@
 // approval" when it has an approve choice (the task's openApprovals), "Needs your answer" otherwise.
 // A question for some work roles shows "For: ..." above its buttons, and a person who holds none of them
 // sees the server's refusal under the buttons (ui/workroles.tsx).
+// Once a person's answer moves the task on (server/src/taskanswered.ts), the card and the window say who
+// answered what, and when, and that the agent is on it (AnsweredLine).
 import { useState } from "react";
 import { api, ApiError, type Task, type TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
 import { QuestionFor } from "./workroles.tsx";
+import { LocalTime } from "./localtime.tsx";
 import "../taskquestions.css";
 
 /** Whether a question on the task waits for an answer. */
@@ -33,6 +36,23 @@ export function QuestionMark({ t }: { t: Task }) {
     <span className="status waiting tq-mark" title={label}>
       {need}
     </span>
+  );
+}
+
+/**
+ * Who answered what, and when, and that the agent goes on: 'Person A answered "Approve" today at 8:44 PM.
+ * Designer is on it.' Shown while the answer that moved the task on from Needs you stands (Task.answered).
+ */
+export function AnsweredLine({ t, agentName, className }: { t: Task; agentName?: string; className: string }) {
+  const a = t.answered;
+  if (!a) return null;
+  return (
+    <div className={className} data-answered={t.id}>
+      <Icon n="check" size="sm" />
+      <span>
+        {a.by.name || "Someone"} answered "{a.label}" <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />. {agentName ? `${agentName} is on it.` : "The agent is on it."}
+      </span>
+    </div>
   );
 }
 

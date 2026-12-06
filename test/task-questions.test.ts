@@ -131,7 +131,7 @@ test("a service asks, a person answers once, and the service reads the answer", 
     const t = h.app.svc.task(s.task.id);
     assert.equal(t.openQuestions, 0, "no open question now");
     assert.equal(t.commentCount, 2);
-    assert.equal(t.status, "needs_you", "the answer doesn't change the task's status");
+    assert.equal(t.status, "working", "nothing else waits: the task leaves Needs you (taskanswered.ts)");
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(count("messages"), messages, "no chat message");
     assert.equal(count("deliveries"), deliveries, "no delivery: no agent wakes");
@@ -350,9 +350,9 @@ test("events: the question; then the answer, the question with its answer, and t
       [
         ["task_comment", ans],
         ["task_comment", answered],
-        ["task", 0, 2, "needs_you"],
+        ["task", 0, 2, "working"],
       ],
-      "the answer, the question with its answer, then the task: its status unchanged",
+      "the answer, the question with its answer, then the task, once: moved on from Needs you (taskanswered.ts)",
     );
     await waitFor(() => svcEvents.some((e) => e.type === "task_comment" && e.comment.answerTo === q.id), "the service's socket gets the answer");
     assert.ok(svcEvents.some((e) => e.type === "task_comment" && e.comment.id === q.id && e.comment.answer?.choice === "write-again"), "and the answered question");
