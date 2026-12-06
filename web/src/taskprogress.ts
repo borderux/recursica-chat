@@ -4,5 +4,11 @@
 /** The progress line to show under a task's title: none once the task is done or cancelled. */
 export const progressLine = (t: { status: string; progress?: string }) => (t.status === "done" || t.status === "cancelled" ? "" : (t.progress ?? "").trim());
 
+/**
+ * The line a finished task's own window shows: the agent's last progress line, such as who approved it
+ * and when ("Approved in v2 by Person A, {time:…}"). The board's cards leave it out (progressLine).
+ */
+export const lastLine = (t: { status: string; progress?: string }) => (t.status === "done" || t.status === "cancelled" ? (t.progress ?? "").trim() : "");
+
 /** Whether a task shows the live "Working" mark: only a task at "working", never one that waits its turn. */
 export const showsWorking = (t: { status: string }) => t.status === "working";

@@ -40,6 +40,11 @@ export function NewTaskModal({ chatId, onClose, onAdded }: { chatId?: string; on
   const [choices, setChoices] = useState<NewTaskChoices | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  /** A field's change: what the form said about the last try goes, as the person fixes it. */
+  const edit = (set: (v: string) => void) => (v: string) => {
+    setError("");
+    set(v);
+  };
 
   // the chat's people, agents, plan groups and plans, as the server lists them; a new chat clears the picks
   useEffect(() => {
@@ -132,18 +137,18 @@ export function NewTaskModal({ chatId, onClose, onAdded }: { chatId?: string; on
               <span className="bt-h">
                 Title <span className="nt-req">(required)</span>
               </span>
-              <input id={titleId} ref={titleRef} className="input" value={title} maxLength={MAX_TITLE} required aria-required="true" onChange={(e) => setTitle(e.target.value)} />
+              <input id={titleId} ref={titleRef} className="input" value={title} maxLength={MAX_TITLE} required aria-required="true" onChange={(e) => edit(setTitle)(e.target.value)} />
             </label>
             <label className="nt-field">
               <span className="bt-h">Description</span>
-              <textarea className="input" rows={4} value={description} maxLength={MAX_DESCRIPTION} onChange={(e) => setDescription(e.target.value)} />
+              <textarea className="input" rows={4} value={description} maxLength={MAX_DESCRIPTION} onChange={(e) => edit(setDescription)(e.target.value)} />
             </label>
             <dl className="bt-facts nt-facts">
               <dt>
                 <label htmlFor={`${labelId}-chat`}>Chat</label>
               </dt>
               <dd>
-                <select id={`${labelId}-chat`} className="input sm bt-select nt-select" value={chat} onChange={(e) => setChat(e.target.value)}>
+                <select id={`${labelId}-chat`} className="input sm bt-select nt-select" value={chat} onChange={(e) => edit(setChat)(e.target.value)}>
                   {list.map((c) => (
                     <option key={c.id} value={c.id}>
                       {chatTitle(c, agent)}
@@ -155,7 +160,7 @@ export function NewTaskModal({ chatId, onClose, onAdded }: { chatId?: string; on
                 <label htmlFor={`${labelId}-who`}>Assignee</label>
               </dt>
               <dd>
-                <select id={`${labelId}-who`} className="input sm bt-select nt-select" value={assignee} disabled={!choices} onChange={(e) => setAssignee(e.target.value)}>
+                <select id={`${labelId}-who`} className="input sm bt-select nt-select" value={assignee} disabled={!choices} onChange={(e) => edit(setAssignee)(e.target.value)}>
                   <option value="">No one yet</option>
                   {!!choices?.people.length && (
                     <optgroup label="People">
@@ -183,7 +188,7 @@ export function NewTaskModal({ chatId, onClose, onAdded }: { chatId?: string; on
                 </label>
               </dt>
               <dd>
-                <select id={`${labelId}-link`} className="input sm bt-select nt-select" value={link} disabled={!choices} onChange={(e) => setLink(e.target.value)}>
+                <select id={`${labelId}-link`} className="input sm bt-select nt-select" value={link} disabled={!choices} onChange={(e) => edit(setLink)(e.target.value)}>
                   <option value="">None</option>
                   {!!choices?.planGroups.length && (
                     <optgroup label={PLAN_GROUP_WORDS}>
