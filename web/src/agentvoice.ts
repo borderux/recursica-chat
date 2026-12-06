@@ -9,7 +9,9 @@
 //   collapse into "N in the background";
 // - the plan card a status message names (meta.planId) is hidden in the chat: the board keeps its tasks;
 // - a service's note that names an agent (meta.agent) is shown as that agent, small;
-// - the server's "hasn't picked this one up yet" note is the agent's, in the first person.
+// - the server's "hasn't picked this one up yet" note is the agent's, in the first person;
+// - a quiet line (meta.quiet), a service's note or an agent's hand-off for other services, is hidden,
+//   and sends no notification (store.tsx).
 // With it off, or on an older server that doesn't say, every one of them shows as before.
 
 export type HelperState = "running" | "waiting" | "done" | "failed" | "stopped";
@@ -32,6 +34,10 @@ export const agentVoiceOn = () => voice;
 
 /** The first-person line for the server's note about a request nobody has picked up. */
 export const WAITING_LINE = "I haven't picked this up yet. My service isn't answering.";
+
+/** Whether a message is a quiet line, for services only: a service's note or an agent's hand-off with meta.quiet. */
+export const quietLine = (m: { kind: string; meta: Record<string, any> }, on = voice) =>
+  on && (m.kind === "service" || m.kind === "text") && m.meta?.quiet === true;
 
 /** What a status message shows: its line, the helpers in rows, and how many are in the background. */
 export function statusView(meta: Record<string, any> | undefined): { line: string; done: boolean; rows: StatusHelper[]; background: number } {
@@ -67,6 +73,7 @@ export type Voiced = { as: "status" } | { as: "note"; agent: string; text: strin
 /** What a message becomes with agent voice: a status message, an agent's note, hidden, or null for as before. */
 export function voiceOf(m: { kind: string; body: string; meta: Record<string, any> }, statusPlans: Set<string>, on = voice): Voiced {
   if (!on) return null;
+  if (quietLine(m, on)) return { as: "hidden" };
   const kind: string = m.kind;
   if (kind === "status") return { as: "status" };
   if (kind === "plan" && statusPlans.has(String(m.meta?.planId ?? ""))) return { as: "hidden" };

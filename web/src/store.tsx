@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Agent, type Approval, type BusEvent, type Chat, type User } from "./api.ts";
 import { mentionsMe } from "./mentions.ts";
+import { quietLine } from "./agentvoice.ts";
 import { keepConnected } from "./reconnect.ts";
 
 /** A person's username, color and photo version (GET /api/profiles; server/src/profile.ts). */
@@ -176,7 +177,9 @@ export function StoreProvider(props: { me: User; workspace: string; version: str
       clearTimeout(chatReload.current);
       chatReload.current = window.setTimeout(() => reloadChats().catch(() => {}), 250);
     }
-    if (e.type === "message" && e.message.authorType === "agent" && e.chatId !== openRef.current) {
+    // a quiet line is for services, hidden in the chat, so it notifies no one (agentvoice.ts)
+    const quiet = e.type === "message" && quietLine(e.message);
+    if (e.type === "message" && !quiet && e.message.authorType === "agent" && e.chatId !== openRef.current) {
       const a = agentsRef.current.find((x) => x.id === e.message.authorId);
       const c = chatsRef.current.find((x) => x.id === e.chatId);
       const isMine = c?.members.some((m) => m.type === "user" && m.id === me.id);
@@ -184,7 +187,7 @@ export function StoreProvider(props: { me: User; workspace: string; version: str
     }
     // someone @mentions you: a notification, unless you're looking at that chat (an agent's message
     // in your chat has already notified above)
-    if (e.type === "message" && e.chatId !== openRef.current && mentionsMe(e.message, { id: me.id, handle: profilesRef.current[me.id]?.handle })) {
+    if (e.type === "message" && !quiet && e.chatId !== openRef.current && mentionsMe(e.message, { id: me.id, handle: profilesRef.current[me.id]?.handle })) {
       const c = chatsRef.current.find((x) => x.id === e.chatId);
       const isMine = c?.members.some((m) => m.type === "user" && m.id === me.id);
       const byAgent = e.message.authorType === "agent";

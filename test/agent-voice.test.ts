@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Agent voice (server/src/agentvoice.ts): a service speaks in the chat as the agent it drives. Its
 // messages, a status line that changes in place with the helpers under it, a person's Stop and
-// Background on a helper, and CIRCLECHAT_AGENT_VOICE=off, which turns the routes off. Generic names only.
+// Background on a helper, quiet lines for other services (a quiet note, a hand-off), and
+// CIRCLECHAT_AGENT_VOICE=off, which turns the routes off. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { agentVoice, nextRequest, parseHelpers, parseText, VOICE_OFF } from "../server/src/agentvoice.ts";
+import { agentVoice, handoffTargets, nextRequest, parseHelpers, parseText, VOICE_OFF } from "../server/src/agentvoice.ts";
 
 const svcCall = (h: Harness, t: string) => async (method: string, path: string, body?: unknown) => {
   const r = await fetch(h.url + path, {
@@ -101,11 +102,27 @@ test("lines and helpers: trimmed to one line, within their limits, nothing cut",
   assert.equal(nextRequest("stop", "background"), "stop", "stop wins");
 });
 
+test("a hand-off's agents: the chat's agents it @mentions, in order, never its poster", () => {
+  const here = [
+    { id: "a_1", handle: "builder" },
+    { id: "a_2", handle: "reviewer" },
+    { id: "a_3", handle: "designer" },
+  ];
+  const from = { id: "a_1" };
+  assert.deepEqual(handoffTargets(here, from, "@designer and @reviewer, over to you"), ["designer", "reviewer"]);
+  assert.deepEqual(handoffTargets(here, from, "@builder hands off to @Reviewer."), ["reviewer"], "the poster left out, case ignored");
+  assert.deepEqual(handoffTargets(here, from, "@away and @reviewer"), ["reviewer"], "one in the chat is enough");
+  assert.deepEqual(handoffTargets(here, from, "no one named"), { status: 400, error: "a hand-off names an agent with @" });
+  assert.deepEqual(handoffTargets(here, from, "person-a@example.com wrote"), { status: 400, error: "a hand-off names an agent with @" }, "an email address isn't a mention");
+  assert.deepEqual(handoffTargets(here, from, "@builder then @away"), { status: 409, error: "the hand-off reaches no agent: @away isn't in that chat" });
+  assert.deepEqual(handoffTargets(here, from, "@builder"), { status: 409, error: "the hand-off reaches no agent: an agent doesn't hand off to itself" });
+});
+
 test("features, and the agent's own message: shown as the agent, waking no one", async () => {
   const h = await startApp();
   try {
     const s = await seed(h);
-    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true });
+    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true });
     assert.equal((await s.a.c.get("/api/state")).json.agentVoice, true);
 
     const before = { deliveries: count(h, "deliveries"), requests: count(h, "service_requests") };
@@ -301,7 +318,7 @@ test("off: features says so, every other route answers 404, the state says false
     const h = await startApp();
     try {
       const s = await seed(h);
-      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false });
+      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false });
       assert.equal((await s.a.c.get("/api/state")).json.agentVoice, false);
       const before = count(h, "messages");
       for (const [method, path, body] of [
@@ -309,6 +326,8 @@ test("off: features says so, every other route answers 404, the state says false
         ["POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "I'm starting" }],
         ["GET", `/api/service/status/m_any`, undefined],
         ["PATCH", `/api/service/status/m_any`, { line: "x" }],
+        ["POST", `/api/service/chats/${s.chat.id}/handoffs`, { agent: "designer", text: "@writer please check" }],
+        ["POST", `/api/service/chats/${s.chat.id}/messages`, { note: "Review queued.", quiet: true }],
       ] as const) {
         const r = await s.service(method, path, body);
         assert.equal(r.status, 404, `${method} ${path}`);
@@ -317,8 +336,11 @@ test("off: features says so, every other route answers 404, the state says false
       const p = await s.a.c.post(`/api/status/m_any/helpers/helper-a`, { action: "stop" });
       assert.deepEqual([p.status, p.json], [404, { error: VOICE_OFF }]);
       assert.equal(count(h, "messages"), before, "nothing written");
-      // the routes of today still work
+      // the routes of today still work, quiet: false too
       assert.equal((await s.service("POST", `/api/service/chats/${s.chat.id}/messages`, { note: "Asked the designer." })).status, 200);
+      const plain = await s.service("POST", `/api/service/chats/${s.chat.id}/messages`, { note: "Asked again.", quiet: false });
+      assert.equal(plain.status, 200);
+      assert.deepEqual(plain.json.message.meta, { service: "example-service", agent: "" });
     } finally {
       await h.close();
     }
@@ -334,6 +356,131 @@ test("the server's waiting note names its agent, so the web app can say it as th
     const note = (await s.a.c.get(`/api/chats/${s.chat.id}/messages`)).json.messages.find((m: any) => m.meta?.reason === "service_waiting");
     assert.equal(note.meta.agent, "designer");
     assert.match(note.body, /Messages for @designer go to example-service/, "the stored text is as before");
+  } finally {
+    await h.close();
+  }
+});
+
+/** A second service that drives a reviewer, and a chat with the designer and the reviewer. */
+async function withReviewer(h: Harness, s: Awaited<ReturnType<typeof seed>>) {
+  const reviewer = await mockAgent(s.owner, "reviewer");
+  serviceCommand(s.db, "service-create", ["review-service"]);
+  serviceCommand(s.db, "service-drive", ["review-service", "reviewer"]);
+  const review = svcCall(h, serviceCommand(s.db, "service-token", ["review-service"]).stdout ?? "");
+  const chat = (await s.a.c.post("/api/chats", { name: "acme review", agents: [s.designer.id, reviewer.id] })).json.chat;
+  return { reviewer, review, chat };
+}
+
+test("a quiet note: kept as a note with meta.quiet, which services read; refused with an agent, without a note, or not true or false", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const post = (b: unknown) => s.service("POST", `/api/service/chats/${s.chat.id}/messages`, b);
+    const r = await post({ note: "  Review of example-app#12 queued.  ", quiet: true });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.delivery, null, "the answer is as before");
+    const m = r.json.message;
+    assert.deepEqual([m.kind, m.authorType, m.body], ["service", "system", "Review of example-app#12 queued."]);
+    assert.deepEqual(m.meta, { service: "example-service", agent: "", quiet: true });
+    const read = (await s.service("GET", `/api/service/chats/${s.chat.id}/messages`)).json.messages.find((x: any) => x.id === m.id);
+    assert.equal(read.meta.quiet, true, "services read it with the chat's messages");
+
+    const before = count(h, "messages");
+    for (const [b, status, why] of [
+      [{ note: "x", quiet: "yes" }, 400, /quiet is true or false/],
+      [{ note: "x", quiet: 1 }, 400, /quiet is true or false/],
+      [{ note: "x", quiet: true, agent: "designer", text: "Review it" }, 400, /a quiet note is for other services: it carries no instruction to an agent/],
+      [{ note: "x", quiet: true, text: "Review it" }, 400, /no instruction to an agent/],
+      [{ quiet: true, agent: "designer", text: "Review it", private: true }, 400, /no instruction to an agent/],
+      [{ note: "  ", quiet: true }, 400, /needs its note/],
+    ] as const) {
+      const x = await post(b);
+      assert.equal(x.status, status, JSON.stringify(b));
+      assert.match(x.json.error, why, JSON.stringify(b));
+    }
+    assert.equal(count(h, "messages"), before, "nothing stored on a refusal");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a hand-off: the agent's own post, routed to the agent it @mentions, through that agent's service; refusals store nothing", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { review, chat } = await withReviewer(h, s);
+    const before = { deliveries: count(h, "deliveries"), requests: count(h, "service_requests") };
+    const r = await s.service("POST", `/api/service/chats/${chat.id}/handoffs`, { agent: "@designer", text: "  @reviewer please review example-app#12.\n\nThe brief is on the task.  " });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.match(r.json.messageId, /^m_/);
+    assert.deepEqual(r.json.to, ["reviewer"]);
+    const msg = (await s.a.c.get(`/api/chats/${chat.id}/messages`)).json.messages.find((m: any) => m.id === r.json.messageId);
+    assert.deepEqual([msg.kind, msg.authorType, msg.authorId, msg.body], ["text", "agent", s.designer.id, "@reviewer please review example-app#12.\n\nThe brief is on the task."]);
+    assert.deepEqual(msg.meta, { quiet: true, service: "example-service" });
+
+    // the reviewer's service gets it as a request from the designer, a hand-off; the poster's service gets nothing
+    const reqs = (await review("GET", "/api/service/requests")).json.requests;
+    assert.equal(reqs.length, 1);
+    const q = reqs[0];
+    assert.deepEqual([q.agent, q.chatId, q.from, q.text, q.messageId, q.hop], ["reviewer", chat.id, { type: "agent", handle: "designer" }, msg.body, msg.id, 1]);
+    assert.match(q.goalId, /^goal_/, "a new goal");
+    assert.deepEqual((await s.service("GET", "/api/service/requests")).json.requests, []);
+    assert.equal(count(h, "deliveries"), before.deliveries, "no turn: a driven agent's request goes to its service");
+    assert.equal(count(h, "service_requests"), before.requests + 1);
+    const seen = (await review("GET", `/api/service/chats/${chat.id}/messages`)).json.messages.find((m: any) => m.id === msg.id);
+    assert.deepEqual([seen.author, seen.meta.quiet], ["designer", true], "the reviewer's service reads it with the chat's messages");
+
+    // refusals, in the order they're checked; none of them stores or routes anything
+    const counts = () => [count(h, "messages"), count(h, "service_requests"), count(h, "deliveries")];
+    const stored = counts();
+    const post = (cid: string, b: unknown) => s.service("POST", `/api/service/chats/${cid}/handoffs`, b);
+    for (const [cid, b, status, why] of [
+      [s.elsewhere.id, { agent: "designer", text: "@reviewer hi" }, 404, /no such chat/],
+      [chat.id, { agent: "writer", text: "@reviewer hi" }, 403, /doesn't drive @writer/],
+      [chat.id, { agent: "reviewer", text: "@designer hi" }, 403, /doesn't drive @reviewer/],
+      [chat.id, { agent: "away", text: "@reviewer hi" }, 409, /@away isn't in that chat/],
+      [chat.id, "not json", 400, /JSON/],
+      [chat.id, { agent: "designer" }, 400, /text is missing/],
+      [chat.id, { agent: "designer", text: "   " }, 400, /text is missing/],
+      [chat.id, { agent: "designer", text: "@reviewer " + "x".repeat(1991) }, 400, /longer than 2000/],
+      [chat.id, { agent: "designer", text: "please review example-app#12" }, 400, /^a hand-off names an agent with @$/],
+      [chat.id, { agent: "designer", text: "@away please review" }, 409, /^the hand-off reaches no agent: @away isn't in that chat$/],
+      [chat.id, { agent: "designer", text: "@designer note to self" }, 409, /hand off to itself/],
+    ] as const) {
+      const x = await post(cid, b);
+      assert.equal(x.status, status, JSON.stringify(b));
+      assert.match(x.json.error, why, JSON.stringify(b));
+    }
+    assert.deepEqual(counts(), stored, "nothing stored or routed on a refusal");
+    assert.equal((await post(chat.id, { agent: "designer", text: "@reviewer " + "x".repeat(1990) })).status, 201, "2000 characters");
+  } finally {
+    await h.close();
+  }
+});
+
+test("the chat list: a quiet line is never a chat's last message, unread or what moves it up", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { chat } = await withReviewer(h, s);
+    const top = (await s.a.c.post("/api/chats", { name: "acme notes", agents: [s.designer.id] })).json.chat;
+    // the review chat is the older one, by a clear margin
+    h.app.db.prepare("UPDATE chats SET created_at = created_at - 60000 WHERE id = ?").run(chat.id);
+    const list = async () => {
+      const chats = (await s.a.c.get("/api/chats")).json.chats as any[];
+      const c = chats.find((x) => x.id === chat.id);
+      return { order: chats.map((x) => x.id).filter((id) => id === chat.id || id === top.id), last: c.last?.id ?? null, unread: c.unread };
+    };
+    const before = await list();
+    assert.deepEqual(before.order, [top.id, chat.id]);
+
+    assert.equal((await s.service("POST", `/api/service/chats/${chat.id}/messages`, { note: "Review queued.", quiet: true })).status, 200);
+    assert.equal((await s.service("POST", `/api/service/chats/${chat.id}/handoffs`, { agent: "designer", text: "@reviewer please review" })).status, 201);
+    assert.deepEqual(await list(), before, "quiet lines leave the list as it was");
+
+    const note = (await s.service("POST", `/api/service/chats/${chat.id}/messages`, { note: "Asked the reviewer." })).json.message;
+    const after = await list();
+    assert.deepEqual(after, { order: [chat.id, top.id], last: note.id, unread: before.unread + 1 }, "a note people see does");
   } finally {
     await h.close();
   }
