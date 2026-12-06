@@ -304,7 +304,7 @@ test("a task an agent runs: Cancel task only, an Answer box when it needs you, w
   assert.equal(h.app.svc.task(ids.hero).status, "needs_you", "not yet");
   await page.click(`.overlay [role="group"][aria-label="Cancel this task?"] button.danger`);
   await waitFor(() => h.app.svc.task(ids.hero).status === "cancelled", "cancelled", 10_000, 100);
-  await waitFor(async () => /Cancelled\s*Cancelled by @person-a, today at /.test(await dialogText()), "who cancelled it", 10_000, 100);
+  await waitFor(async () => /Canceled\s*Canceled by @person-a, today at /.test(await dialogText()), "who cancelled it", 10_000, 100);
   assert.doesNotMatch(await dialogText(), /Assignee/, "no assignee once finished");
   assert.equal(await page.$$(`.overlay [data-cancel-task]`).then((l) => l.length), 0, "nothing more to cancel");
   await page.keyboard.press("Escape");

@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* An agent the repository sets up (screens/Agent.tsx): its settings as plain text, never as controls. */
+.from-repo { margin: 18px 0 0; text-align: center; }
+.agent-instructions { background: var(--raised); border-radius: 12px; padding: 12px 14px; color: var(--ink); overflow-wrap: anywhere; max-height: 420px; overflow: auto; }
+.agent-instructions .md p { margin: 0 0 10px; }
+.agent-instructions .md > :last-child { margin-bottom: 0; }
+.engine-model { align-self: center; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }

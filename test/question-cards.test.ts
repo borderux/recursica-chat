@@ -150,7 +150,7 @@ test("who finished a task: the person who approved it, the agent that finished i
 
     assert.equal(finishedWords({ how: "approved", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-a"), "Approved by @person-a");
     assert.equal(finishedWords({ how: "done", by: { type: "agent", id: "a", name: "Designer" }, at: 0 }, "Designer"), "Done by Designer");
-    assert.equal(finishedWords({ how: "cancelled", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-b"), "Cancelled by @person-b");
+    assert.equal(finishedWords({ how: "cancelled", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-b"), "Canceled by @person-b");
     assert.equal(finishedWords({ how: "answered", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-b"), "Answered by @person-b");
   } finally {
     await h.close();

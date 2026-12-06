@@ -353,7 +353,7 @@ export function TaskModal(props: TaskModalProps) {
           </span>
           {runner ? (
             <span className="bt-state" data-status={t.status}>
-              {STATUS_LABELS.find(([x]) => x === t.status)?.[1] ?? t.status}
+              {t.status === "cancelled" ? "Canceled" : (STATUS_LABELS.find(([x]) => x === t.status)?.[1] ?? t.status)}
             </span>
           ) : (
             <StatusMenu t={t} label="Status" className="bt-select" onMove={(s) => props.onMove(t, s)} />
@@ -399,7 +399,7 @@ export function TaskModal(props: TaskModalProps) {
           )}
           {finished && t.finished ? (
             <>
-              <dt>{t.status === "done" ? "Finished" : "Cancelled"}</dt>
+              <dt>{t.status === "done" ? "Finished" : "Canceled"}</dt>
               <dd>
                 <FinishedBy t={t} />
               </dd>
