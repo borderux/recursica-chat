@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// An agent's question in the chat (the server: server/src/chatquestions.ts): under the agent's message,
+// a link straight to the card, then the question card (ui/questioncard.tsx) as the task's window shows it, live. Its buttons answer
+// through the task's own route, so the chat and the card hold one answer: the first one counts, both
+// show it, and the task leaves Needs you at once. A choice that waits for a note opens the note box; an
+// open question gets the Answer box while its task needs its person. What shows is chatquestion.ts's.
+import { useEffect, useState } from "react";
+import { api, type Agent, type Task } from "../api.ts";
+import { useBus, useStore } from "../store.tsx";
+import { Icon } from "./ui.tsx";
+import { mergeComment, useTaskComments } from "./taskcomments.tsx";
+import { QuestionCard } from "./questioncard.tsx";
+import { AnswerBox, NoteBox } from "./answerboxes.tsx";
+import { boardUrl, NO_FILTERS } from "../board.ts";
+import { chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
+import "../board.css";
+import "../chatquestion.css";
+
+/** The task's status, live: from the chat's tasks, then each `task` event; undefined while it loads. */
+function useTaskStatus(taskId: string, chatId: string): Task["status"] | undefined {
+  const [status, setStatus] = useState<Task["status"] | undefined>(undefined);
+  useEffect(() => {
+    let on = true;
+    api
+      .get<{ tasks: Task[] }>(`/api/tasks?chat=${encodeURIComponent(chatId)}`)
+      .then((r) => on && setStatus(r.tasks.find((t) => t.id === taskId)?.status ?? "cancelled"))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [taskId, chatId]);
+  useBus((e) => {
+    if (e.type === "task" && e.task.id === taskId) setStatus(e.task.status);
+  });
+  return status;
+}
+
+export function ChatQuestion({ q, chatId, agent }: { q: ChatQuestionRef; chatId: string; agent: Agent }) {
+  const { go } = useStore();
+  const { list, setList, load } = useTaskComments(q.taskId);
+  // the status only matters for an open question: a question with buttons says itself whether it's answered
+  const status = useTaskStatus(q.taskId, chatId);
+  const view = chatQuestionView(q, list, status);
+  const href = boardUrl({ ...NO_FILTERS, allDone: false }, q.taskId);
+  const merge = (x: Parameters<typeof mergeComment>[1]) => setList((l) => mergeComment(l ?? [], x));
+  return (
+    <div className="cq" data-chat-question={q.commentId ?? q.taskId}>
+      <a
+        className="cq-card"
+        href={href}
+        onClick={(e) => {
+          e.preventDefault();
+          go(href);
+        }}
+      >
+        <Icon n="arrow" size="sm" />
+        Open the card{q.title ? ` "${q.title}"` : ""}
+      </a>
+      {view.kind === "question" && <QuestionCard q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} />}
+      {view.kind === "note" && <NoteBox t={{ id: q.taskId }} q={view.q} name={agent.name} onPosted={merge} />}
+      {view.kind === "open" && <AnswerBox t={{ id: q.taskId, chatId }} handle={agent.handle} name={agent.name} />}
+      {view.kind === "gone" && <div className="small muted">The question isn't on the card any more.</div>}
+    </div>
+  );
+}

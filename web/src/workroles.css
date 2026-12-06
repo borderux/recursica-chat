@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only
    Work roles (ui/workroles.tsx): a question's "For:" line, a person's roles on the People page, and the
    Roles dialog. Upstream's colors and controls, in a file of its own. */
-.wr-for { color: var(--ink-2); font-weight: 600; overflow-wrap: anywhere; }
 .wr-line { overflow-wrap: anywhere; }
 .wr-opt { cursor: pointer; }
 .wr-opt input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }

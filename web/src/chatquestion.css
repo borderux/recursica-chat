@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* An agent's question in the chat (ui/chatquestion.tsx): the link to the card, then the question's box. */
+.cq {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  max-width: 640px;
+}
+.cq-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 13px;
+  font-weight: 500;
+}
+.cq .bt-answer {
+  margin: 0;
+}

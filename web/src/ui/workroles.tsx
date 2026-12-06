@@ -5,10 +5,10 @@
 // a list of the install's roles to tick (PUT /api/users/:id/work-roles). On a question for some roles,
 // its "For: ..." line. Nothing here shows while the feature is off.
 import { useEffect, useState } from "react";
-import { api, type TaskComment, type User } from "../api.ts";
+import { api, type User } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { Modal } from "./ui.tsx";
-import { forLine, rolesText, setWorkRoles, workRolesList } from "../workroles.ts";
+import { rolesText, setWorkRoles, workRolesList } from "../workroles.ts";
 import "../workroles.css";
 
 let reading: Promise<string[] | null> | null = null;
@@ -45,12 +45,6 @@ export function useMyRoles(): string[] | null {
   const { me, users } = useStore();
   if (!useWorkRoles()) return null;
   return users.find((u) => u.id === me.id)?.workRoles ?? null;
-}
-
-/** A question's "For: Role A or Role B" line, when it's for some roles. */
-export function QuestionFor({ c }: { c: TaskComment }) {
-  const line = forLine(c.workRoles);
-  return line ? <div className="small wr-for">{line}</div> : null;
 }
 
 /** A person's roles, under their email on the People page. */

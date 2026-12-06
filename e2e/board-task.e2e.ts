@@ -2,8 +2,9 @@
 // A card's task, open over the Board (web/src/screens/BoardTask.tsx): a click or a key opens it with
 // ?task=… in the address; Back, Escape, a click outside and the close button close it; a link opens
 // it; the focus stays inside and goes back to the card; a status change moves the card behind it, and
-// a refused one goes back; a task an agent runs offers Cancel, an Answer box when it needs you, and
-// Reopen once finished (server/src/taskrules.ts); live changes reach it; a task that's gone or hidden
+// a refused one goes back; a task an agent runs has no status menu, only "Cancel task" at the foot, an
+// Answer box when it needs you, and once finished says who finished it and when (server/src/taskrules.ts,
+// server/src/taskfinished.ts); live changes reach it; a task that's gone or hidden
 // says "not found"; and on a phone it's a full-screen sheet. Generic names and data only.
 // Run: npm run build && node --test e2e/board-task.e2e.ts
 // BOARD_TASK_SHOTS=<dir> also saves the screenshots for docs/screenshots.
@@ -20,6 +21,7 @@ import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
 import { parseTaskSettings, useTaskSettings } from "../server/src/tasksettings.ts";
 import { startGatewayRoute } from "../server/src/gatewayroute.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
+import { stopTask } from "../server/src/taskstopped.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHOTS = process.env.BOARD_TASK_SHOTS ?? "";
@@ -103,6 +105,7 @@ before(async () => {
   svc.setTaskProgress(ids.draft, "Step 3 of 8");
   ids.budget = task(launch, "Approve the budget", designer, ["user", me], "needs_you");
   ids.venue = task(launch, "Book the venue", me, ["user", me]);
+  ids.frame = task(launch, "Approve the frame of the landing page", me, ["agent", designer], "needs_you");
   ids.email = task(launch, "Write the launch email", me, ["agent", writer], "done");
   ids.research = task(launch, "Collect the interviews", me, ["agent", researcher], "done");
   ids.notes = task(app, "Write the release notes", writer, ["user", people["Person C"]]);
@@ -143,7 +146,7 @@ after(async () => {
 
 test("clicking a card opens its task over the board, with the task's fields and the task in the address", async () => {
   await page.click('a[aria-label="Board"]');
-  await page.waitForSelector(`[data-task="${ids.draft}"] .ts-cloud`);
+  await page.waitForSelector(`[data-task="${ids.draft}"]`);
   await openCard(ids.draft);
   assert.ok(page.url().includes("/board?task="), "still the board");
   assert.ok(await page.$(`[data-task="${ids.draft}"]`), "the board stays behind it");
@@ -154,8 +157,9 @@ test("clicking a card opens its task over the board, with the task's fields and 
   for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Agent\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Plan\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
     assert.match(t, want);
   assert.match(t, /Comments\s*No comments yet\./, "the comments (e2e/task-comments.e2e.ts)");
-  assert.equal(await statusValue(), "working");
-  assert.deepEqual(await page.$$eval(`${DIALOG} select[aria-label="Status"] option`, (l) => l.map((o) => o.textContent)), ["In progress", "Cancel"], "an agent's task: Cancel only");
+  assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "an agent's task: no status menu");
+  assert.equal(await page.$eval(`${DIALOG} .bt-state`, (e) => (e as HTMLElement).innerText), "In progress", "its status, in words");
+  assert.equal(await page.$$(`.overlay [data-cancel-task]`).then((l) => l.length), 1, "Cancel task, at the foot");
   assert.equal(await page.$eval(`${DIALOG} a.btn[href]`, (e) => e.getAttribute("href")), `/chats/${ids.launch}`);
   assert.ok(await page.$(`${DIALOG} button[aria-label^="Settings history"]`), "the settings history");
   assert.ok(!(await page.content()).includes("—"), "no em dashes in the UI");
@@ -279,11 +283,12 @@ test("a status change in the window moves the card behind it, and a refused one 
 
 const lastMessage = (chatId: string) => h.app.db.prepare("SELECT author_type, author_id, body FROM messages WHERE chat_id = ? AND kind = 'text' AND author_type = 'user' ORDER BY ts DESC LIMIT 1").get(chatId) as any;
 
-test("a task an agent runs: Cancel only, an Answer box when it needs you, Reopen once finished", async () => {
+test("a task an agent runs: Cancel task only, an Answer box when it needs you, who finished it once finished", async () => {
   // needs you: the answer goes to the chat, to the agent; the status stays the agent's
   await openCard(ids.hero);
-  assert.deepEqual(await page.$$eval(`${DIALOG} select[aria-label="Status"] option`, (l) => l.map((o) => o.textContent)), ["Needs you", "Cancel"]);
-  assert.match(await dialogText(), /Designer runs this task: answer it below, or cancel it[.]/);
+  assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "no status menu");
+  assert.doesNotMatch(await dialogText(), /runs this task/, "no line about who runs it");
+  await page.waitForSelector(`${DIALOG} .bt-answer textarea`, { timeout: 10_000 });
   await page.type(`${DIALOG} .bt-answer textarea`, "Use the photo with the blue sky.");
   await waitFor(async () => !(await page.$(".toast")), "the last test's toast fades", 10_000, 200);
   await shot("answer");
@@ -292,26 +297,25 @@ test("a task an agent runs: Cancel only, an Answer box when it needs you, Reopen
   assert.equal(lastMessage(ids.launch).author_id, ids.me, "from the person");
   await waitFor(async () => /Sent to the chat[.]/.test(await dialogText()), "it says so", 5000, 100);
   assert.equal(h.app.svc.task(ids.hero).status, "needs_you", "the person didn't move it");
+
+  // Cancel task asks once more, then cancels; the window then says who cancelled it
+  await page.click(`.overlay [data-cancel-task]`);
+  await page.waitForSelector(`.overlay [role="group"][aria-label="Cancel this task?"]`);
+  assert.equal(h.app.svc.task(ids.hero).status, "needs_you", "not yet");
+  await page.click(`.overlay [role="group"][aria-label="Cancel this task?"] button.danger`);
+  await waitFor(() => h.app.svc.task(ids.hero).status === "cancelled", "cancelled", 10_000, 100);
+  await waitFor(async () => /Cancelled\s*Cancelled by @person-a, today at /.test(await dialogText()), "who cancelled it", 10_000, 100);
+  assert.doesNotMatch(await dialogText(), /Assignee/, "no assignee once finished");
+  assert.equal(await page.$$(`.overlay [data-cancel-task]`).then((l) => l.length), 0, "nothing more to cancel");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 
-  // finished: no status menu, Reopen in its place, and the agent is asked to redo it
+  // finished by its agent: no status menu, no Reopen, and who finished it and when
   await openCard(ids.email);
-  assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "no status menu");
-  assert.equal(await page.$$(`[data-task="${ids.email}"] select, [data-task="${ids.email}"] button`).then((l) => l.length), 0, "none on the card either: no menu, no Reopen");
-  await page.click(`${DIALOG} button[aria-label^="Reopen"]`);
-  await waitFor(() => h.app.svc.task(ids.email).status === "todo", "back to To do", 10_000, 100);
-  await waitFor(() => lastMessage(ids.launch)?.body === '@writer Reopened by Person A: please redo "Write the launch email".', "the message to the agent", 10_000, 100);
-  await waitColumn(ids.email, "todo", "the card moves behind the window");
-  await waitFor(async () => (await statusValue().catch(() => "")) === "todo", "the window shows the menu again", 10_000, 100);
-  await page.keyboard.press("Escape");
-  await waitClosed("closed");
-
-  // an agent a program drives, whose program can't redo work: said plainly, nothing changes
-  await openCard(ids.research);
-  await page.click(`${DIALOG} button[aria-label^="Reopen"]`);
-  await waitFor(async () => /Researcher can't redo a finished task[.] Ask in the chat for a new run[.]/.test(await dialogText()), "the plain sentence", 10_000, 100);
-  assert.equal(h.app.svc.task(ids.research).status, "done");
+  assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"], ${DIALOG} button[aria-label^="Reopen"], .overlay [data-cancel-task]`).then((l) => l.length), 0, "no status control at all");
+  assert.equal(await page.$$(`[data-task="${ids.email}"] select, [data-task="${ids.email}"] button`).then((l) => l.length), 0, "none on the card either");
+  assert.match(await dialogText(), /Finished\s*Done by Writer, today at \d{1,2}:\d\d(\s[AP]M)?/);
+  assert.match(await page.$eval(`[data-task="${ids.email}"] .board-finished`, (e) => (e as HTMLElement).innerText), /^Done by Writer, today at /, "the card says it too");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 });
@@ -321,11 +325,31 @@ test("live: a change on the server reaches the open task, and an archived one sa
   h.app.svc.setTaskProgress(ids.publish, "Step 1 of 4");
   await waitFor(async () => /Step 1 of 4/.test(await dialogText()), "the progress line, live", 10_000, 100);
   h.app.svc.updateTask(ids.publish, { status: "needs_you" });
-  await waitFor(async () => (await statusValue()) === "needs_you", "the status, live", 10_000, 100);
+  await waitFor(async () => (await page.$eval(`${DIALOG} .bt-state`, (e) => (e as HTMLElement).innerText).catch(() => "")) === "Needs you", "the status, live", 10_000, 100);
   await waitColumn(ids.publish, "needs_you", "the card moves too");
   assert.equal((await owner.post(`/api/tasks/${ids.publish}/archive`)).status, 200);
   await waitFor(async () => /Task not found/.test(await dialogText()), "archived: not found", 10_000, 100);
   assert.ok(!/Publish the page/.test(await dialogText()), "nothing of the task");
+  await page.keyboard.press("Escape");
+  await waitClosed("closed");
+});
+
+test("a task its agent stopped: Stopped, one plain sentence, the reason in the details, and Try again once", async () => {
+  stopTask(h.app, ids.frame, { summary: "The frame couldn't be built: its check failed three times.", reason: "frame check: 3 of 3 runs failed (type error in Header.tsx)", retry: "map landing-page-20261206" });
+  const t = h.app.svc.task(ids.frame);
+  h.app.svc.bus.emitEvent({ type: "task", chatId: t.chatId, task: t });
+  await waitFor(async () => /Stopped/.test(await page.$eval(`[data-task="${ids.frame}"]`, (e) => (e as HTMLElement).innerText).catch(() => "")), "the card's mark", 10_000, 100);
+  assert.equal(await columnOf(ids.frame), "todo", "out of Needs you");
+  await openCard(ids.frame);
+  await page.waitForSelector(`${DIALOG} [data-stopped]`, { timeout: 10_000 });
+  const box = await page.$eval(`${DIALOG} [data-stopped]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim());
+  assert.equal(box, "Stopped The frame couldn't be built: its check failed three times. Try again");
+  assert.match(await dialogText(), /Why it stopped\s*frame check: 3 of 3 runs failed \(type error in Header\.tsx\)/);
+  assert.equal(await page.$$(`${DIALOG} .bt-answer`).then((l) => l.length), 0, "no Answer box");
+  await page.click(`${DIALOG} [data-try-again]`);
+  await waitFor(() => lastMessage(ids.launch)?.body === "@designer map landing-page-20261206", "the request in the chat, from the person", 10_000, 100);
+  await waitFor(async () => /Stopped .* @person-a asked Designer to try again, today at /.test(await page.$eval(`${DIALOG} [data-stopped]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " "))), "who asked", 10_000, 100);
+  assert.equal(await page.$$(`${DIALOG} [data-try-again]`).then((l) => l.length), 0, "asked once");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 });

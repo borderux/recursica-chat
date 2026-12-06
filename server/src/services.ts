@@ -8,9 +8,11 @@ import type { Bus } from "./bus.ts";
 import { progressOf, writeProgress } from "./taskprogress.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
+import { finishedOf } from "./taskfinished.ts";
+import { stoppedOf } from "./taskstopped.ts";
 import { answeredOf } from "./taskanswered.ts";
 import { taskDetailsOf } from "./newtask.ts";
-import { commentCountOf, openApprovalsOf, openQuestionsOf } from "./taskcomments.ts";
+import { commentCountOf, openApprovalsOf, openQuestionOf, openQuestionsOf } from "./taskcomments.ts";
 import { NOT_QUIET } from "./agentvoice.ts";
 
 export const MAX_HOPS = 5;
@@ -515,7 +517,10 @@ export class Services {
         commentCount: commentCountOf(this.db, r.id), // its comments that aren't deleted (taskcomments.ts)
         openQuestions: openQuestionsOf(this.db, r.id), // its questions that wait for an answer (taskcomments.ts)
         openApprovals: openApprovalsOf(this.db, r.id), // those that ask for an approval (taskcomments.ts)
+        openQuestion: openQuestionOf(this.db, r.id), // the one that waits first: its title and who may answer (taskcomments.ts)
         answered: answeredOf(this.db, r), // the answer that moved it on from Needs you, while that stands (taskanswered.ts)
+        finished: finishedOf(this.db, r), // who finished it, and when, once it's done or cancelled (taskfinished.ts)
+        stopped: stoppedOf(this.db, r), // its agent stopped it on a failure, while that stands (taskstopped.ts)
         ...taskDetailsOf(this.db, r), // its description and the goal a person added it to (newtask.ts)
       }
     );

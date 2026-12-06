@@ -130,7 +130,7 @@ test("a service asks, a person answers once, and the service reads the answer", 
 
     const t = h.app.svc.task(s.task.id);
     assert.equal(t.openQuestions, 0, "no open question now");
-    assert.equal(t.commentCount, 2);
+    assert.equal(t.commentCount, 0, "a question and its answer aren't comments");
     assert.equal(t.status, "working", "nothing else waits: the task leaves Needs you (taskanswered.ts)");
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(count("messages"), messages, "no chat message");
@@ -350,7 +350,7 @@ test("events: the question; then the answer, the question with its answer, and t
       [
         ["task_comment", ans],
         ["task_comment", answered],
-        ["task", 0, 2, "working"],
+        ["task", 0, 0, "working"],
       ],
       "the answer, the question with its answer, then the task, once: moved on from Needs you (taskanswered.ts)",
     );
@@ -454,7 +454,7 @@ test("an older task_comments table gains the columns in place, once", () => {
     assert.deepEqual(cols(db), ["id", "task_id", "author_type", "author_id", "body", "created_at", "deleted_at", "deleted_by"], "before");
     const [c] = commentsOf(db, "t_1");
     assert.deepEqual([c.body, c.choices, c.answerTo, c.choice, c.answer], ["Use the blue palette.", null, null, null, null], "an old comment reads as an ordinary one");
-    assert.deepEqual(cols(db), ["id", "task_id", "author_type", "author_id", "body", "created_at", "deleted_at", "deleted_by", "choices", "answer_to", "choice", "work_roles"], "after");
+    assert.deepEqual(cols(db), ["id", "task_id", "author_type", "author_id", "body", "created_at", "deleted_at", "deleted_by", "choices", "answer_to", "choice", "work_roles", "title", "own_answer"], "after");
     assert.equal(openQuestionsOf(db, "t_1"), 0);
     db.exec(`INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices) VALUES('tcm_2', 't_1', 'agent', 'a_1', 'Which?', 20, '[{"value":"yes","label":"Yes"},{"value":"no","label":"No"}]')`);
     assert.equal(openQuestionsOf(db, "t_1"), 1);
@@ -465,7 +465,7 @@ test("an older task_comments table gains the columns in place, once", () => {
 
     const again = openDb(path);
     assert.equal(commentsOf(again, "t_1").length, 3, "opening it again changes nothing");
-    assert.equal(cols(again).length, 12);
+    assert.equal(cols(again).length, 14);
     assert.deepEqual(commentsOf(again, "t_1")[1].answer, { by: { type: "user", id: "u_1", name: "", handle: "" }, choice: "yes", at: 30 });
     again.close();
   } finally {

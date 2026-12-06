@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* A task its agent stopped on a failure (ui/stoppedbox.tsx). */
+.bt-stopped { display: grid; gap: 8px; background: var(--blocked-soft); border-radius: 14px; padding: 12px 14px; }
+.bt-stopped .bt-h { color: var(--blocked); }
+.bt-stopped-why { margin: 0; }
+.bt-stopped-state { margin: 0; color: var(--ink-2); }
+.stopped-mark { background: var(--blocked-soft); color: var(--blocked); }
+.bt-facts .bt-reason { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+@media (max-width: 600px) {
+  .bt-stopped .btn { min-height: 44px; font-size: 15px; }
+}

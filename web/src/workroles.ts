@@ -5,19 +5,28 @@
 // GET /api/work-roles, are ui/workroles.tsx.
 
 let list: string[] | null = null;
-/** Set from GET /api/work-roles's workRoles (null: the feature is off). */
-export const setWorkRoles = (w: { roles?: unknown } | undefined | null) => {
+let unlisted: string[] = [];
+/** Set from GET /api/work-roles's workRoles (null: the feature is off), with its unlisted roles. */
+export const setWorkRoles = (w: { roles?: unknown; unlisted?: unknown } | undefined | null) => {
   list = w && Array.isArray(w.roles) ? w.roles.filter((r): r is string => typeof r === "string") : null;
+  unlisted = w && Array.isArray(w.unlisted) ? w.unlisted.filter((r): r is string => typeof r === "string") : [];
 };
+
+/** A question's roles as people see them: the unlisted ones left out, unless they're all it has. */
+export function shownRoles(roles: string[] | undefined): string[] {
+  const hidden = new Set(unlisted.map((r) => r.toLowerCase()));
+  const shown = (roles ?? []).filter((r) => !hidden.has(r.toLowerCase()));
+  return shown.length ? shown : (roles ?? []);
+}
+
+/** Who may answer, in words: "a Product Owner", "a Designer or an Engineer"; "" for anyone. */
+export const whoMayAnswer = (roles: string[] | undefined) => orList(shownRoles(roles).map(article));
 /** The install's work roles, or null when the feature is off. */
 export const workRolesList = () => list;
 
 /** "x", "x or y", "x, y or z" */
 export const orList = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
 const article = (name: string) => (/^[aeiou]/i.test(name) ? `an ${name}` : `a ${name}`);
-
-/** A question's line for its roles: "For: Role A or Role B". "" when it has none. */
-export const forLine = (roles: string[] | undefined) => (roles?.length ? `For: ${orList(roles)}` : "");
 
 /**
  * Whether this person may answer a question. `mine` is null when the feature is off, or not known yet:
@@ -32,13 +41,6 @@ export function mayAnswer(q: { workRoles?: string[] }, mine: string[] | null): b
   const held = new Set(mine.map((r) => r.toLowerCase()));
   return q.workRoles.some((r) => held.has(r.toLowerCase()));
 }
-
-/**
- * The yellow box's heading: "<agent> needs you"; for a question for roles this person doesn't hold,
- * "<agent> needs a Role A"; for a person with no role, "<agent> needs someone with a role".
- */
-export const needsLine = (name: string, q: { workRoles?: string[] }, mine: string[] | null) =>
-  mayAnswer(q, mine) ? `${name} needs you` : q.workRoles?.length ? `${name} needs ${orList(q.workRoles.map(article))}` : `${name} needs someone with a role`;
 
 /** A person's roles as one line: "Role A, Role B", or "No roles". */
 export const rolesText = (roles: string[] | undefined) => (roles?.length ? roles.join(", ") : "No roles");
