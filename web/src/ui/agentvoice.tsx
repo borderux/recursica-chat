@@ -109,7 +109,7 @@ function StatusMessage({ m }: { m: Message }) {
       <div className="stackm">
         <span className="name">{a.name}</span>
         <div className="bub agent">
-          <div className={"voice-line" + (shown.ellipsis ? " live" : "")}>
+          <div className={"voice-line" + (shown.ellipsis ? " voice-going" : "")}>
             <WithTimes text={shown.text} />
           </div>
           {view.rows.length > 0 && (
