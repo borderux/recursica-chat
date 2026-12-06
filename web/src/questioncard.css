@@ -29,6 +29,7 @@
   padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 400; line-height: 1.4;
   background: var(--ink); color: var(--surface);
   visibility: hidden; opacity: 0; transition: opacity 0.12s;
+  pointer-events: none; /* it never covers a button under it */
 }
 .q-rec-wrap:hover .q-tip, .q-tip-open { visibility: visible; opacity: 1; }
 /* a narrow window or the chat on a phone: the description under the option */

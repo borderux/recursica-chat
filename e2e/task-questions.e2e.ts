@@ -116,7 +116,7 @@ test("the keyboard answers: Tab to a choice and Enter; the task moves on, the re
   assert.equal(h.app.svc.task(ids.draft).status, "working", "nothing else waits: the task leaves Needs you at once");
   await waitFor(async () => (await mark(ids.draft)) === "", "the card's mark goes, behind the window", 10_000, 100);
   await page.waitForSelector(`${DIALOG} .bt-answered`, { timeout: 10_000 });
-  assert.match(await page.$eval(`${DIALOG} .bt-answered`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()), /^Person B answered "Leave it out" today at \d{1,2}:\d\d(\s[AP]M)?\. Designer is on it\.$/);
+  assert.match(await page.$eval(`${DIALOG} .bt-answered`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()), /^@person-b answered "Leave it out" today at \d{1,2}:\d\d(\s[AP]M)?\. Designer is on it\.$/);
   assert.equal(await page.$$(Q(ids.q1)).then((l) => l.length), 0, "the question card is gone");
   assert.equal(await page.$$(`${DIALOG} .tc-item`).then((l) => l.length), 1, "and the answer isn't a comment");
   assert.equal(await page.$$(`[data-task="${ids.draft}"] .board-answered`).then((l) => l.length), 1, "the card says it too");
