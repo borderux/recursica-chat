@@ -12,7 +12,8 @@
 // Routes for a service (serviceaccounts.ts's checks, and drivenagents.ts's scope: the chat is one the
 // service's agents are in, else 404; the agent one it drives, else 403, and in that chat, else 409):
 //
-// - GET /api/service/features → { agentVoice }. Answers whether the switch is on or off.
+// - GET /api/service/features → { agentVoice, quietLines }. Answers whether the switch is on or off;
+//   quietLines (the quiet note and the hand-off route below) is on exactly when agent voice is.
 // - POST /api/service/chats/:id/agent-messages { agent, text } → 201 { messageId }. An ordinary text
 //   message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown only:
 //   it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
@@ -29,6 +30,18 @@
 //   `message_updated` when something changed.
 // - GET /api/service/status/:messageId → 200 the status body:
 //   { messageId, line, done, helpers: [{ id, name, line, state, taskId?, request? }] }.
+// - POST /api/service/chats/:id/handoffs { agent, text } → 201 { messageId, to }. A hand-off from the
+//   agent to other agents in the chat, quiet: stored and routed exactly as the agent's own post
+//   (services.ts's post, meta { quiet: true, service }, a new goal), so each agent it @mentions gets it
+//   as a hand-off, through its own service when one drives it. to lists their handles. text is 1 to
+//   2000 characters after trimming. It must reach an agent: no @mention is 400, and mentions of no
+//   other agent in the chat are 409. Nothing is stored on a refusal.
+//
+// Quiet lines are for other services, not for people: a hand-off above, and a service's note posted
+// with quiet: true (drivenagents.ts's POST /api/service/chats/:id/messages, a note alone, with no
+// agent; 404 VOICE_OFF while agent voice is off). Both are kept like any message, with meta.quiet, so
+// services read them with the chat's messages. The web app hides them and sends no notification for
+// them, and the chat list leaves them out of a chat's last message, unread count and order (NOT_QUIET).
 //
 // A person's route (a session; a service's token is refused with 403, and agents have no session):
 //
@@ -49,6 +62,8 @@ import { now } from "./db.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
 import { serviceForToken } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
+import { id } from "./crypto.ts";
+import { mentions } from "./services.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
 export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -60,6 +75,7 @@ export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export const VOICE_OFF = "agent voice is off";
 export const MAX_AGENT_TEXT = 20_000;
+export const MAX_HANDOFF = 2000;
 export const MAX_LINE = 200;
 export const MAX_HELPERS = 20;
 export const MAX_HELPER_NAME = 60;
@@ -124,6 +140,47 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
     out.push(helper);
   }
   return out;
+}
+
+/**
+ * A service note's quiet option: true for a quiet note, false for an ordinary one, or the refusal. Quiet
+ * needs agent voice on, a note, and no agent or text: it is a line for other services, not an instruction.
+ */
+export function parseQuiet(b: any): boolean | { status: 400 | 404; error: string } {
+  if (b?.quiet === undefined || b.quiet === false) return false;
+  if (b.quiet !== true) return { status: 400, error: "quiet is true or false" };
+  if (!agentVoice()) return { status: 404, error: VOICE_OFF };
+  if (b.agent !== undefined || b.text !== undefined) return { status: 400, error: "a quiet note is for other services: it carries no instruction to an agent" };
+  if (!String(b.note ?? "").trim()) return { status: 400, error: "a quiet note needs its note: one line" };
+  return true;
+}
+
+/**
+ * The SQL for "this message isn't quiet", on a messages row's meta. For the chat list (services.ts's
+ * chatsForUser): a quiet line never becomes a chat's last message, counts as unread or moves the chat
+ * up. Always, with agent voice on or off, since a quiet line is only ever hidden. A meta that isn't JSON
+ * counts as not quiet.
+ */
+export const NOT_QUIET = "json_extract(CASE WHEN json_valid(meta) THEN meta END, '$.quiet') IS NOT 1";
+
+/**
+ * The handles a hand-off from `from` reaches, as services.ts's post routes an agent's message: the
+ * chat's agents its text @mentions, in order, not the poster. Or the refusal when it reaches none.
+ */
+export function handoffTargets(
+  agentsHere: { id: string; handle: string }[],
+  from: { id: string },
+  text: string,
+): string[] | { status: 400 | 409; error: string } {
+  const named = mentions(text);
+  if (!named.length) return { status: 400, error: "a hand-off names an agent with @" };
+  const to = named.filter((h) => agentsHere.some((a) => a.handle === h && a.id !== from.id));
+  if (to.length) return to;
+  const other = named.find((h) => !agentsHere.some((a) => a.handle === h && a.id === from.id));
+  return {
+    status: 409,
+    error: other ? `the hand-off reaches no agent: @${other} isn't in that chat` : "the hand-off reaches no agent: an agent doesn't hand off to itself",
+  };
 }
 
 /** Stop wins over background: the request a helper has after `asked`. */
@@ -210,7 +267,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
     await next();
   });
 
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice() }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice() }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -244,6 +301,32 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         // stored and shown only, as the agent: insertMessage routes nothing, so nobody wakes
         const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: {} });
         return c.json({ messageId: m.id }, 201);
+      }),
+    ),
+  );
+
+  api.post(
+    "/api/service/chats/:id/handoffs",
+    scope.handled(
+      voiced(async (c) => {
+        const b = await json(c);
+        const { s, chat, agent } = speaker(c, b);
+        if (typeof b.text !== "string" || !b.text.trim()) throw new Refusal(400, `text is missing: the hand-off, 1 to ${MAX_HANDOFF} characters`);
+        const text = b.text.trim();
+        if (text.length > MAX_HANDOFF) throw new Refusal(400, `text is longer than ${MAX_HANDOFF} characters`);
+        const to = handoffTargets(svc.chatAgents(chat.id), agent, text);
+        if (!Array.isArray(to)) throw new Refusal(to.status, to.error);
+        // the agent's own post, routed as one: each agent it @mentions gets a hand-off (hop 1), through its service when driven
+        const m = svc.post({
+          chatId: chat.id,
+          authorType: "agent",
+          authorId: agent.id,
+          kind: "text",
+          body: text,
+          meta: { quiet: true, service: s.name },
+          goalId: id("goal_"),
+        });
+        return c.json({ messageId: m.id, to }, 201);
       }),
     ),
   );

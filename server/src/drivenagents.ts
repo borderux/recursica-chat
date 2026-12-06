@@ -57,7 +57,7 @@ import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, s
 import { parseProgress } from "./taskprogress.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
 import { registerServicePlans } from "./serviceplans.ts";
-import { registerServiceAgentVoice } from "./agentvoice.ts";
+import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { forService } from "./verifieddomain.ts";
 import { registerServiceWorkRoles, rolesForService } from "./workroles.ts";
@@ -409,13 +409,16 @@ export class DrivenAgents {
       return fileDownload(c, this.app.cfg.dataDir, r);
     });
 
-    // a note people see, and, with agent and text, a message only that agent gets
+    // a note people see, and, with agent and text, a message only that agent gets; or, with quiet, a
+    // note for other services that the web app hides (agentvoice.ts)
     api.post(
       "/api/service/chats/:id/messages",
       handled(async (c) => {
         const s = me(c);
         const chat = this.chatFor(s, c.req.param("id"));
         const b = await body(c);
+        const quiet = parseQuiet(b);
+        if (typeof quiet !== "boolean") throw new HttpRefusal(quiet.status, quiet.error);
         const note = String(b.note ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
         // a private instruction may come with no note: then nothing of it shows in the chat
         if (!note && b.private !== true) throw new HttpRefusal(400, "a note for people is needed: one line");
@@ -432,7 +435,7 @@ export class DrivenAgents {
         if (b.private && !agent) throw new HttpRefusal(400, "a private instruction goes to an agent: name the agent");
         if (b.fresh !== undefined && typeof b.fresh !== "boolean") throw new HttpRefusal(400, "fresh is true or false");
         if (b.fresh && !agent) throw new HttpRefusal(400, "a fresh session is for an instruction to an agent: name the agent");
-        const message = note ? svc.insertMessage({ chatId: chat.id, authorType: "system", authorId: s.id, kind: "service", body: note, meta: { service: s.name, agent: agent?.handle ?? "" } }) : null;
+        const message = note ? svc.insertMessage({ chatId: chat.id, authorType: "system", authorId: s.id, kind: "service", body: note, meta: { service: s.name, agent: agent?.handle ?? "", ...(quiet ? { quiet: true } : {}) } }) : null;
         const delivery = agent
           ? svc.deliver({ agentId: agent.id, chatId: chat.id, fromType: "service", fromId: s.id, text, hop: 0, goalId: String(b.goalId ?? "") || id("goal_"), sourceMessageId: message?.id })
           : null;

@@ -3,7 +3,7 @@
 // and that with it off every message shows as before. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentVoiceOn, backgroundLine, helperControls, helperStateLabel, plansShownAsStatus, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, backgroundLine, helperControls, helperStateLabel, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -39,6 +39,22 @@ test("off: every message as before", () => {
   const plans = plansShownAsStatus(msgs, false);
   assert.equal(plans.size, 0);
   for (const m of [...msgs, msg("service", { agent: "designer" }, "A note."), msg("system", { reason: "service_waiting", agent: "designer" })]) assert.equal(voiceOf(m, plans, false), null, m.kind);
+});
+
+test("quiet lines: a quiet note or hand-off is hidden and notifies no one with the setting on, as before with it off", () => {
+  const plans = new Set<string>();
+  const note = msg("service", { service: "example-service", agent: "", quiet: true }, "Review of example-app#12 queued.");
+  const named = msg("service", { service: "example-service", agent: "designer", quiet: true }, "Review of example-app#12 queued.");
+  const handoff = msg("text", { service: "example-service", quiet: true }, "@reviewer please review example-app#12.");
+  for (const m of [note, named, handoff]) {
+    assert.deepEqual(voiceOf(m, plans, true), { as: "hidden" }, m.kind);
+    assert.equal(quietLine(m, true), true, m.kind);
+    assert.equal(voiceOf(m, plans, false), null, `${m.kind}, off`);
+    assert.equal(quietLine(m, false), false, `${m.kind}, off`);
+  }
+  for (const m of [msg("service", { agent: "", quiet: "true" }, "x"), msg("text", {}, "hi"), msg("status", { quiet: true, line: "I'm drafting" }), msg("system", { quiet: true })])
+    assert.equal(quietLine(m, true), false, `${m.kind} ${JSON.stringify(m.meta)}`);
+  assert.deepEqual(voiceOf(msg("status", { quiet: true, line: "I'm drafting" }), plans, true), { as: "status" }, "only notes and text messages are quiet");
 });
 
 test("a status message's rows: backgrounded helpers collapse, controls only while running or waiting", () => {

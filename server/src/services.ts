@@ -9,6 +9,7 @@ import { progressOf, writeProgress } from "./taskprogress.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
 import { commentCountOf, openQuestionsOf } from "./taskcomments.ts";
+import { NOT_QUIET } from "./agentvoice.ts";
 
 export const MAX_HOPS = 5;
 
@@ -167,20 +168,21 @@ export class Services {
   /**
    * The chats a user can see. Agent-only chats are readable by everyone in the workspace (transparency).
    * Open ones by default; archived ones (archive.ts) with "archived", or both with "all".
+   * A quiet line, for services only (agentvoice.ts), is never a chat's last message, unread or what puts it on top.
    */
   chatsForUser(uid: string, which: Archived = "open"): any[] {
     const rows = this.db
       .prepare(
         `SELECT c.* FROM chats c WHERE (c.kind = 'agents' OR EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.member_type = 'user' AND m.member_id = ?))${archivedSql("c", which)}
-       ORDER BY COALESCE((SELECT MAX(ts) FROM messages WHERE chat_id = c.id), c.created_at) DESC`,
+       ORDER BY COALESCE((SELECT ts FROM messages WHERE chat_id = c.id AND ${NOT_QUIET} ORDER BY ts DESC LIMIT 1), c.created_at) DESC`,
       )
       .all(uid) as any[];
     return rows.map((c) => {
-      const last = this.db.prepare("SELECT * FROM messages WHERE chat_id = ? ORDER BY ts DESC LIMIT 1").get(c.id) as any;
+      const last = this.db.prepare(`SELECT * FROM messages WHERE chat_id = ? AND ${NOT_QUIET} ORDER BY ts DESC LIMIT 1`).get(c.id) as any;
       const mem = this.db.prepare("SELECT ts AS last_read_ts FROM chat_reads WHERE chat_id = ? AND user_id = ?").get(c.id, uid) as any;
       const unread = (
         this.db
-          .prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND ts > ? AND NOT (author_type = 'user' AND author_id = ?)")
+          .prepare(`SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND ts > ? AND NOT (author_type = 'user' AND author_id = ?) AND ${NOT_QUIET}`)
           .get(c.id, mem?.last_read_ts ?? 0, uid) as any
       ).n;
       return { ...this.chat(c.id), last: last ? rowToMessage(last) : null, unread };
