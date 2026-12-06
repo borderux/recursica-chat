@@ -1,12 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Agent voice in a chat's thread (web/src/agentvoice.ts, server/src/agentvoice.ts): a status message as
 // the agent's own, with its helpers, their links and their Stop, and a service's note as the agent.
-import { useMemo, useState, type ReactNode } from "react";
+// Their text shows each time marker in the reader's zone, as everywhere else (localtime.ts).
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, tintVars } from "./ui.tsx";
 import { helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
+import { WithTimes } from "./localtime.tsx";
 import "../agentvoice.css";
+
+/** A status line, a helper's row or a note: each web address a link, and each time marker in the reader's zone. */
+export function VoiceText({ text }: { text: string }) {
+  return (
+    <>
+      {linkParts(text).map((p, i) =>
+        p.url ? (
+          <a key={i} href={p.url} target="_blank" rel="noopener noreferrer">
+            {p.text}
+          </a>
+        ) : (
+          <Fragment key={i}>
+            <WithTimes text={p.text} />
+          </Fragment>
+        ),
+      )}
+    </>
+  );
+}
 
 /**
  * For the thread: what each message becomes with agent voice. A node to show in its place, null to
@@ -27,7 +48,9 @@ export function useAgentVoice(msgs: Message[]): (m: Message) => ReactNode | null
         <AgentAv a={a} size={28} dot={false} />
         <div className="stackm">
           <span className="name">{a.name}</span>
-          <div className="bub agent">{v.text}</div>
+          <div className="bub agent">
+            <WithTimes text={v.text} />
+          </div>
         </div>
       </div>
     );
@@ -55,7 +78,9 @@ function StatusMessage({ m }: { m: Message }) {
       <div className="stackm">
         <span className="name">{a.name}</span>
         <div className="bub agent">
-          <div className={"voice-line" + (view.done ? " done" : "")}>{view.line}</div>
+          <div className={"voice-line" + (view.done ? " done" : "")}>
+            <WithTimes text={view.line} />
+          </div>
           {view.rows.length > 0 && (
             <ul className="voice-helpers">
               {view.rows.map((h) => (
@@ -64,15 +89,7 @@ function StatusMessage({ m }: { m: Message }) {
                   <b>{helperHref(h) ? <a href={helperHref(h)} target="_blank" rel="noopener noreferrer">{h.name}</a> : h.name}</b>
                   {h.line && (
                     <span className="voice-hline">
-                      {linkParts(h.line).map((p, i) =>
-                        p.url ? (
-                          <a key={i} href={p.url} target="_blank" rel="noopener noreferrer">
-                            {p.text}
-                          </a>
-                        ) : (
-                          p.text
-                        ),
-                      )}
+                      <VoiceText text={h.line} />
                     </span>
                   )}
                   {helperControls(h, view.done) && (

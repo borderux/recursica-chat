@@ -3,6 +3,8 @@
 // and that with it off every message shows as before. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { agentVoiceOn, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
@@ -99,4 +101,27 @@ test("a helper's links: its url on its name, and each http(s) address in its lin
   assert.deepEqual(linkParts("Reading section 3"), [{ text: "Reading section 3" }], "no address");
   assert.deepEqual(linkParts(""), []);
   assert.deepEqual(linkParts("javascript:alert(1) and <b>x</b>"), [{ text: "javascript:alert(1) and <b>x</b>" }], "javascript: isn't linked; the rest stays text");
+});
+
+const WEB = new URL("../web/", import.meta.url).pathname;
+/** A status row's text, rendered to HTML on the server, as the browser would build it. */
+async function renderVoiceText(text: string): Promise<string> {
+  const { createServer } = await import("vite");
+  const vite = await createServer({ root: WEB, configFile: false, logLevel: "error", server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", optimizeDeps: { noDiscovery: true, include: [] } });
+  try {
+    const { VoiceText } = await vite.ssrLoadModule("/src/ui/agentvoice.tsx");
+    const req = createRequire(join(WEB, "package.json"));
+    const { createElement } = req("react");
+    const { renderToStaticMarkup } = req("react-dom/server");
+    return renderToStaticMarkup(createElement(VoiceText, { text }));
+  } finally {
+    await vite.close();
+  }
+}
+
+test("a status row's time markers show in the reader's zone, as everywhere else, and its links stay links", async () => {
+  const html = await renderVoiceText("Approved by @person-a, {time:2026-12-06T20:43:04Z}. See https://example.com/acme/pull/12");
+  assert.ok(!html.includes("{time:"), html);
+  assert.match(html, /^Approved by @person-a, <time class="local-time" dateTime="2026-12-06T20:43:04Z" title="[^"]+">[^<]+<\/time>\. See <a href="https:\/\/example\.com\/acme\/pull\/12" target="_blank" rel="noopener noreferrer">https:\/\/example\.com\/acme\/pull\/12<\/a>$/, html);
+  assert.equal(await renderVoiceText("Reading {time:2026-13-40T99:00Z}"), "Reading {time:2026-13-40T99:00Z}", "a marker that isn't a real time stays as written");
 });
