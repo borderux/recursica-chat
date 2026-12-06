@@ -102,7 +102,8 @@ test("the board shows every chat's tasks in four columns, from the rail", async 
   await page.waitForSelector("[data-col=done] [data-task]");
   await waitText(page, /Launch plan[\s\S]*Release notes|Release notes[\s\S]*Launch plan/, "plan titles on the cards");
   const t = await text(page);
-  for (const label of ["Needs you", "To do", "In progress", "Done"]) assert.ok(t.includes(label), label);
+  for (const label of ["To do", "Needs you", "In progress", "Done"]) assert.ok(t.includes(label), label);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-col]")].map((c) => c.getAttribute("data-col"))), ["todo", "needs_you", "progress", "done"], "Needs you between To do and In progress");
   assert.equal(await columnOf(page, ids.hero), "needs_you");
   assert.equal(await columnOf(page, ids.publish), "todo");
   assert.equal(await columnOf(page, ids.draft), "progress");
