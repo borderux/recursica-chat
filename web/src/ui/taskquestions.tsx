@@ -6,6 +6,7 @@
 // answered what, and when, and that the agent is on it (AnsweredLine).
 import type { Task } from "../api.ts";
 import { Icon } from "./ui.tsx";
+import { useStore } from "../store.tsx";
 import { LocalTime } from "./localtime.tsx";
 import "../taskquestions.css";
 
@@ -32,17 +33,20 @@ export function QuestionMark({ t }: { t: Task }) {
 }
 
 /**
- * Who answered what, and when, and that the agent goes on: 'Person A answered "Approve" today at 8:44 PM.
+ * Who answered what, and when, and that the agent goes on: '@person-a answered "Approve" today at 8:44 PM.
  * Designer is on it.' Shown while the answer that moved the task on from Needs you stands (Task.answered).
  */
 export function AnsweredLine({ t, agentName, className }: { t: Task; agentName?: string; className: string }) {
+  const { user, who } = useStore();
   const a = t.answered;
   if (!a) return null;
+  // as people are shown everywhere else: their @username, else their name
+  const by = user(a.by.id) ? who(a.by.id) : a.by.name || "Someone";
   return (
     <div className={className} data-answered={t.id}>
       <Icon n="check" size="sm" />
       <span>
-        {a.by.name || "Someone"} answered "{a.label}" <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />. {agentName ? `${agentName} is on it.` : "The agent is on it."}
+        {by} answered "{a.label}" <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />. {agentName ? `${agentName} is on it.` : "The agent is on it."}
       </span>
     </div>
   );
