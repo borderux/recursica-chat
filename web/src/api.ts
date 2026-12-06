@@ -167,6 +167,8 @@ export interface Task {
   commentCount?: number;
   /** How many of its questions wait for an answer (server/src/taskcomments.ts). */
   openQuestions?: number;
+  /** How many of those ask for an approval: a choice's value is "approve" (server/src/taskcomments.ts). */
+  openApprovals?: number;
 }
 /** A comment on a task (server/src/taskcomments.ts): plain text; a deleted one has no body. */
 export interface TaskComment {

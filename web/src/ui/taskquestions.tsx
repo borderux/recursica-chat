@@ -3,7 +3,8 @@
 // a service asks for the agent it drives. In the task's window (ui/taskcomments.tsx) it shows one button
 // per choice; a click answers it at once, with no confirmation, as a comment from the person. Once
 // answered, the buttons stay, turned off, under "Answered by <name>: <label>". If someone answered first,
-// the server's reason shows and the list reloads. The Board card shows a Question mark while one waits.
+// the server's reason shows and the list reloads. The Board card says what a waiting one needs: "Needs your
+// approval" when it has an approve choice (the task's openApprovals), "Needs your answer" otherwise.
 // A question for some work roles shows "For: ..." above its buttons, and a person who holds none of them
 // sees the server's refusal under the buttons (ui/workroles.tsx).
 import { useState } from "react";
@@ -13,17 +14,24 @@ import { Icon } from "./ui.tsx";
 import { QuestionFor } from "./workroles.tsx";
 import "../taskquestions.css";
 
-/** Whether a Board card carries the Question mark: a question on the task waits for an answer. */
+/** Whether a question on the task waits for an answer. */
 export const hasOpenQuestion = (t: Task) => (t.openQuestions ?? 0) > 0;
 
-/** The mark on a Board card, among its other marks. */
+/** What a waiting question needs from people, in words for a Board card's label; "" when none waits. */
+export function questionNeed(t: Task): string {
+  if (!hasOpenQuestion(t)) return "";
+  return (t.openApprovals ?? 0) > 0 ? "Needs your approval" : "Needs your answer";
+}
+
+/** The label on a Board card while a question waits: one label that says what's needed. */
 export function QuestionMark({ t }: { t: Task }) {
-  if (!hasOpenQuestion(t)) return null;
+  const need = questionNeed(t);
+  if (!need) return null;
   const n = t.openQuestions ?? 0;
   const label = n === 1 ? "A question waits for an answer" : `${n} questions wait for an answer`;
   return (
-    <span className="status waiting tq-mark" title={label} aria-label={label}>
-      Question
+    <span className="status waiting tq-mark" title={label}>
+      {need}
     </span>
   );
 }

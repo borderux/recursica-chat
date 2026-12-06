@@ -2,22 +2,24 @@
 // Board: the tasks of every chat a person may see, in columns by status (web/src/board.ts; the data:
 // GET /api/board, server/src/board.ts). The filters live in the address, so a filtered board can be
 // bookmarked, and back and forward work. A card opens its task in a window over the board
-// (screens/BoardTask.tsx), with ?task=… in the address. A card moves by drag and drop, by its status
-// menu (keyboard, phone), or by the status in its open task, through PATCH /api/tasks/:id like the
-// Tasks screen: it moves at once, and goes back if the server says no.
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+// (screens/BoardTask.tsx), with ?task=… in the address. A card is for reading at a glance: its title, one
+// label for what it needs from people, its progress, its assignee, when it changed and its comments. It
+// has no status control: a task moves only by the status in its open task, through PATCH /api/tasks/:id
+// like the Tasks screen: it moves at once, and goes back if the server says no. Its settings, chat and
+// plan show in the open task too.
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
-import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, dropStatus, filterCount, groupOfPlan, planMenu, readQuery, readTask, writeQuery, type BoardQuery, type ColumnKey, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
+import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, filterCount, groupOfPlan, planMenu, readQuery, readTask, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
 import { PlanMenu } from "../ui/planmenu.tsx";
-import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
-import { TaskSettings } from "../ui/tasksettings.tsx";
+import { TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
-import { QuestionMark, hasOpenQuestion } from "../ui/taskquestions.tsx";
-import { Assignee, StatusMenu, TaskModal, Who } from "./BoardTask.tsx";
-import { personMoves } from "../taskrules.ts";
+import { QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
+import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
+import { friendlyTime } from "../localtime.ts";
+import { WithTimes } from "../ui/localtime.tsx";
 import "../board.css";
 
 interface BoardData {
@@ -38,8 +40,6 @@ export function BoardScreen({ search }: { search: string }) {
   const [data, setData] = useState<BoardData | null>(null);
   // moves on their way to the server: shown at once, dropped again if the server refuses
   const [moving, setMoving] = useState<Record<string, Status>>({});
-  const [dragId, setDragId] = useState("");
-  const [over, setOver] = useState<ColumnKey | "">("");
   const [sheet, setSheet] = useState(false);
 
   // only the latest load lands: an older answer (other filters, or from before a move) never overwrites it
@@ -107,16 +107,6 @@ export function BoardScreen({ search }: { search: string }) {
 
   const tasks = (data?.tasks ?? []).map((t) => (moving[t.id] ? { ...t, status: moving[t.id] } : t)).sort((a, b) => b.updatedAt - a.updatedAt);
   const n = filterCount(q);
-  const drop = (col: ColumnKey) => (e: DragEvent) => {
-    e.preventDefault();
-    const id = dragId || e.dataTransfer.getData("text/plain");
-    const t = tasks.find((x) => x.id === id);
-    // a task an agent runs doesn't move by hand (taskrules.ts): its menu offers Cancel, or Reopen
-    const to = t && personMoves(t) && dropStatus(t.status, col);
-    if (t && to) move(t, to);
-    setDragId("");
-    setOver("");
-  };
 
   return (
     <div className="board-screen">
@@ -150,17 +140,7 @@ export function BoardScreen({ search }: { search: string }) {
                 role="listitem"
                 aria-label={col.label}
                 data-col={col.key}
-                className={`board-col col-${col.key}` + (over === col.key ? " over" : "")}
-                onDragOver={(e) => {
-                  if (!dragId) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  if (over !== col.key) setOver(col.key);
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver("");
-                }}
-                onDrop={drop(col.key)}
+                className={`board-col col-${col.key}`}
               >
                 <header className="board-col-h">
                   <i className="board-dot" />
@@ -174,23 +154,7 @@ export function BoardScreen({ search }: { search: string }) {
                 </header>
                 <div className="board-cards">
                   {list.map((t) => (
-                    <Card
-                      key={t.id}
-                      t={t}
-                      plan={data?.plans[t.planId] ?? ""}
-                      dragging={dragId === t.id}
-                      onMove={(s) => move(t, s)}
-                      onOpen={() => openTask(t.id)}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("text/plain", t.id);
-                        e.dataTransfer.effectAllowed = "move";
-                        setDragId(t.id);
-                      }}
-                      onDragEnd={() => {
-                        setDragId("");
-                        setOver("");
-                      }}
-                    />
+                    <Card key={t.id} t={t} onOpen={() => openTask(t.id)} />
                   ))}
                   {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : "Nothing here"}</div>}
                 </div>
@@ -298,25 +262,20 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
   );
 }
 
-function Card(props: { t: Task; plan: string; dragging: boolean; onMove: (s: Status) => void; onOpen: () => void; onDragStart: (e: DragEvent) => void; onDragEnd: () => void }) {
-  const { t, plan } = props;
-  const { agent, chat } = useStore();
-  const c = chat(t.chatId);
+function Card(props: { t: Task; onOpen: () => void }) {
+  const { t } = props;
+  const { agent } = useStore();
   const aid = cardAgent(t, (id) => !!agent(id));
   const a = aid ? agent(aid) : undefined;
-  // an archived task can't move from here: restore it first (Tasks > Archived); one an agent runs
-  // doesn't move by hand (taskrules.ts)
-  const readOnly = !!t.archivedAt;
-  const fixed = readOnly || !personMoves(t);
   const open = props.onOpen;
-  const line = progressLine(t);
+  // one label for what the task needs: a waiting question's says it, so the progress line ("awaiting
+  // approval") would only say it again
+  const need = questionNeed(t);
+  const line = need ? "" : progressLine(t);
   return (
     <article
-      className={"board-card" + (props.dragging ? " dragging" : "") + (fixed ? " ro" : "")}
+      className="board-card"
       data-task={t.id}
-      draggable={!fixed}
-      onDragStart={props.onDragStart}
-      onDragEnd={props.onDragEnd}
       onClick={open}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -325,7 +284,7 @@ function Card(props: { t: Task; plan: string; dragging: boolean; onMove: (s: Sta
         }
       }}
       tabIndex={0}
-      aria-label={`${t.title}. Open the task`}
+      aria-label={`${t.title}${need ? `. ${need}` : ""}. Open the task`}
       aria-haspopup="dialog"
     >
       <div className="board-card-t">
@@ -334,7 +293,7 @@ function Card(props: { t: Task; plan: string; dragging: boolean; onMove: (s: Sta
         </span>
         <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{t.title}</b>
       </div>
-      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || hasOpenQuestion(t)) && (
+      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need) && (
         <div className="board-marks">
           <QuestionMark t={t} />
           {t.status === "checking" && <span className="status working">Checking</span>}
@@ -342,22 +301,11 @@ function Card(props: { t: Task; plan: string; dragging: boolean; onMove: (s: Sta
           {t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
       )}
-      {line && <div className="board-progress">{line}</div>}
-      <TaskSettings t={t} />
-      <div className="board-meta">
-        {c && (
-          <span className="board-chat" title="Chat">
-            <ChatAvatar c={c} size={18} />
-            <span>{chatTitle(c, agent)}</span>
-          </span>
-        )}
-        {plan && (
-          <span className="board-plan" title="Plan">
-            <Icon n="list" size="sm" />
-            <span>{plan}</span>
-          </span>
-        )}
-      </div>
+      {line && (
+        <div className="board-progress">
+          <WithTimes text={line} />
+        </div>
+      )}
       <dl className="board-who">
         {a && !(t.assigneeType === "agent" && t.assigneeId === aid) && (
           <>
@@ -373,11 +321,10 @@ function Card(props: { t: Task; plan: string; dragging: boolean; onMove: (s: Sta
         </dd>
       </dl>
       <div className="board-foot">
-        <span className="small muted" title={`Updated ${dayLabel(t.updatedAt)}`}>
+        <span className="small muted" title={`Updated ${friendlyTime(t.updatedAt, "time").title}`}>
           Updated {Date.now() - t.updatedAt < 60_000 ? "just now" : ago(t.updatedAt)}
         </span>
         <CommentCount t={t} />
-        <StatusMenu t={t} label={`Status of ${t.title}`} className="board-status" onMove={props.onMove} />
       </div>
     </article>
   );

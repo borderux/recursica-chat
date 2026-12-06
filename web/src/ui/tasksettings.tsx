@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// A task's settings on its Board card and its row on the Tasks screen (web/src/tasksettings.ts; the
+// A task's settings in its window over the Board and its row on the Tasks screen (web/src/tasksettings.ts; the
 // server: server/src/tasksettings.ts). Each declared setting shows its current choice. The task's
 // creator or an admin changes it from a small menu; everyone else sees it read-only, and the server
 // checks again. A task whose work moved to a cloud model shows "Cloud since 14:32", with the server's

@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Agent, AgentStatus, Member, User } from "../api.ts";
 import { useStore } from "../store.tsx";
+import { friendlyTime } from "../localtime.ts";
 
 // ---------------------------------------------------------------- icons (sprite lives in Sprite.tsx)
 export function Icon({ n, size, className = "", style }: { n: string; size?: "sm" | "lg"; className?: string; style?: CSSProperties }) {
@@ -301,11 +302,14 @@ export function Empty({ icon, children }: { icon: string; children: ReactNode })
 }
 
 // ---------------------------------------------------------------- formatting
-const pad = (n: number) => String(n).padStart(2, "0");
+// Times in the reader's zone and clock format (12 or 24 hours, as their locale says), in words like
+// "today at 8:44 PM" (localtime.ts), with the full date, time and zone for a hover (fullTime).
+/** A clock time, as the reader's locale writes one: "8:44 PM" or "20:44". */
 export function hhmm(ts: number): string {
-  const d = new Date(ts);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(ts);
 }
+/** The full date, time and zone, for a hover. */
+export const fullTime = (ts: number): string => friendlyTime(ts, "time").title;
 export function shortWhen(ts: number): string {
   if (!ts) return "";
   const d = new Date(ts);
@@ -313,18 +317,13 @@ export function shortWhen(ts: number): string {
   if (d.toDateString() === now.toDateString()) return hhmm(ts);
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "Yest.";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
   if (now.getTime() - ts < 6 * 86400_000) return d.toLocaleDateString(undefined, { weekday: "short" });
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
+/** A day and time in words: "today at 8:44 PM", "yesterday at 9:05 AM", "Dec 3 at 2:10 PM". */
 export function dayLabel(ts: number): string {
-  const d = new Date(ts);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return `Today ${hhmm(ts)}`;
-  const y = new Date(now);
-  y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `Yesterday ${hhmm(ts)}`;
-  return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${hhmm(ts)}`;
+  return friendlyTime(ts, "time").text;
 }
 export function ago(ts: number): string {
   if (!ts) return "never";

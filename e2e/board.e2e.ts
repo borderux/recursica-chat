@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The Board in the browser (web/src/screens/Board.tsx): columns, filters in the address, back and
-// forward, drag and drop, the status menu, a refused move going back, live updates, a card opening
-// its task, and the phone layout with its filter sheet. Run: npm run build && node --test e2e/board.e2e.ts
+// forward, a card with no status control (a task moves in its open window), a refused move going back,
+// live updates, a card opening its task, and the phone layout with its filter sheet. Run: npm run build && node --test e2e/board.e2e.ts
 // BOARD_SHOTS=<dir> also saves the screenshots for docs/screenshots.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -141,37 +141,29 @@ test("filters live in the address: reload and back and forward keep them", async
   await waitFor(() => !page.url().includes("done="), "the default stays out of the address");
 });
 
-test("a card moves by drag and drop, and by its status menu", async () => {
+const DIALOG = '.overlay [role="dialog"]';
+/** Opens a card's task and picks a status in its window's menu. */
+const moveInWindow = async (id: string, status: string) => {
+  await page.click(`[data-task="${id}"] .board-card-t b`);
+  await page.waitForSelector(`${DIALOG} select[aria-label="Status"]`);
+  await page.select(`${DIALOG} select[aria-label="Status"]`, status);
+};
+const closeWindow = async () => {
+  await page.keyboard.press("Escape");
+  await waitFor(() => page.url().endsWith("/board"), "closed");
+};
+
+test("a card has no status control and doesn't drag: a task moves in its open window", async () => {
   await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
   await page.waitForSelector(`[data-task="${ids.analytics}"]`);
-  const drag = async (id: string, col: string) => {
-    await page.evaluate((id) => {
-      const dt = new DataTransfer();
-      (window as any).__dt = dt;
-      document.querySelector(`[data-task="${id}"]`)!.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
-    }, id);
-    await new Promise((r) => setTimeout(r, 50));
-    await page.evaluate((col) => {
-      const dst = document.querySelector(`[data-col="${col}"] .board-cards`)!;
-      const dt = (window as any).__dt;
-      dst.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
-      dst.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
-    }, col);
-  };
-  // a person's task moves freely
-  await drag(ids.analytics, "progress");
-  await waitColumn(page, ids.analytics, "progress", "dropped in In progress");
-  await waitFor(() => h.app.svc.task(ids.analytics).status === "working", "saved as working");
-  await page.select(`[data-task="${ids.analytics}"] select.board-status`, "done");
-  await waitColumn(page, ids.analytics, "done", "moved to Done by its menu");
+  for (const id of [ids.analytics, ids.publish]) {
+    assert.equal(await page.$$(`[data-task="${id}"] select, [data-task="${id}"] button`).then((l) => l.length), 0, "no menu or button on the card");
+    assert.equal(await page.$eval(`[data-task="${id}"]`, (e) => e.getAttribute("draggable")), null, "not draggable");
+  }
+  await moveInWindow(ids.analytics, "done");
   await waitFor(() => h.app.svc.task(ids.analytics).status === "done", "saved as done");
-  assert.ok(page.url().endsWith("/board"), "the menu doesn't open the chat");
-  // a task an agent runs doesn't: no drag, and its menu offers only Cancel (task-rules.test.ts)
-  assert.equal(await page.$eval(`[data-task="${ids.publish}"]`, (e) => e.getAttribute("draggable")), "false");
-  await drag(ids.publish, "progress");
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(await columnOf(page, ids.publish), "todo", "a drop does nothing");
-  assert.deepEqual(await page.$$eval(`[data-task="${ids.publish}"] select.board-status option`, (l) => l.map((o) => (o as HTMLOptionElement).textContent)), ["To do", "Cancel"]);
+  await waitColumn(page, ids.analytics, "done", "the card moves to Done behind the window");
+  await closeWindow();
 });
 
 test("a move the server refuses goes back", async () => {
@@ -179,7 +171,7 @@ test("a move the server refuses goes back", async () => {
   const refuse = (r: any) => (r.method() === "PATCH" && r.url().includes("/api/tasks/") ? r.respond({ status: 404, contentType: "application/json", body: '{"error":"no such task"}' }) : r.continue());
   page.on("request", refuse);
   try {
-    await page.select(`[data-task="${ids.budget}"] select`, "done");
+    await moveInWindow(ids.budget, "done");
     await waitText(page, /No such task/, "the error shows");
     await waitColumn(page, ids.budget, "needs_you", "back in Needs you");
     assert.equal(h.app.svc.task(ids.budget).status, "needs_you");
@@ -187,6 +179,7 @@ test("a move the server refuses goes back", async () => {
     page.off("request", refuse);
     await page.setRequestInterception(false);
   }
+  await closeWindow();
 });
 
 test("live: a change on the server moves the card, and a new task appears", async () => {
@@ -199,9 +192,8 @@ test("live: a change on the server moves the card, and a new task appears", asyn
 test("clicking a card opens its task over the board, not its chat (more in board-task.e2e.ts)", async () => {
   await page.click(`[data-task="${ids.draft}"] .board-card-t b`);
   await waitFor(() => page.url().endsWith(`/board?task=${ids.draft}`), "the task in the address");
-  await page.waitForSelector('.overlay [role="dialog"] .bt');
-  await page.keyboard.press("Escape");
-  await waitFor(() => page.url().endsWith("/board"), "closed");
+  await page.waitForSelector(`${DIALOG} .bt`);
+  await closeWindow();
 });
 
 test("phone: the columns scroll sideways, and the filters sit in a sheet", async () => {

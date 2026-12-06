@@ -107,6 +107,7 @@ test("a service asks, a person answers once, and the service reads the answer", 
     const row = h.app.db.prepare("SELECT choices, answer_to, choice FROM task_comments WHERE id = ?").get(q.id) as any;
     assert.deepEqual({ ...row, choices: JSON.parse(row.choices) }, { choices: CHOICES, answer_to: null, choice: null }, "the columns");
     assert.equal(h.app.svc.task(s.task.id).openQuestions, 1, "the task has an open question");
+    assert.equal(h.app.svc.task(s.task.id).openApprovals, 0, "none of its choices is approve: not an approval");
     assert.equal((await s.b.c.get("/api/board")).json.tasks.find((t: any) => t.id === s.task.id).openQuestions, 1, "on the board too");
     assert.deepEqual((await s.b.c.get(`/api/tasks/${s.task.id}/comments`)).json.comments, [q], "people read it the same");
 
@@ -143,6 +144,27 @@ test("a service asks, a person answers once, and the service reads the answer", 
     // a service's comment with no choices, or choices: null, is ordinary as before
     assert.equal((await s.service("POST", `/api/service/tasks/${s.task.id}/comments`, { body: "Noted." })).json.comment.choices, null);
     assert.equal((await s.service("POST", `/api/service/tasks/${s.task.id}/comments`, { body: "Noted.", choices: null })).json.comment.choices, null);
+  } finally {
+    await h.close();
+  }
+});
+
+test("openApprovals counts the open questions with an approve choice, for the Board card's label", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const APPROVE = [
+      { value: "approve", label: "Approve" },
+      { value: "change", label: "Ask for changes" },
+    ];
+    const approval = (await s.ask("Approve the map?", APPROVE)).json.comment;
+    await s.ask();
+    let t = h.app.svc.task(s.task.id);
+    assert.deepEqual([t.openQuestions, t.openApprovals], [2, 1], "two questions wait, one of them an approval");
+    assert.equal((await s.b.c.get("/api/board")).json.tasks.find((x: any) => x.id === s.task.id).openApprovals, 1, "on the board too");
+    assert.equal((await s.b.c.post(`/api/tasks/${s.task.id}/comments/${approval.id}/answer`, { choice: "approve" })).status, 201);
+    t = h.app.svc.task(s.task.id);
+    assert.deepEqual([t.openQuestions, t.openApprovals], [1, 0], "answered: the other question still waits");
   } finally {
     await h.close();
   }

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, type Task, type TaskComment } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
-import { AgentAv, Icon, UserAv, ago, dayLabel, withMentions } from "./ui.tsx";
+import { AgentAv, Icon, UserAv, ago, fullTime, withMentions } from "./ui.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { QuestionChoices } from "./taskquestions.tsx";
 import { useMyRoles } from "./workroles.tsx";
@@ -140,7 +140,7 @@ function Comment({ c, above, onError, onAnswered, reload }: { c: TaskComment; ab
       <div className="tc-main">
         <div className="tc-h">
           <b className="tc-who">{name}</b>
-          <time className="small muted" dateTime={new Date(c.createdAt).toISOString()} title={dayLabel(c.createdAt)}>
+          <time className="small muted" dateTime={new Date(c.createdAt).toISOString()} title={fullTime(c.createdAt)}>
             {Date.now() - c.createdAt < 60_000 ? "just now" : ago(c.createdAt)}
           </time>
           {mayDelete && !asking && (

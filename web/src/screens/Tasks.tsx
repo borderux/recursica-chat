@@ -6,6 +6,8 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Filters, Icon, UserAv, WorkingMark } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
+import { WithTimes } from "../ui/localtime.tsx";
+import { friendlyTime } from "../localtime.ts";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { FileChips, TaskAttach, useTaskFiles } from "../ui/files.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
@@ -168,7 +170,7 @@ export function TasksScreen({ chatId }: { chatId?: string }) {
                             <TaskBox t={t} onToggle={personMoves(t) ? () => setStatus(t, t.status === "done" ? "todo" : "done") : undefined} />
                             <span className={finished(t) ? "done-t" : ""}>
                               {t.title}
-                              {progressLine(t) && <span className="task-progress">{progressLine(t)}</span>}
+                              {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>}
                               <TaskSettings t={t} />
                             </span>
                             <span className="who">
@@ -242,7 +244,7 @@ function ArchivedTasks({ list, onRestore }: { list: Task[]; onRestore: (path: st
                   <TaskBox t={t} />
                   <span className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{t.title}</span>
                   <span className="who">
-                    <span className="small muted">archived {new Date(t.archivedAt ?? 0).toLocaleDateString()}</span>
+                    <span className="small muted">archived {friendlyTime(t.archivedAt ?? 0, "date").text}</span>
                     <button className="btn sm ghost" onClick={() => onRestore(`/api/tasks/${t.id}`, true)}>
                       <Icon n="refresh" size="sm" />
                       Restore

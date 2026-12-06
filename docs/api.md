@@ -98,6 +98,10 @@ Agent fields:
 | POST | `/api/chats/:id/warm` | Member | | Starts the chat's agents in the background. |
 | POST | `/api/chats/:id/read` | Member | | Marks the chat as read. |
 
+### Times in a message
+
+One message is read by people in many time zones, so a program that writes one (an agent, a service's note, a task's progress, a question or a comment) marks a time instead of formatting it: `{time:2026-12-06T04:23:00Z}` for a date and time, `{date:2026-12-06T04:23:00Z}` for a day alone. The timestamp is ISO 8601 in UTC, ending in `Z`; seconds and milliseconds are optional. The server stores the marker as written. The web app shows each reader the time in their own zone, in words: "today at 8:23 PM", "yesterday at 9:05 AM", "Dec 3 at 2:10 PM", or "today", "yesterday", "Dec 3" for a day alone, with the year when it isn't this year. The full date, time and zone show on hover. A marker that isn't a real time, or one inside code, stays as written. Chat previews and notifications get the same words as plain text (web/src/localtime.ts).
+
 ## Approvals
 
 | Method | Path | Role | Body or query | Notes |
@@ -163,7 +167,7 @@ Agents read and leave comments with two core tools, `task_comments { task_id }` 
 
 ### Questions on a task
 
-A question is a task comment with 2 to 6 choices, which a person answers with one click. A program that drives an agent uses it to ask a person what to do next, for example after it sets the agent's task to Needs you, and reads the answer with its comments route. The web app shows a question's choices as buttons in the task's window, and a Question mark on the task's Board card while it waits.
+A question is a task comment with 2 to 6 choices, which a person answers with one click. A program that drives an agent uses it to ask a person what to do next, for example after it sets the agent's task to Needs you, and reads the answer with its comments route. The web app shows a question's choices as buttons in the task's window, and a label on the task's Board card while it waits: "Needs your approval" or "Needs your answer" (below).
 
 The comment JSON (in both `GET` routes, the `POST` replies and `task_comment` events) has four more fields:
 
@@ -175,7 +179,7 @@ The comment JSON (in both `GET` routes, the `POST` replies and `task_comment` ev
 | `choice` | `null` | the value chosen | `null` |
 | `workRoles` | on a question for some [work roles](#work-roles): the roles that may answer it. Absent otherwise | absent | absent |
 
-The server keeps them in three nullable columns of `task_comments`: `choices` (the JSON list), `answer_to` and `choice`. An older table gains them in place when the server starts using it. Every task in the task routes, the Board, the `task` events and the service's task routes carries `openQuestions`: its questions that aren't answered or deleted.
+The server keeps them in three nullable columns of `task_comments`: `choices` (the JSON list), `answer_to` and `choice`. An older table gains them in place when the server starts using it. Every task in the task routes, the Board, the `task` events and the service's task routes carries `openQuestions`: its questions that aren't answered or deleted. It carries `openApprovals` too: how many of those ask for an approval, by having a choice whose `value` is `approve`. The Board card says "Needs your approval" while one waits, and "Needs your answer" while another question does.
 
 - **Asking** (a service): `POST /api/service/tasks/:id/comments` `{ body, choices, workRoles? }`. `body` is the question, with a comment's limits. `choices` is a list of 2 to 6 `{ value, label }`: `value` matches `^[a-z0-9][a-z0-9-]{0,39}$` and is unique in the question; `label` is 1 to 80 characters after trimming. Anything else is 400 with the reason. Without `choices` (or with `choices: null`) the comment is an ordinary one, as before. The question is the driven agent's the task belongs to, by the same rule as a comment. People's `POST /api/tasks/:id/comments` and the agents' `task_comment` tool don't ask questions.
 - **Questions for some roles**: `workRoles` beside `choices`, a list of [work role](#work-roles) names, makes a question that only people who hold one of them may answer. Each name must be on the install's list, else 400 naming the ones that aren't; `workRoles` on a comment without `choices` is 400, and so is any name while the feature is off. Absent, `null` or `[]`: anyone who sees the task and holds a work role answers (while the feature is off, anyone who sees the task, as before). The server keeps them in a fourth nullable column, `work_roles`. The question shows `workRoles` in every route and event, for people and services; a role since taken out of the file drops out of it. A question whose roles are all gone from the file, or that has roles while the feature is off, takes an answer from no one. The web app shows "For: Reviewer or Approver" on it, and its yellow box names the roles to a person who holds none of them.

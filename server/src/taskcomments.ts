@@ -33,6 +33,7 @@
 // - An answer is deleted like any comment, and the question stays answered. A deleted question loses
 //   its choices with its body, and can't be answered.
 // - The task JSON gains openQuestions (services.ts task()): its questions that aren't answered or deleted.
+//   And openApprovals: those of them that ask for an approval, with a choice whose value is "approve".
 //
 // Work roles (workroles.ts): a service's question may take `workRoles` beside `choices`, kept in a
 // fourth nullable column, work_roles. While they're on, only people who hold a role answer, and only one
@@ -199,6 +200,18 @@ export function commentsOf(db: DB, taskId: string): TaskComment[] {
   const rows = db.prepare("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at, rowid").all(taskId) as any[];
   const answers = new Map(rows.filter((r) => r.answer_to).map((r) => [r.answer_to, r]));
   return rows.map((r) => toJson(db, r, answers.get(r.id)));
+}
+
+/** How many of those ask for an approval, with a choice whose value is "approve": the task JSON's openApprovals. */
+export function openApprovalsOf(db: DB, taskId: string): number {
+  table(db);
+  return (
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AND EXISTS (SELECT 1 FROM json_each(q.choices) c WHERE json_extract(c.value, '$.value') = 'approve')",
+      )
+      .get(taskId) as any
+  ).n;
 }
 
 /** How many of a task's questions wait for an answer, not deleted: the task JSON's openQuestions. */

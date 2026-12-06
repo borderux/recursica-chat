@@ -77,8 +77,8 @@ after(async () => {
 test("the card shows a Question mark, and the window one real button per choice", async () => {
   await page.click('a[aria-label="Board"]');
   await page.waitForSelector(`[data-task="${ids.draft}"]`);
-  assert.equal(await mark(ids.draft), "Question", "the card's mark");
-  assert.equal(await page.$eval(`[data-task="${ids.draft}"] .tq-mark`, (e) => e.getAttribute("aria-label")), "A question waits for an answer");
+  assert.equal(await mark(ids.draft), "Needs your answer", "the card's label: its question has no approve choice");
+  assert.equal(await page.$eval(`[data-task="${ids.draft}"] .tq-mark`, (e) => e.getAttribute("title")), "A question waits for an answer");
   assert.equal(await mark(ids.venue), "", "no mark with no question");
   await page.click(`[data-task="${ids.draft}"] .board-card-t b`);
   await waitOpen("the task opens");
@@ -131,7 +131,7 @@ test("someone else's question and answer arrive live", async () => {
   ]);
   await page.waitForSelector(Q(ids.q2), { timeout: 10_000 });
   assert.deepEqual((await buttons(ids.q2)).map((b) => b.disabled), [false, false]);
-  await waitFor(async () => (await mark(ids.draft)) === "Question", "the mark is back", 10_000, 100);
+  await waitFor(async () => (await mark(ids.draft)) === "Needs your answer", "the mark is back", 10_000, 100);
   await waitFor(async () => !(await page.$(".toast")), "no toast", 10_000, 200);
   await page.$eval(Q(ids.q2), (e) => e.scrollIntoView({ block: "center" }));
   await new Promise((r) => setTimeout(r, 200));

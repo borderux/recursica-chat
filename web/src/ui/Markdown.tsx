@@ -4,20 +4,23 @@
 import { memo } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { markTimes, timeLink } from "./localtime.tsx";
 
 const MENTION = /(^|[^\w@/])@([a-z][a-z0-9_-]{1,30})/gi;
 
-/** Turn @handle into a link with a private scheme, outside code spans and fenced blocks. */
+/** Turn @handle, and a time marker (localtime.ts), into a link with a private scheme, outside code spans and fenced blocks. */
 function markMentions(src: string): string {
   return src
     .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)
-    .map((part, i) => (i % 2 ? part : part.replace(MENTION, (_, pre, h) => `${pre}[@${h}](mention:${h})`)))
+    .map((part, i) => (i % 2 ? part : markTimes(part.replace(MENTION, (_, pre, h) => `${pre}[@${h}](mention:${h})`))))
     .join("");
 }
 
 const components: Components = {
   a: ({ href, children }) =>
-    href?.startsWith("mention:") ? (
+    href?.startsWith("time:") ? (
+      timeLink(href) ?? <span>{children}</span>
+    ) : href?.startsWith("mention:") ? (
       <span className="mention">{children}</span>
     ) : (
       <a href={href} target="_blank" rel="noopener noreferrer nofollow">
@@ -32,7 +35,7 @@ const components: Components = {
   img: ({ alt }) => <span>{alt}</span>, // no remote images in chat
 };
 
-const urlTransform = (url: string) => (url.startsWith("mention:") ? url : defaultUrlTransform(url));
+const urlTransform = (url: string) => (url.startsWith("mention:") || url.startsWith("time:") ? url : defaultUrlTransform(url));
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (

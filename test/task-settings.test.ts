@@ -100,8 +100,10 @@ test("the web app's helpers: who may change, labels, the cloud mark, a change's 
   assert.equal(choiceLabel(s[0], "fast"), "Fast");
   assert.equal(choiceLabel(s[0], "gone"), "gone", "an unknown value shows as it is");
   const at = new Date(2026, 10, 23, 14, 32).getTime();
-  assert.equal(cloudSince(at, at + 60_000), "Cloud since 14:32");
-  assert.match(cloudSince(at, at + 3 * 86400_000), /^Cloud since .+ 14:32$/, "another day names the day");
+  // in the reader's zone and clock (localtime.ts); some builds of Intl put a narrow no-break space before PM
+  assert.match(cloudSince(at, at + 60_000, "en-US"), /^Cloud since today at 2:32\sPM$/);
+  assert.match(cloudSince(at, at + 3 * 86400_000, "en-US"), /^Cloud since Nov 23 at 2:32\sPM$/, "another day names the day");
+  assert.match(cloudSince(at, at + 60_000, "en-GB"), /^Cloud since today at 14:32$/, "a 24-hour locale keeps its clock");
   assert.equal(describeChange(s, { key: "speed", oldValue: "slow", newValue: "fast" }), "Speed: Slow to Fast");
 });
 
@@ -135,7 +137,7 @@ test("with no settings file, a task's JSON gains only empty settings and no clou
     assert.deepEqual(t.settings, {});
     assert.equal(t.cloud, null);
     const keys = Object.keys(t).sort();
-    assert.deepEqual(keys, ["archivedAt", "archivedBy", "assigneeId", "assigneeType", "chatId", "cloud", "commentCount", "createdAt", "createdBy", "id", "openQuestions", "planId", "progress", "settings", "status", "statusBy", "title", "updatedAt"]);
+    assert.deepEqual(keys, ["archivedAt", "archivedBy", "assigneeId", "assigneeType", "chatId", "cloud", "commentCount", "createdAt", "createdBy", "id", "openApprovals", "openQuestions", "planId", "progress", "settings", "status", "statusBy", "title", "updatedAt"]);
     assert.deepEqual((await s.a.c.get("/api/task-settings")).json, { settings: [] });
     const r = await s.a.c.put(`/api/tasks/${s.task.id}/settings`, { speed: "fast" });
     assert.equal(r.status, 400, "no such setting");

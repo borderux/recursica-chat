@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Per-task settings in the web app (ui/tasksettings.tsx; the server: server/src/tasksettings.ts): who
 // may change them, how a choice, a change and a move to a cloud model read.
+import { friendlyTime } from "./localtime.ts";
 
 export interface SettingChoice {
   value: string;
@@ -34,14 +35,9 @@ export function canChangeSettings(t: { createdBy: string; status: string }, me: 
 /** A choice's label, or the value itself when the settings no longer offer it. */
 export const choiceLabel = (s: SettingDecl | undefined, value: string) => s?.choices.find((c) => c.value === value)?.label ?? value;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-/** The cloud mark's text: "Cloud since 14:32", with the day when it isn't today. */
-export function cloudSince(since: number, now = Date.now()): string {
-  const d = new Date(since);
-  if (d.toDateString() === new Date(now).toDateString()) return `Cloud since ${hhmm(d)}`;
-  return `Cloud since ${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${hhmm(d)}`;
+/** The cloud mark's text in the reader's zone and clock: "Cloud since today at 2:32 PM", "Cloud since Nov 20 at 2:32 PM". */
+export function cloudSince(since: number, now = Date.now(), locale?: string): string {
+  return `Cloud since ${friendlyTime(since, "time", { now, locale }).text}`;
 }
 
 /** One line of the history: "Speed: Slow to Fast". */

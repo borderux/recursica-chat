@@ -6,6 +6,7 @@ import { api, type Agent, type Approval, type BusEvent, type Chat, type User } f
 import { mentionsMe } from "./mentions.ts";
 import { quietLine } from "./agentvoice.ts";
 import { keepConnected } from "./reconnect.ts";
+import { plainTimes } from "./localtime.ts";
 
 /** A person's username, color and photo version (GET /api/profiles; server/src/profile.ts). */
 export interface Profile {
@@ -183,7 +184,7 @@ export function StoreProvider(props: { me: User; workspace: string; version: str
       const a = agentsRef.current.find((x) => x.id === e.message.authorId);
       const c = chatsRef.current.find((x) => x.id === e.chatId);
       const isMine = c?.members.some((m) => m.type === "user" && m.id === me.id);
-      if (a && isMine) notify(c && c.kind !== "dm" ? `${a.name} in ${c.name}` : a.name, e.message.body.slice(0, 140), () => go(`/chats/${e.chatId}`));
+      if (a && isMine) notify(c && c.kind !== "dm" ? `${a.name} in ${c.name}` : a.name, plainTimes(e.message.body).slice(0, 140), () => go(`/chats/${e.chatId}`));
     }
     // someone @mentions you: a notification, unless you're looking at that chat (an agent's message
     // in your chat has already notified above)
@@ -193,7 +194,7 @@ export function StoreProvider(props: { me: User; workspace: string; version: str
       const byAgent = e.message.authorType === "agent";
       if (!(byAgent && isMine)) {
         const by = byAgent ? (agentsRef.current.find((x) => x.id === e.message.authorId)?.name ?? "An agent") : profilesRef.current[e.message.authorId] ? `@${profilesRef.current[e.message.authorId].handle}` : "Someone";
-        notify(`${by} mentioned you${c && c.kind !== "dm" ? ` in ${c.name}` : ""}`, e.message.body.slice(0, 140), () => go(`/chats/${e.chatId}`));
+        notify(`${by} mentioned you${c && c.kind !== "dm" ? ` in ${c.name}` : ""}`, plainTimes(e.message.body).slice(0, 140), () => go(`/chats/${e.chatId}`));
       }
     }
   });
