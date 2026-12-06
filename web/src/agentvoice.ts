@@ -5,7 +5,7 @@
 //
 // With it on:
 // - a `status` message is the agent's own: its line, then a row per helper, with Stop while the
-//   helper runs or waits;
+//   helper runs or waits; a helper's name links to its url, and any http(s) address in its line is a link;
 // - the plan card a status message names (meta.planId) is hidden in the chat: the board keeps its tasks;
 // - a service's note that names an agent (meta.agent) is shown as that agent, small;
 // - the server's "hasn't picked this one up yet" note is the agent's, in the first person;
@@ -20,6 +20,7 @@ export interface StatusHelper {
   line: string;
   state: HelperState;
   taskId?: string;
+  url?: string;
   request?: "stop" | "background";
 }
 
@@ -50,6 +51,33 @@ export function statusView(meta: Record<string, any> | undefined): { line: strin
 
 /** Whether a helper's row offers Stop: while it runs or waits, the message isn't done and no stop is asked. */
 export const helperControls = (h: Pick<StatusHelper, "state" | "request">, done: boolean) => !done && (h.state === "running" || h.state === "waiting") && h.request !== "stop";
+
+/** A helper's url to link its name to: an https address, else none. */
+export const helperHref = (h: Pick<StatusHelper, "url">): string | undefined => (webAddress(h.url, ["https:"]) ? h.url : undefined);
+
+const webAddress = (s: unknown, protocols = ["https:", "http:"]) => {
+  if (typeof s !== "string") return false;
+  try {
+    return protocols.includes(new URL(s).protocol);
+  } catch {
+    return false;
+  }
+};
+
+/** A row's line in parts, for links: each http(s) address is { text, url }, the text between is { text }. Trailing punctuation isn't part of an address. */
+export function linkParts(text: string): { text: string; url?: string }[] {
+  const out: { text: string; url?: string }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    const url = m[0].replace(/[.,;:!?'")\]}]+$/, "");
+    if (!webAddress(url)) continue;
+    if (m.index! > at) out.push({ text: text.slice(at, m.index) });
+    out.push({ text: url, url });
+    at = m.index! + url.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
 
 /** The word for a helper's state in its row. */
 export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request">): string =>

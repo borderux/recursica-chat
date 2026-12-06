@@ -80,6 +80,9 @@ test("lines and helpers: trimmed to one line, within their limits, nothing cut",
   assert.match((parseText(7, "line", 1, 200) as any).error, /missing/);
   assert.deepEqual(parseHelpers(undefined), []);
   assert.deepEqual(parseHelpers([helper({ line: undefined, taskId: "t_1" })]), [{ id: "helper-a", name: "Summary", line: "", state: "running", taskId: "t_1" }]);
+  assert.deepEqual(parseHelpers([helper({ url: "https://example.com/acme/pull/12", extra: "dropped" })]), [{ ...helper(), url: "https://example.com/acme/pull/12" }], "url kept, other fields dropped");
+  assert.deepEqual(parseHelpers([helper({ url: null })]), [helper()], "null is none");
+  assert.equal((parseHelpers([helper({ url: "https://example.com/" + "x".repeat(1980) })]) as any[]).length, 1, "2000 characters");
   const twenty = Array.from({ length: 20 }, (_, i) => helper({ id: `h${i}` }));
   assert.equal((parseHelpers(twenty) as any[]).length, 20);
   for (const [v, why] of [
@@ -94,6 +97,11 @@ test("lines and helpers: trimmed to one line, within their limits, nothing cut",
     [[helper({ line: "x".repeat(121) })], /longer than 120/],
     [[helper({ state: "busy" })], /state is running, waiting, done, failed, stopped/],
     [[helper({ taskId: 3 })], /taskId/],
+    [[helper({ url: "http://example.com/report" })], /helper 1's url is an https address/],
+    [[helper({ url: "javascript:alert(1)" })], /url is an https address/],
+    [[helper({ url: "not a url" })], /url is an https address/],
+    [[helper({ url: 7 })], /url is an https address/],
+    [[helper({ url: "https://example.com/" + "x".repeat(1981) })], /url is an https address/],
     [[null], /is \{ id/],
   ] as const)
     assert.match((parseHelpers(v) as any).error ?? "", why, JSON.stringify(v).slice(0, 80));
@@ -207,6 +215,16 @@ test("a status message: posted as the agent, changed in place, only by its servi
     const back = await s.service("PATCH", `/api/service/status/${mid}`, { helpers: [helper({ id: "helper-b", name: "Outline", state: "running" })] });
     assert.equal(back.json.helpers[0].request, "background");
     assert.equal(back.json.line, "I'm reading section 4 of 10", "line unchanged when not given");
+    // a done helper's url: stored and returned, and kept when the service sends it again
+    const url = "https://example.com/acme/example-app/pull/12";
+    const linked = await s.service("PATCH", `/api/service/status/${mid}`, { helpers: [helper({ id: "helper-b", name: "Outline", state: "done", url })] });
+    assert.equal(linked.status, 200, JSON.stringify(linked.json));
+    assert.deepEqual(linked.json.helpers[0], { id: "helper-b", name: "Outline", line: "Reading section 3", state: "done", url, request: "background" });
+    const again = await s.service("PATCH", `/api/service/status/${mid}`, { line: "I'm nearly done", helpers: [helper({ id: "helper-b", name: "Outline", state: "done", url })] });
+    assert.equal(again.json.helpers[0].url, url);
+    assert.equal((await s.service("GET", `/api/service/status/${mid}`)).json.helpers[0].url, url);
+    assert.equal((await s.service("PATCH", `/api/service/status/${mid}`, { helpers: [helper({ url: "http://example.com/x" })] })).status, 400, "not https");
+    await s.service("PATCH", `/api/service/status/${mid}`, { line: "I'm reading section 4 of 10", helpers: [helper({ id: "helper-b", name: "Outline", state: "running" })] });
 
     // nothing changed: no event
     events.length = 0;
@@ -227,6 +245,11 @@ test("a status message: posted as the agent, changed in place, only by its servi
     assert.equal((await post(s.chat.id, { ...ok, line: " " })).status, 400);
     assert.equal((await post(s.chat.id, { ...ok, helpers: Array.from({ length: 21 }, (_, i) => helper({ id: `h${i}` })) })).status, 400);
     assert.equal((await post(s.chat.id, { ...ok, helpers: [helper({ taskId: "t_none" })] })).status, 400, "a task not in the chat");
+    const withUrl = await post(s.chat.id, { ...ok, helpers: [helper({ state: "done", url: "https://example.com/acme/report" })] });
+    assert.equal(withUrl.status, 201);
+    assert.equal((await s.service("GET", `/api/service/status/${withUrl.json.messageId}`)).json.helpers[0].url, "https://example.com/acme/report");
+    for (const bad of ["ftp://example.com/x", "example.com/x", "https://example.com/" + "x".repeat(2000)])
+      assert.equal((await post(s.chat.id, { ...ok, helpers: [helper({ url: bad })] })).status, 400, bad.slice(0, 40));
     assert.equal((await post(s.chat.id, { ...ok, planId: "plan_none" })).status, 400, "a plan not in the chat");
     assert.equal((await post(s.elsewhere.id, ok)).status, 404);
     assert.equal((await post(s.chat.id, { ...ok, agent: "writer" })).status, 403);

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Agent voice in a chat's thread (web/src/agentvoice.ts, server/src/agentvoice.ts): a status message as
-// the agent's own, with its helpers and their Stop, and a service's note as the agent.
+// the agent's own, with its helpers, their links and their Stop, and a service's note as the agent.
 import { useMemo, useState, type ReactNode } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, tintVars } from "./ui.tsx";
-import { helperControls, helperStateLabel, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
+import { helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
 import "../agentvoice.css";
 
 /**
@@ -61,8 +61,20 @@ function StatusMessage({ m }: { m: Message }) {
               {view.rows.map((h) => (
                 <li key={h.id}>
                   <span className={"voice-state " + h.state}>{helperStateLabel(h)}</span>
-                  <b>{h.name}</b>
-                  {h.line && <span className="voice-hline">{h.line}</span>}
+                  <b>{helperHref(h) ? <a href={helperHref(h)} target="_blank" rel="noopener noreferrer">{h.name}</a> : h.name}</b>
+                  {h.line && (
+                    <span className="voice-hline">
+                      {linkParts(h.line).map((p, i) =>
+                        p.url ? (
+                          <a key={i} href={p.url} target="_blank" rel="noopener noreferrer">
+                            {p.text}
+                          </a>
+                        ) : (
+                          p.text
+                        ),
+                      )}
+                    </span>
+                  )}
                   {helperControls(h, view.done) && (
                     <span className="voice-ctl">
                       <button className="linkbtn" disabled={busy === h.id} title={`Stop ${h.name}`} onClick={() => stop(h)}>

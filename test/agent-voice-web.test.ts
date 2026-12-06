@@ -3,7 +3,7 @@
 // and that with it off every message shows as before. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentVoiceOn, helperControls, helperStateLabel, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -77,4 +77,26 @@ test("a status message's rows: every helper is a row, controls only while runnin
   for (const s of ["failed", "stopped"] as const) assert.equal(helperControls({ state: s }, false), false, s);
   assert.deepEqual(view.rows.map(helperStateLabel), ["working", "waiting", "working", "stopping", "done"]);
   assert.deepEqual(statusView(undefined), { line: "", done: false, rows: [] });
+});
+
+test("a helper's links: its url on its name, and each http(s) address in its line", () => {
+  assert.equal(statusView({ helpers: [{ id: "a", name: "Lookup", line: "", state: "done", url: "https://example.com/r" }] }).rows[0].url, "https://example.com/r", "statusView keeps url");
+  assert.equal(helperHref({ url: "https://example.com/r" }), "https://example.com/r");
+  for (const url of [undefined, "", "http://example.com/r", "javascript:alert(1)", "not a url"]) assert.equal(helperHref({ url }), undefined, String(url));
+
+  assert.deepEqual(linkParts("See https://example.com/acme/pull/12 for the draft"), [
+    { text: "See " },
+    { text: "https://example.com/acme/pull/12", url: "https://example.com/acme/pull/12" },
+    { text: " for the draft" },
+  ]);
+  assert.deepEqual(linkParts("Done: https://example.com/acme/report."), [{ text: "Done: " }, { text: "https://example.com/acme/report", url: "https://example.com/acme/report" }, { text: "." }], "a trailing period isn't part of it");
+  assert.deepEqual(linkParts("(draft at http://example.com/x)"), [{ text: "(draft at " }, { text: "http://example.com/x", url: "http://example.com/x" }, { text: ")" }], "nor a closing parenthesis");
+  assert.deepEqual(linkParts("https://example.com/a and https://example.com/b"), [
+    { text: "https://example.com/a", url: "https://example.com/a" },
+    { text: " and " },
+    { text: "https://example.com/b", url: "https://example.com/b" },
+  ]);
+  assert.deepEqual(linkParts("Reading section 3"), [{ text: "Reading section 3" }], "no address");
+  assert.deepEqual(linkParts(""), []);
+  assert.deepEqual(linkParts("javascript:alert(1) and <b>x</b>"), [{ text: "javascript:alert(1) and <b>x</b>" }], "javascript: isn't linked; the rest stays text");
 });
