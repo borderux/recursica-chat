@@ -6,6 +6,8 @@
 .voice-helpers { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
 .voice-helpers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .voice-helpers b { font-weight: 600; }
+.voice-out { color: var(--ink-3); text-decoration: none; font-size: 12.5px; }
+.voice-out:hover { color: var(--ink); }
 .voice-hline { color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
 .voice-state { font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--sleep-soft); color: var(--ink-3); }
 .voice-state.running { background: var(--working-soft); color: var(--working); }

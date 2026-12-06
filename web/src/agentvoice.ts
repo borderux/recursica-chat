@@ -5,13 +5,17 @@
 //
 // With it on:
 // - a `status` message is the agent's own: its line, then a row per helper, with Stop while the
-//   helper runs or waits; a helper's name links to its url, and any http(s) address in its line is a link;
+//   helper runs or waits; a helper's name opens its card on the board when it names one (taskId), else
+//   links to its url; with both, the url is a small link after the name; any http(s) address in its line
+//   is a link;
 // - the plan card a status message names (meta.planId) is hidden in the chat: the board keeps its tasks;
 // - a service's note that names an agent (meta.agent) is shown as that agent, small;
 // - the server's "hasn't picked this one up yet" note is the agent's, in the first person;
 // - a quiet line (meta.quiet), a service's note or an agent's hand-off for other services, is hidden,
 //   and sends no notification (store.tsx).
 // With it off, or on an older server that doesn't say, every one of them shows as before.
+
+import { boardUrl, NO_FILTERS } from "./board.ts";
 
 export type HelperState = "running" | "waiting" | "done" | "failed" | "stopped";
 export interface StatusHelper {
@@ -52,7 +56,11 @@ export function statusView(meta: Record<string, any> | undefined): { line: strin
 /** Whether a helper's row offers Stop: while it runs or waits, the message isn't done and no stop is asked. */
 export const helperControls = (h: Pick<StatusHelper, "state" | "request">, done: boolean) => !done && (h.state === "running" || h.state === "waiting") && h.request !== "stop";
 
-/** A helper's url to link its name to: an https address, else none. */
+/** A helper's card on the board, to open from its name: the address of the task its row stands for, else none. */
+export const helperCard = (h: Pick<StatusHelper, "taskId">): string | undefined =>
+  typeof h.taskId === "string" && h.taskId.trim() ? boardUrl({ ...NO_FILTERS, allDone: false }, h.taskId.trim()) : undefined;
+
+/** A helper's url: an https address, else none. Its name links to it when the row has no card. */
 export const helperHref = (h: Pick<StatusHelper, "url">): string | undefined => (webAddress(h.url, ["https:"]) ? h.url : undefined);
 
 const webAddress = (s: unknown, protocols = ["https:", "http:"]) => {

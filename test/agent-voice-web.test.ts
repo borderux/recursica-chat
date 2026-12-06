@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { agentVoiceOn, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -79,6 +79,13 @@ test("a status message's rows: every helper is a row, controls only while runnin
   for (const s of ["failed", "stopped"] as const) assert.equal(helperControls({ state: s }, false), false, s);
   assert.deepEqual(view.rows.map(helperStateLabel), ["working", "waiting", "working", "stopping", "done"]);
   assert.deepEqual(statusView(undefined), { line: "", done: false, rows: [] });
+});
+
+test("a helper's card: its name opens the task its row stands for, on the board", () => {
+  assert.equal(statusView({ helpers: [{ id: "a", name: "List screen states", line: "", state: "done", taskId: "t1" }] }).rows[0].taskId, "t1", "statusView keeps taskId");
+  assert.equal(helperCard({ taskId: "t1" }), "/board?task=t1");
+  assert.equal(helperCard({ taskId: "t 1/2" }), "/board?task=t%201%2F2", "the id is encoded");
+  for (const taskId of [undefined, "", "  ", 12 as unknown as string]) assert.equal(helperCard({ taskId }), undefined, String(taskId));
 });
 
 test("a helper's links: its url on its name, and each http(s) address in its line", () => {
