@@ -3,7 +3,7 @@
 // and that with it off every message shows as before. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentVoiceOn, backgroundLine, helperControls, helperStateLabel, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -57,7 +57,7 @@ test("quiet lines: a quiet note or hand-off is hidden and notifies no one with t
   assert.deepEqual(voiceOf(msg("status", { quiet: true, line: "I'm drafting" }), plans, true), { as: "status" }, "only notes and text messages are quiet");
 });
 
-test("a status message's rows: backgrounded helpers collapse, controls only while running or waiting", () => {
+test("a status message's rows: every helper is a row, controls only while running or waiting and no stop asked", () => {
   const view = statusView({
     line: "I'm reading section 3 of 10",
     done: false,
@@ -70,13 +70,33 @@ test("a status message's rows: backgrounded helpers collapse, controls only whil
     ],
   });
   assert.equal(view.line, "I'm reading section 3 of 10");
-  assert.deepEqual(view.rows.map((h) => h.id), ["a", "d", "e"]);
-  assert.equal(view.background, 2);
-  assert.equal(backgroundLine(view.background), "2 in the background");
-  assert.deepEqual(view.rows.map((h) => helperControls(h, false)), [true, false, false], "none once a stop is asked, none on a done helper");
+  assert.deepEqual(view.rows.map((h) => h.id), ["a", "b", "c", "d", "e"], "a helper backgrounded through the API is an ordinary row");
+  assert.deepEqual(view.rows.map((h) => helperControls(h, false)), [true, true, true, false, false], "none once a stop is asked, none on a done helper");
   assert.equal(helperControls({ state: "waiting" }, false), true);
   assert.equal(helperControls({ state: "running" }, true), false, "a done message has no controls");
   for (const s of ["failed", "stopped"] as const) assert.equal(helperControls({ state: s }, false), false, s);
-  assert.deepEqual(view.rows.map(helperStateLabel), ["working", "stopping", "done"]);
-  assert.deepEqual(statusView(undefined), { line: "", done: false, rows: [], background: 0 });
+  assert.deepEqual(view.rows.map(helperStateLabel), ["working", "waiting", "working", "stopping", "done"]);
+  assert.deepEqual(statusView(undefined), { line: "", done: false, rows: [] });
+});
+
+test("a helper's links: its url on its name, and each http(s) address in its line", () => {
+  assert.equal(statusView({ helpers: [{ id: "a", name: "Lookup", line: "", state: "done", url: "https://example.com/r" }] }).rows[0].url, "https://example.com/r", "statusView keeps url");
+  assert.equal(helperHref({ url: "https://example.com/r" }), "https://example.com/r");
+  for (const url of [undefined, "", "http://example.com/r", "javascript:alert(1)", "not a url"]) assert.equal(helperHref({ url }), undefined, String(url));
+
+  assert.deepEqual(linkParts("See https://example.com/acme/pull/12 for the draft"), [
+    { text: "See " },
+    { text: "https://example.com/acme/pull/12", url: "https://example.com/acme/pull/12" },
+    { text: " for the draft" },
+  ]);
+  assert.deepEqual(linkParts("Done: https://example.com/acme/report."), [{ text: "Done: " }, { text: "https://example.com/acme/report", url: "https://example.com/acme/report" }, { text: "." }], "a trailing period isn't part of it");
+  assert.deepEqual(linkParts("(draft at http://example.com/x)"), [{ text: "(draft at " }, { text: "http://example.com/x", url: "http://example.com/x" }, { text: ")" }], "nor a closing parenthesis");
+  assert.deepEqual(linkParts("https://example.com/a and https://example.com/b"), [
+    { text: "https://example.com/a", url: "https://example.com/a" },
+    { text: " and " },
+    { text: "https://example.com/b", url: "https://example.com/b" },
+  ]);
+  assert.deepEqual(linkParts("Reading section 3"), [{ text: "Reading section 3" }], "no address");
+  assert.deepEqual(linkParts(""), []);
+  assert.deepEqual(linkParts("javascript:alert(1) and <b>x</b>"), [{ text: "javascript:alert(1) and <b>x</b>" }], "javascript: isn't linked; the rest stays text");
 });

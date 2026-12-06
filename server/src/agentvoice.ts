@@ -20,16 +20,18 @@
 // - POST /api/service/chats/:id/status { agent, line, helpers?, planId? } → 201 { messageId }. A message
 //   by the agent, kind `status`, body = its line, meta { line, helpers, planId?, done: false }: one line
 //   per piece of work that changes in place, with the helpers working on it listed under it.
-//     line: 1 to 200 characters. helpers: 0 to 20 of { id, name, line, state, taskId? }: id 1 to 64 of
-//     [A-Za-z0-9_.-], unique in the message; name 1 to 60 characters; line 0 to 120; state running,
-//     waiting, done, failed or stopped; taskId a task in that chat. planId: a plan with tasks in that
-//     chat. Whitespace runs become one space and ends are trimmed; anything else is 400, nothing is cut.
+//     line: 1 to 200 characters. helpers: 0 to 20 of { id, name, line, state, taskId?, url? }: id 1 to 64
+//     of [A-Za-z0-9_.-], unique in the message; name 1 to 60 characters; line 0 to 120; state running,
+//     waiting, done, failed or stopped; taskId a task in that chat; url an https address of at most 2000
+//     characters, what the helper produced (the web app links the row to it). planId: a plan with tasks
+//     in that chat. Whitespace runs become one space and ends are trimmed; anything else is 400, nothing
+//     is cut. Other fields on a helper are dropped.
 // - PATCH /api/service/status/:messageId { line?, helpers?, done? } → 200 with the status body. Only the
 //   service that posted it, in a chat it still sees (404 otherwise). helpers replaces the list
 //   wholesale; each helper's request (below) is kept by its id across replacements. Sends
 //   `message_updated` when something changed.
 // - GET /api/service/status/:messageId → 200 the status body:
-//   { messageId, line, done, helpers: [{ id, name, line, state, taskId?, request? }] }.
+//   { messageId, line, done, helpers: [{ id, name, line, state, taskId?, url?, request? }] }.
 // - POST /api/service/chats/:id/handoffs { agent, text } → 201 { messageId, to }. A hand-off from the
 //   agent to other agents in the chat, quiet: stored and routed exactly as the agent's own post
 //   (services.ts's post, meta { quiet: true, service }, a new goal), so each agent it @mentions gets it
@@ -80,6 +82,7 @@ export const MAX_LINE = 200;
 export const MAX_HELPERS = 20;
 export const MAX_HELPER_NAME = 60;
 export const MAX_HELPER_LINE = 120;
+export const MAX_HELPER_URL = 2000;
 export const HELPER_STATES = ["running", "waiting", "done", "failed", "stopped"] as const;
 export const HELPER_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 export type HelperState = (typeof HELPER_STATES)[number];
@@ -90,6 +93,7 @@ export interface Helper {
   line: string;
   state: HelperState;
   taskId?: string;
+  url?: string;
   request?: HelperRequest;
 }
 /** A helper that has finished takes no request. */
@@ -114,6 +118,16 @@ export function parseText(v: unknown, what: string, min: number, max: number): s
   return t;
 }
 
+/** Whether v is an https address of at most MAX_HELPER_URL characters. */
+function httpsUrl(v: unknown): boolean {
+  if (typeof v !== "string" || v.length > MAX_HELPER_URL) return false;
+  try {
+    return new URL(v).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** The helpers of a status message, checked; or the reason they're refused. Their task ids aren't checked here. */
 export function parseHelpers(v: unknown): Helper[] | { error: string } {
   if (v === undefined || v === null) return [];
@@ -123,7 +137,7 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
   const seen = new Set<string>();
   for (const [i, h] of v.entries()) {
     const at = `helper ${i + 1}`;
-    if (!h || typeof h !== "object" || Array.isArray(h)) return { error: `${at} is { id, name, line, state, taskId? }` };
+    if (!h || typeof h !== "object" || Array.isArray(h)) return { error: `${at} is { id, name, line, state, taskId?, url? }` };
     if (typeof h.id !== "string" || !HELPER_ID.test(h.id)) return { error: `${at}'s id is 1 to 64 of letters, digits, _ . and -` };
     if (seen.has(h.id)) return { error: `${at}'s id ${h.id} is used twice` };
     seen.add(h.id);
@@ -136,6 +150,10 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
     if (h.taskId !== undefined && h.taskId !== null) {
       if (typeof h.taskId !== "string" || !h.taskId) return { error: `${at}'s taskId is a task's id` };
       helper.taskId = h.taskId;
+    }
+    if (h.url !== undefined && h.url !== null) {
+      if (!httpsUrl(h.url)) return { error: `${at}'s url is an https address` };
+      helper.url = h.url;
     }
     out.push(helper);
   }
@@ -212,6 +230,7 @@ function statusBody(app: App, mid: string): { messageId: string; line: string; d
   const helpers: Helper[] = (m.meta.helpers ?? []).map((h: Helper) => {
     const out: Helper = { id: h.id, name: h.name, line: h.line, state: h.state };
     if (h.taskId) out.taskId = h.taskId;
+    if (h.url) out.url = h.url;
     if (h.request) out.request = h.request;
     return out;
   });

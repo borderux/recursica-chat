@@ -15,6 +15,5 @@
 .voice-ctl { margin-left: auto; display: inline-flex; gap: 10px; font-size: 12.5px; }
 .voice-ctl .linkbtn { color: var(--ink-3); }
 .voice-ctl .linkbtn:disabled { opacity: .5; cursor: default; }
-.voice-bg { margin-top: 6px; font-size: 12.5px; color: var(--ink-3); }
 .voice-note > .av { --s: 28px; }
 .voice-note .bub { font-size: 13.5px; padding: 6px 12px; color: var(--ink-2); }
