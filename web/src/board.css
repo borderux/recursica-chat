@@ -52,6 +52,10 @@
 .bt-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .bt select.bt-select { height: 34px; width: 150px; font-size: 13.5px; padding: 0 30px 0 12px; border-radius: 10px; background-position: right 9px center; cursor: pointer; }
 .bt .board-progress { font-size: 13px; justify-self: start; }
+/* who answered what, and that the agent is on it (ui/taskquestions.tsx AnsweredLine) */
+.board-answered, .bt-answered { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.board-answered > svg, .bt-answered > svg { flex: none; margin-top: 2px; color: var(--done); }
+.bt-answered { font-size: 13px; }
 .overlay:has(> .modal > .modal-b > .bt) > .modal > .modal-f a.btn { text-decoration: none; }
 .bt-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 18px; align-items: center; margin: 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .bt-facts dt { color: var(--ink-3); font-size: 13px; }

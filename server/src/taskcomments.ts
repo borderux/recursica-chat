@@ -28,8 +28,9 @@
 //   Agents' own tools don't ask questions.
 // - A person who sees the task answers: POST /api/tasks/:id/comments/:cid/answer { choice }. The answer
 //   is a comment from that person, its body the choice's label. It sends task_comment for the answer,
-//   then for the question (now with its answer), then task. It doesn't change the task's status and
-//   wakes no one: the service reads the answer with its comments route.
+//   then for the question (now with its answer), then task. It wakes no one: the service reads the
+//   answer with its comments route. A task at Needs you with no other question waiting goes to Working
+//   at once; a choice marked `note: true` waits for the person's next comment first (taskanswered.ts).
 // - An answer is deleted like any comment, and the question stays answered. A deleted question loses
 //   its choices with its body, and can't be answered.
 // - The task JSON gains openQuestions (services.ts task()): its questions that aren't answered or deleted.
@@ -48,6 +49,7 @@ import { personHandle } from "./profile.ts";
 import { forService } from "./verifieddomain.ts";
 import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRolesField, rolesForService } from "./workroles.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
+import { moveOnAnswer } from "./taskanswered.ts";
 
 export const MAX_COMMENT = 4000;
 export const MIN_CHOICES = 2;
@@ -58,6 +60,8 @@ const CHOICE_VALUE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export interface Choice {
   value: string;
   label: string;
+  /** The choice waits for the person's next comment, such as what to change (taskanswered.ts). Absent otherwise. */
+  note?: true;
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
 type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
@@ -122,7 +126,8 @@ export function parseCommentBody(raw: unknown): string {
 /**
  * A question's choices from a request: 2 to 6 of { value, label }. A value is 1 to 40 of a-z, 0-9 and
  * "-", starting with a letter or digit, and unique in the question; a label is 1 to 80 characters after
- * trimming. Throws a 400 that says what's wrong.
+ * trimming. `note: true` marks a choice that waits for the person's next comment; `note` absent or
+ * false, an ordinary one. Throws a 400 that says what's wrong.
  */
 export function parseChoices(raw: unknown): Choice[] {
   if (!Array.isArray(raw)) throw new CommentRefusal(400, "choices must be a list of { value, label }");
@@ -136,7 +141,8 @@ export function parseChoices(raw: unknown): Choice[] {
     const label = typeof c.label === "string" ? c.label.trim() : "";
     if (!label) throw new CommentRefusal(400, `choice ${n}'s label is empty`);
     if (label.length > MAX_CHOICE_LABEL) throw new CommentRefusal(400, `choice ${n}'s label is ${label.length} characters, over ${MAX_CHOICE_LABEL}`);
-    out.push({ value: c.value, label });
+    if (c.note !== undefined && typeof c.note !== "boolean") throw new CommentRefusal(400, `choice ${n}'s note must be true or false`);
+    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}) });
   });
   return out;
 }
@@ -256,13 +262,17 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles) VALUES(?,?,?,?,?,?,?,?)")
     .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles);
+  // the comment a note choice waited for: the task goes on (taskanswered.ts)
+  const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
+  if (noteFor) moveOnAnswer(app, taskId, noteFor, at);
   return announce(app, taskId, cid);
 }
 
 /**
  * Answers a question on a task, as a person: once. The answer is a comment from the person, its body
  * the choice's label. The caller has checked the person sees the task. Sends task_comment for the
- * answer and for the question, then task. Changes nothing else: not the task's status, and no agent wakes.
+ * answer and for the question, then task. When no other question waits, a task at Needs you goes to
+ * Working at once (taskanswered.ts), unless the choice waits for a note. No agent wakes.
  */
 export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now()): TaskComment {
   table(app.db);
@@ -292,7 +302,26 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     questionId,
     picked.value,
   );
+  // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts)
+  if (!picked.note && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
   return announce(app, taskId, cid, questionId);
+}
+
+/**
+ * The answer a person's comment (`commentId`) is the note for, or undefined: the task's latest question
+ * is answered with a note choice, no question waits, and this is the first comment a person wrote after
+ * that answer.
+ */
+function waitedNote(db: DB, taskId: string, commentId: string): string | undefined {
+  if (openQuestionsOf(db, taskId) > 0) return undefined;
+  const q = db.prepare("SELECT id, choices FROM task_comments WHERE task_id = ? AND choices IS NOT NULL AND deleted_at IS NULL ORDER BY rowid DESC LIMIT 1").get(taskId) as any;
+  const a = q ? answerRowOf(db, q.id) : undefined;
+  if (!a || !storedChoices(q.choices)?.find((c) => c.value === a.choice)?.note) return undefined;
+  const c = db.prepare("SELECT rowid AS r FROM task_comments WHERE id = ?").get(commentId) as any;
+  const between = db
+    .prepare("SELECT 1 FROM task_comments WHERE task_id = ? AND author_type = 'user' AND answer_to IS NULL AND choices IS NULL AND rowid > (SELECT rowid FROM task_comments WHERE id = ?) AND rowid < ? LIMIT 1")
+    .get(taskId, a.id, c.r);
+  return between ? undefined : a.id;
 }
 
 /**

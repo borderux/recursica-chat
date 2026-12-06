@@ -9,19 +9,22 @@
 // agent runs is the agent's to move. A person may cancel it, answer it in its chat when it needs them
 // (the Answer box posts an @mention there), and reopen it once it's finished. When a question with
 // buttons waits on it, the yellow box shows that question and its buttons instead (ui/taskcomments.tsx
-// QuestionBox), never a second, free-text answer.
+// QuestionBox), never a second, free-text answer. An answer leaves Needs you at once (the server:
+// server/src/taskanswered.ts), and the window then says who answered what and that the agent is on it.
+// A choice that waits for a note (such as "Ask for a change") opens a note box, posted as a comment; the
+// free-text Answer box shows only when the agent asked an open question.
 //
 // Which tasks it shows: GET /api/tasks, the same rule as the board. A task the person can't see, or
 // one that's gone or archived, shows "not found", and nothing of it.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, type Task } from "../api.ts";
+import { api, type Task, type TaskComment } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, UserAv, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { FileChips, TaskAttach, useTaskFiles } from "../ui/files.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
 import { QuestionBox, TaskComments, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
-import { needsYouBox, openQuestion } from "../needsyou.ts";
-import { hasOpenQuestion } from "../ui/taskquestions.tsx";
+import { needsYouBox } from "../needsyou.ts";
+import { AnsweredLine } from "../ui/taskquestions.tsx";
 import { useMyRoles } from "../ui/workroles.tsx";
 import { mayAnswer } from "../workroles.ts";
 import { progressLine, showsWorking } from "../taskprogress.ts";
@@ -87,27 +90,76 @@ function ReopenButton({ t, className, onError }: { t: Task; className: string; o
 }
 
 /**
- * The yellow box of a task that needs its person. A question with buttons waiting on it: that question
- * and its buttons; once it's answered, the same question under "Answered by", until the agent moves the
- * task on. No question: the Answer box. While a waiting question's comments load, nothing, never the
- * Answer box. `onQuestion` tells the window which question the box shows.
+ * The yellow box of a task that needs its person (needsyou.ts needsYouBox). A question with buttons
+ * waiting on it: that question and its buttons; answered, the same question under "Answered by". An
+ * answer that waits for a note: the note box. The Answer box only when the agent asked an open
+ * question. While the comments load, nothing. `onQuestion` tells the window which question the box shows.
  */
 function NeedsYouBox({ t, handle, name, onQuestion }: { t: Task; handle: string; name: string; onQuestion: (id: string) => void }) {
   const { list, setList, load } = useTaskComments(t.id);
-  const [shown, setShown] = useState("");
   // a question this person may answer first (work roles, ui/workroles.tsx)
   const myRoles = useMyRoles();
   const mine = (c: { workRoles?: string[] }) => mayAnswer(c, myRoles);
-  const open = openQuestion(list, mine);
-  const box = needsYouBox(list, shown, hasOpenQuestion(t), mine);
-  const q = box && "question" in box ? box.question : undefined;
-  useEffect(() => {
-    if (open && open.id !== shown) setShown(open.id);
-  }, [open, shown]);
+  const box = needsYouBox(list, mine);
+  const q = box && "question" in box ? box.question : box && "note" in box ? box.note : undefined;
   useEffect(() => onQuestion(q?.id ?? ""), [q?.id, onQuestion]);
-  if (q) return <QuestionBox q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} />;
+  const merge = (x: TaskComment) => setList((l) => mergeComment(l ?? [], x));
+  if (box && "note" in box) return <NoteBox t={t} q={box.note} name={name} onPosted={merge} />;
+  if (q) return <QuestionBox q={q} name={name} onAnswered={merge} reload={() => void load()} />;
   if (!box) return null;
   return <AnswerBox t={t} handle={handle} name={name} />;
+}
+
+/**
+ * An answer that waits for the person's note, such as what to change: the note goes on the task as a
+ * comment, and the agent goes on (server/src/taskanswered.ts).
+ */
+function NoteBox({ t, q, name, onPosted }: { t: Task; q: TaskComment; name: string; onPosted: (c: TaskComment) => void }) {
+  const { me, fail } = useStore();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const a = q.answer!;
+  const label = q.choices?.find((c) => c.value === a.choice)?.label ?? a.choice;
+  const by = a.by.type === "user" && a.by.id === me.id ? "You" : a.by.name || "Someone";
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    const body = text.trim();
+    if (!body || busy) return;
+    setBusy(true);
+    api
+      .post<{ comment: TaskComment }>(`/api/tasks/${t.id}/comments`, { body })
+      .then((r) => {
+        setText("");
+        onPosted(r.comment);
+      })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <form className="bt-answer" onSubmit={send} data-note-for={q.id}>
+      <label className="bt-h" htmlFor={`note-${t.id}`}>
+        {by} picked "{label}". Tell {name} more
+      </label>
+      <textarea
+        id={`note-${t.id}`}
+        className="input"
+        rows={3}
+        value={text}
+        placeholder={`What should ${name} do?`}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(e);
+        }}
+      />
+      <div className="bt-answer-f">
+        <span className="small muted">{name} goes on once it's sent. It's kept as a comment on the task.</span>
+        <button className="btn primary sm" disabled={!text.trim() || busy}>
+          <Icon n="send" size="sm" />
+          Send
+        </button>
+      </div>
+    </form>
+  );
 }
 
 /** A task that needs its person: the answer goes to its chat, to the agent, and the agent moves the task. */
@@ -386,6 +438,7 @@ export function TaskModal(props: TaskModalProps) {
           <p className="small muted bt-note">{t.status === "needs_you" ? `${runner.name} runs this task: answer it below, or cancel it.` : `${runner.name} runs this task: you can cancel it, not move it.`}</p>
         )}
         {runner && finished && !refused && <p className="small muted bt-note">Reopen it to have {runner.name} redo it.</p>}
+        {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}
         {line && <div className="board-progress"><WithTimes text={line} /></div>}
         {runner && t.status === "needs_you" && <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} onQuestion={setAbove} />}
         <TaskSettings t={t} />

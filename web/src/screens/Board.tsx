@@ -16,7 +16,7 @@ import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, filterCount, 
 import { PlanMenu } from "../ui/planmenu.tsx";
 import { TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
-import { QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
+import { AnsweredLine, QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
 import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { WithTimes } from "../ui/localtime.tsx";
@@ -301,6 +301,7 @@ function Card(props: { t: Task; onOpen: () => void }) {
           {t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
       )}
+      {t.status === "working" && <AnsweredLine t={t} agentName={a?.name} className="board-answered" />}
       {line && (
         <div className="board-progress">
           <WithTimes text={line} />

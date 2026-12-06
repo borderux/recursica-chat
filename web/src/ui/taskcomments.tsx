@@ -77,9 +77,10 @@ export function useTaskComments(taskId: string) {
 export function QuestionBox({ q, name, onAnswered, reload }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const { agent } = useStore();
   const a = q.author.type === "agent" ? agent(q.author.id) : undefined;
-  // a question for work roles this person doesn't hold names them (ui/workroles.tsx)
+  // a question for work roles this person doesn't hold names them (ui/workroles.tsx); one answered
+  // already asks nothing more
   const mine = useMyRoles();
-  const heading = needsLine(name, q, mine);
+  const heading = q.answer ? `Answered. ${name} goes on from here.` : needsLine(name, q, mine);
   return (
     <section className="bt-answer bt-question" aria-label={heading} data-open-question={q.id}>
       <div className="bt-h">{heading}</div>
