@@ -308,7 +308,7 @@ function Card(props: { t: Task; onOpen: () => void }) {
   // one label for what the task needs: a waiting question's says it, so the progress line ("awaiting
   // approval") would only say it again
   const need = questionNeed(t);
-  const line = need ? "" : t.stopped ? t.stopped.summary : progressLine(t);
+  const line = need || t.stopped ? "" : progressLine(t);
   // a question waiting on it: its title heads the card, so two cards that need people read apart
   const title = (t.status === "needs_you" && t.openQuestion?.title) || t.title;
   return (
@@ -332,9 +332,8 @@ function Card(props: { t: Task; onOpen: () => void }) {
         </span>
         <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{title}</b>
       </div>
-      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.stopped || t.retrying?.waiting) && (
+      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.retrying?.waiting) && (
         <div className="board-marks">
-          <StoppedMark t={t} />
           <WaitingMark t={t} name={a?.name ?? "the agent"} />
           <QuestionMark t={t} />
           {t.status === "checking" && <span className="status working">Checking</span>}
@@ -342,6 +341,7 @@ function Card(props: { t: Task; onOpen: () => void }) {
           {t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
       )}
+      <StoppedMark t={t} />
       {t.status === "working" && <AnsweredLine t={t} agentName={a?.name} className="board-answered" />}
       {line && (
         <div className="board-progress">

@@ -41,8 +41,11 @@ const columnOf = (id: string) => page.evaluate((id) => document.querySelector(`[
 const waitColumn = (id: string, col: string, what: string) => waitFor(async () => (await columnOf(id)) === col, what, 10_000, 100);
 const focusedCard = () => page.evaluate(() => document.activeElement?.getAttribute("data-task") ?? "");
 const statusValue = () => page.$eval(`${DIALOG} select[aria-label="Status"]`, (e) => (e as HTMLSelectElement).value);
-const shot = async (name: string) => {
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `board-task-${name}.png`) as `${string}.png` });
+const shot = async (name: string, sel = "") => {
+  if (!SHOTS) return;
+  const path = join(SHOTS, `board-task-${name}.png`) as `${string}.png`;
+  const el = sel ? await page.$(sel) : null;
+  await (el ? el.screenshot({ path }) : page.screenshot({ path }));
 };
 const openCard = async (id: string) => {
   await page.click(`[data-task="${id}"] .board-card-t b`);
@@ -334,17 +337,23 @@ test("live: a change on the server reaches the open task, and an archived one sa
   await waitClosed("closed");
 });
 
-test("a task its agent stopped: Stopped, one plain sentence, the reason in the details, and Try again once; the click clears the stop, Waiting for its agent, then In progress or Stopped again", async () => {
+test("a task its agent stopped: Stopped, one plain sentence, then why, in the red box on its card and in its window, and Try again once; the click clears the stop, Waiting for its agent, then In progress or Stopped again", async () => {
   stopTask(h.app, ids.frame, { summary: "The frame couldn't be built: its check failed three times.", reason: "frame check: 3 of 3 runs failed (type error in Header.tsx)", retry: "map landing-page-20261206" });
   const t = h.app.svc.task(ids.frame);
   h.app.svc.bus.emitEvent({ type: "task", chatId: t.chatId, task: t });
   await waitFor(async () => /Stopped/.test(await page.$eval(`[data-task="${ids.frame}"]`, (e) => (e as HTMLElement).innerText).catch(() => "")), "the card's mark", 10_000, 100);
   assert.equal(await columnOf(ids.frame), "todo", "out of Needs you");
+  // the card: the red box, its sentence, then why, the label tied to the reason
+  const cardBox = await page.$eval(`[data-task="${ids.frame}"] [data-stopped-card]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim());
+  assert.equal(cardBox, "Stopped The frame couldn't be built: its check failed three times. Why it stopped frame check: 3 of 3 runs failed (type error in Header.tsx)");
+  const label = (e: Element) => document.getElementById(e.getAttribute("aria-labelledby") ?? "")?.textContent;
+  assert.equal(await page.$eval(`[data-task="${ids.frame}"] [data-stopped-card] [role="group"]`, label), "Why it stopped");
   await openCard(ids.frame);
   await page.waitForSelector(`${DIALOG} [data-stopped]`, { timeout: 10_000 });
   const box = await page.$eval(`${DIALOG} [data-stopped]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim());
-  assert.equal(box, "Stopped The frame couldn't be built: its check failed three times. Try again");
-  assert.match(await dialogText(), /Why it stopped\s*frame check: 3 of 3 runs failed \(type error in Header\.tsx\)/);
+  assert.equal(box, "Stopped The frame couldn't be built: its check failed three times. Why it stopped frame check: 3 of 3 runs failed (type error in Header.tsx) Try again");
+  assert.equal(await page.$eval(`${DIALOG} [data-stopped] [role="group"]`, label), "Why it stopped");
+  assert.doesNotMatch(await page.$eval(`${DIALOG} .bt-facts`, (e) => (e as HTMLElement).innerText), /Why it stopped|frame check/, "not again in the details");
   assert.equal(await page.$$(`${DIALOG} .bt-answer`).then((l) => l.length), 0, "no Answer box");
   await page.click(`${DIALOG} [data-try-again]`);
   await waitFor(() => lastMessage(ids.launch)?.body === "@designer map landing-page-20261206", "the request in the chat, from the person", 10_000, 100);
@@ -372,10 +381,39 @@ test("a task its agent stopped: Stopped, one plain sentence, the reason in the d
   const s2 = h.app.svc.task(ids.frame);
   h.app.svc.bus.emitEvent({ type: "task", chatId: s2.chatId, task: s2 });
   await page.waitForSelector(`${DIALOG} [data-stopped] [data-try-again]`, { timeout: 10_000 });
-  assert.equal((await page.$eval(`${DIALOG} [data-stopped]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), "Stopped I couldn't start: the analysis is already running. Try again");
+  assert.equal((await page.$eval(`${DIALOG} [data-stopped]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), "Stopped I couldn't start: the analysis is already running. Why it stopped a run of the same study is under way Try again");
   assert.equal(await page.$$(`${DIALOG} [data-retrying]`).then((l) => l.length), 0);
-  assert.match(await dialogText(), /Why it stopped\s*a run of the same study is under way/);
+  assert.doesNotMatch(await page.$eval(`${DIALOG} .bt-facts`, (e) => (e as HTMLElement).innerText), /Why it stopped/);
   await shot("try-again-stopped-again");
+  await page.keyboard.press("Escape");
+  await waitClosed("closed");
+});
+
+test("a long reason: cut to three lines on the card, whole and wrapped in the window's red box", async () => {
+  const reason = Array.from({ length: 24 }, (_, i) => `check ${i + 1} of 24: the build of the frame failed in Header.tsx at line ${40 + i}, a type error in its props.`)
+    .join("\n")
+    .slice(0, 2000);
+  stopTask(h.app, ids.frame, { summary: "The frame couldn't be built: its check failed three times.", reason, retry: "map landing-page-20261206" });
+  const t = h.app.svc.task(ids.frame);
+  h.app.svc.bus.emitEvent({ type: "task", chatId: t.chatId, task: t });
+  const CARD = `[data-task="${ids.frame}"] [data-stopped-card] .bt-reason`;
+  await waitFor(async () => (await page.$eval(CARD, (e) => e.textContent).catch(() => "")) === reason, "the long reason on the card", 10_000, 100);
+  const onCard = await page.$eval(CARD, (e) => ({ lines: Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)), cut: e.scrollHeight > e.clientHeight + 1 }));
+  assert.ok(onCard.cut, "cut short on the card");
+  assert.ok(onCard.lines <= 3, `at most three lines on the card (${onCard.lines})`);
+  await shot("stopped-card", `[data-task="${ids.frame}"]`);
+  await openCard(ids.frame);
+  const WIN = `${DIALOG} [data-stopped] .bt-reason`;
+  await page.waitForSelector(WIN, { timeout: 10_000 });
+  const inWindow = await page.$eval(WIN, (e) => ({
+    text: (e as HTMLElement).innerText,
+    whole: e.scrollHeight <= e.clientHeight + 1,
+    inside: e.getBoundingClientRect().right <= e.closest("[data-stopped]")!.getBoundingClientRect().right,
+  }));
+  assert.equal(inWindow.text, reason, "the whole reason, its lines kept");
+  assert.ok(inWindow.whole, "not cut in the window");
+  assert.ok(inWindow.inside, "wrapped inside the red box");
+  await shot("stopped-window");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 });

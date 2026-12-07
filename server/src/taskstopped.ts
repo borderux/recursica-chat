@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A task an agent stopped on a failure: its card says "Stopped", one plain sentence says what went wrong,
-// the full reason sits in its details, and a "Try again" button asks the agent to pick up, so nobody
-// types a command. It never waits in Needs you with an empty answer box.
+// "Why it stopped" gives the full reason under it, and a "Try again" button asks the agent to pick up,
+// so nobody types a command. It never waits in Needs you with an empty answer box.
 //
 // - Storage: one table of its own, never upstream's: task_stopped, one row per task, the latest stop.
 //   Each new stop replaces the row.
 // - PUT /api/service/tasks/:id/stopped, for a task of an agent the service drives (chatIds, as for the
 //   service's comments): { summary, reason?, retry? }.
 //   - summary: one plain sentence for people, 1 to MAX_SUMMARY characters, one line.
-//   - reason: the full reason, for the details, at most MAX_REASON characters.
+//   - reason: the full reason, under the sentence, at most MAX_REASON characters.
 //   - retry: what the agent is asked when a person clicks "Try again", as the message the person would
 //     write without the @mention, such as "map week-plan-20261206", at most MAX_RETRY characters, one
 //     line. Without it, the card has no button.
