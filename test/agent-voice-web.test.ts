@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { agentVoiceOn, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, helperCard, shownLine, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -131,4 +131,13 @@ test("a status row's time markers show in the reader's zone, as everywhere else,
   assert.ok(!html.includes("{time:"), html);
   assert.match(html, /^Approved by @person-a, <time class="local-time" dateTime="2026-12-06T20:43:04Z" title="[^"]+">[^<]+<\/time>\. See <a href="https:\/\/example\.com\/acme\/pull\/12" target="_blank" rel="noopener noreferrer">https:\/\/example\.com\/acme\/pull\/12<\/a>$/, html);
   assert.equal(await renderVoiceText("Reading {time:2026-13-40T99:00Z}"), "Reading {time:2026-13-40T99:00Z}", "a marker that isn't a real time stays as written");
+});
+
+test("a status line while the work goes on: an ellipsis in place of its full stop, none after its own mark; done, as written", () => {
+  assert.deepEqual(shownLine("I'm waiting for a person to approve the map.", false), { text: "I'm waiting for a person to approve the map", ellipsis: true });
+  assert.deepEqual(shownLine("I'm mapping the week plan", false), { text: "I'm mapping the week plan", ellipsis: true });
+  assert.deepEqual(shownLine("Can you check the frame?", false), { text: "Can you check the frame?", ellipsis: false });
+  assert.deepEqual(shownLine("Still going…", false), { text: "Still going…", ellipsis: false });
+  assert.deepEqual(shownLine("", false), { text: "", ellipsis: false });
+  assert.deepEqual(shownLine("I finished the map.", true), { text: "I finished the map.", ellipsis: false });
 });
