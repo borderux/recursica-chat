@@ -4,6 +4,9 @@
 .bt-stopped .bt-h { color: var(--blocked); }
 .bt-stopped-why { margin: 0; }
 .bt-stopped-state { margin: 0; color: var(--ink-2); }
+.bt-retrying { display: grid; gap: 6px; }
+.bt-retrying-waiting { background: var(--waiting-soft); border-radius: 14px; padding: 12px 14px; }
+.bt-retrying-waiting .bt-h { color: var(--waiting); }
 .stopped-mark { background: var(--blocked-soft); color: var(--blocked); }
 .bt-facts .bt-reason { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 @media (max-width: 600px) {

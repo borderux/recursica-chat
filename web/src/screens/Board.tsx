@@ -18,7 +18,7 @@ import { TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
 import { AnsweredLine, QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
-import { StoppedMark } from "../ui/stoppedbox.tsx";
+import { StoppedMark, WaitingMark } from "../ui/stoppedbox.tsx";
 import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { WithTimes } from "../ui/localtime.tsx";
@@ -332,9 +332,10 @@ function Card(props: { t: Task; onOpen: () => void }) {
         </span>
         <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{title}</b>
       </div>
-      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.stopped) && (
+      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.stopped || t.retrying?.waiting) && (
         <div className="board-marks">
           <StoppedMark t={t} />
+          <WaitingMark t={t} name={a?.name ?? "the agent"} />
           <QuestionMark t={t} />
           {t.status === "checking" && <span className="status working">Checking</span>}
           {t.status === "cancelled" && <span className="status off">Cancelled</span>}

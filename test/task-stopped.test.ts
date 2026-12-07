@@ -88,7 +88,7 @@ test("a service stops a task: To do, not Needs you; one sentence, the full reaso
   }
 });
 
-test("Try again posts the retry in the chat as the person, once, and the service gets the request", async () => {
+test("Try again posts the retry in the chat as the person, once, and the service gets the request; the stop clears at once, it waits for its agent, then In progress or Stopped again", async () => {
   const h = await startApp();
   try {
     const s = await seed(h);
@@ -99,12 +99,30 @@ test("Try again posts the retry in the chat as the person, once, and the service
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.equal(r.json.message.body, "@designer map week-plan-20261206");
     assert.equal(r.json.message.authorId, s.b.id, "from the person who clicked");
-    assert.deepEqual(r.json.task.stopped.retried.by, { type: "user", id: s.b.id, name: "Person B" });
+    // the click clears the stop at once: no "Stopped", no sentence, no reason; it waits for its agent, in To do
+    assert.equal(r.json.task.stopped, null, "the stop is gone");
+    assert.equal(r.json.task.status, "todo");
+    assert.deepEqual(r.json.task.retrying, { by: { type: "user", id: s.b.id, name: "Person B" }, at: r.json.task.retrying.at, waiting: true });
     const again = await s.a.c.post(`/api/tasks/${s.task.id}/retry`, {});
     assert.equal(again.status, 409, "the first click counts");
     assert.equal(again.json.error, "Someone asked to try again already.");
     const req = await s.service("GET", "/api/service/requests");
     assert.ok(req.json.requests.some((x: any) => x.agent === "designer" && x.text === "@designer map week-plan-20261206"), "the service gets it as a request");
+
+    // the agent starts: In progress, no longer waiting; the line saying who asked stays
+    h.app.svc.updateTask(s.task.id, { status: "working" });
+    assert.equal(h.app.svc.task(s.task.id).stopped, null);
+    assert.equal(h.app.svc.task(s.task.id).retrying.waiting, false);
+    assert.equal(h.app.svc.task(s.task.id).retrying.by.id, s.b.id);
+    // it can't go on: it stops again, with its reason, and the card is Stopped again with Try again
+    assert.equal((await s.service("PUT", `/api/service/tasks/${s.task.id}/stopped`, { ...STOP, summary: "I couldn't start: the analysis is already running." })).status, 200);
+    assert.equal(h.app.svc.task(s.task.id).stopped.summary, "I couldn't start: the analysis is already running.");
+    assert.equal(h.app.svc.task(s.task.id).retrying, null, "the last click is cleared");
+    assert.equal((await s.a.c.post(`/api/tasks/${s.task.id}/retry`, {})).status, 200, "Try again works again");
+    // done: nothing more to say
+    h.app.svc.updateTask(s.task.id, { status: "done" });
+    assert.equal(h.app.svc.task(s.task.id).retrying, null);
+    h.app.svc.updateTask(s.task.id, { status: "todo" });
 
     // a stop with no retry has no button, and the route says so
     assert.equal((await s.service("PUT", `/api/service/tasks/${s.task.id}/stopped`, { summary: "The research isn't reviewed yet." })).status, 200);
