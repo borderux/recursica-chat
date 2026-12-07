@@ -59,3 +59,8 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* a question's details for the agent's team: folded away, plain text with its lines kept */
+.q-details { margin-top: 4px; }
+.q-details summary { cursor: pointer; color: var(--ink-3); width: fit-content; }
+.q-details-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-3); }

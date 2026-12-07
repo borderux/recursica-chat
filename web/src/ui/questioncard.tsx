@@ -15,6 +15,8 @@
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
 // first one counts, and both show it. Once answered, the chosen row says it once: who chose it, by
 // name, and when. The agent's own line after it says only what's new.
+// - the question's details, when the agent gave some: what its team reads (a check's score, ids), folded
+//   away under "Details" at the bottom, as plain text;
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
 import { useId, useRef, useState, type FormEvent } from "react";
@@ -223,6 +225,13 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
         <div className="small wr-refused" role="alert">
           {refused}
         </div>
+      )}
+      {/* what the agent's team reads (scores, ids): folded away, as plain text, never needed to answer */}
+      {q.details && (
+        <details className="q-details" data-question-details>
+          <summary className="small">Details</summary>
+          <div className="small q-details-text">{q.details}</div>
+        </details>
       )}
     </section>
   );

@@ -46,6 +46,9 @@
 // - A service's question may take `title` (one line, at most MAX_QUESTION_TITLE characters, about the
 //   question itself) and `ownAnswer: true` (people may answer in their own words), kept in two more
 //   nullable columns, title and own_answer. Neither goes on a comment without choices.
+// - A service's question may take `details`: what its team reads and a person answering needs not, such
+//   as a check's score and ids (at most MAX_QUESTION_DETAILS characters, lines kept), kept in one more
+//   nullable column, details. The card folds it away under "Details". Not on a comment without choices.
 // - A choice may take `description` (what it leads to, at most MAX_CHOICE_DESCRIPTION characters), and
 //   one choice may be `recommended: true` with its `reason` (one line, at most MAX_REASON characters).
 //   The value "own" is kept for an answer in the person's own words.
@@ -85,6 +88,8 @@ export const MAX_CHOICE_DESCRIPTION = 400;
 export const MAX_REASON = 200;
 /** A choice's `decided`: the decision, one sentence that stands alone. */
 export const MAX_DECIDED = 300;
+/** A question's `details`, folded away under its card: for the team, never what a person needs to answer. */
+export const MAX_QUESTION_DETAILS = 1000;
 /** The value an answer in the person's own words is kept with: no choice may use it. */
 export const OWN = "own";
 const CHOICE_VALUE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -125,6 +130,8 @@ export interface TaskComment {
   title?: string;
   /** On a question: people may answer in their own words. */
   ownAnswer?: true;
+  /** On a question: what its team reads, folded away under the card's "Details". */
+  details?: string;
   /** On a question for some work roles (workroles.ts): the roles that may answer it. Absent otherwise. */
   workRoles?: string[];
 }
@@ -145,7 +152,7 @@ function table(db: DB): void {
   CREATE INDEX IF NOT EXISTS task_comments_task ON task_comments(task_id, created_at);`);
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -208,6 +215,16 @@ export function parseChoices(raw: unknown): Choice[] {
   return out;
 }
 
+/** A question's details from a request: undefined, or text of 1 to MAX_QUESTION_DETAILS characters, its lines kept. Throws a 400. */
+export function parseQuestionDetails(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") throw new CommentRefusal(400, "details must be text");
+  const t = raw.replace(/\r\n?/g, "\n").trim();
+  if (!t) return undefined;
+  if (t.length > MAX_QUESTION_DETAILS) throw new CommentRefusal(400, `a question's details are ${t.length} characters, over ${MAX_QUESTION_DETAILS}`);
+  return t;
+}
+
 /** A question's title from a request: undefined, or one line of 1 to MAX_QUESTION_TITLE characters. Throws a 400. */
 export function parseQuestionTitle(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
@@ -262,6 +279,7 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
     ...(choices && r.title ? { title: r.title } : {}),
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
+    ...(choices && r.details ? { details: r.details } : {}),
   };
 }
 
@@ -351,7 +369,7 @@ function announce(app: App, taskId: string, ...commentIds: string[]): TaskCommen
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const choices = rawChoices === undefined ? null : parseChoices(rawChoices);
@@ -359,12 +377,13 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   // a question card's title, and whether people may answer in their own words: questions only
   const title = parseQuestionTitle(card.title);
   if (card.ownAnswer !== undefined && card.ownAnswer !== null && typeof card.ownAnswer !== "boolean") throw new CommentRefusal(400, "ownAnswer must be true or false");
-  if (!choices && (title !== undefined || card.ownAnswer === true)) throw new CommentRefusal(400, "title and ownAnswer are for a question, with choices");
+  const details = parseQuestionDetails(card.details);
+  if (!choices && (title !== undefined || card.ownAnswer === true || details !== undefined)) throw new CommentRefusal(400, "title, ownAnswer and details are for a question, with choices");
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
   const cid = id("tcm_");
   app.db
-    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer) VALUES(?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null);
+    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
   if (noteFor) moveOnAnswer(app, taskId, noteFor, at);
@@ -557,7 +576,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details") };
       return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card)) }, 201);
     });
   });
