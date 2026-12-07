@@ -38,7 +38,7 @@ Autonomy sets what an agent may do inside its sandbox without asking. You set it
 | `act` (default) | Does it, then tells me | Edits, commands, moves and other actions run without asking when the agent has a Docker sandbox. Deletes still ask. With the `local` sandbox everything that changes something asks. |
 | `auto` | Fully on its own | Never asks inside the sandbox. |
 
-How it works: the engine sends an ACP permission request for each tool call that needs one. Reads, searches, fetches and thinking are always allowed. For the rest, CircleChat applies the agent's autonomy level. When it needs a person, it posts an approval card in the chat and in **Needs you**, with three answers:
+How it works: the engine sends an ACP permission request for each tool call that needs one. Reads, searches, fetches and thinking are always allowed. For the rest, CircleChat applies the agent's autonomy level. When it needs a person, it posts an approval card in the chat, with three answers:
 
 - **Approve once**
 - **Always for this agent**: the engine is told to allow this kind of call from now on.

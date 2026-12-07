@@ -189,7 +189,7 @@ test("the app reconnects and catches up: the store uses keepConnected, each open
   assert.match(store, /keepConnected\(/);
   assert.match(store, /up: \(\) => \{\s*setUp\(true\);\s*openRef\.current\(\);/);
   assert.match(store, /const online = useSocket\(true, reloadAll\)/);
-  for (const f of ["screens/Chats.tsx", "screens/Agent.tsx", "screens/Tasks.tsx", "screens/Needs.tsx", "screens/Memory.tsx", "ui/files.tsx"]) assert.match(src(f), /e\.type === "hello"/, f);
+  for (const f of ["screens/Chats.tsx", "screens/Agent.tsx", "screens/Tasks.tsx", "ui/needsyoubadge.tsx", "screens/Memory.tsx", "ui/files.tsx"]) assert.match(src(f), /e\.type === "hello"/, f);
 });
 
 test("the app shows it's reconnecting, and a page loaded while the server is down keeps trying", () => {

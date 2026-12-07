@@ -125,7 +125,7 @@ Each tool of a connection has a policy:
 | Policy | What happens |
 |---|---|
 | Allow | The call runs. |
-| Ask | An approval card appears in the chat and in **Needs you**. The call waits for an answer. |
+| Ask | An approval card appears in the chat. The call waits for an answer. |
 | Block | The call is refused. The agent is told to ask a person or an admin. |
 | Off | MCP tools only: the agent can't see the tool at all. |
 

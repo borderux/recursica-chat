@@ -28,12 +28,12 @@ test("columns: 2.0's six states in four columns, and where a dropped card goes",
 });
 
 test("the board's address: filters in the query string, the default Done window left out", () => {
-  assert.equal(writeQuery({ agent: "", chat: "", person: "", plan: "", group: "", allDone: false }), "");
-  const q = { agent: "a_1", chat: "c_1", person: "u_1", plan: "plan_1", group: "pg_1", allDone: true };
+  assert.equal(writeQuery({ agent: "", chat: "", person: "", plan: "", group: "", column: "", allDone: false }), "");
+  const q = { agent: "a_1", chat: "c_1", person: "u_1", plan: "plan_1", group: "pg_1", column: "needs_you" as const, allDone: true };
   const s = writeQuery(q);
-  assert.equal(s, "?agent=a_1&chat=c_1&person=u_1&plan=plan_1&group=pg_1&done=all");
+  assert.equal(s, "?agent=a_1&chat=c_1&person=u_1&plan=plan_1&group=pg_1&column=needs_you&done=all");
   assert.deepEqual(readQuery(s), q, "it reads back the same");
-  assert.deepEqual(readQuery("?chat=c_2&done=recent"), { agent: "", chat: "c_2", person: "", plan: "", group: "", allDone: false });
+  assert.deepEqual(readQuery("?chat=c_2&done=recent"), { agent: "", chat: "c_2", person: "", plan: "", group: "", column: "", allDone: false });
   assert.equal(filterCount(readQuery("?chat=c_2&plan=p&done=all")), 2, "the Done window isn't a filter");
 });
 

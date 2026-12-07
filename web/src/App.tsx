@@ -7,7 +7,6 @@ import { Icon, UserAv } from "./ui/ui.tsx";
 import { Sprite } from "./ui/Sprite.tsx";
 import { AuthScreen } from "./screens/Auth.tsx";
 import { ChatsScreen } from "./screens/Chats.tsx";
-import { NeedsScreen } from "./screens/Needs.tsx";
 import { TasksScreen } from "./screens/Tasks.tsx";
 import { BoardScreen } from "./screens/Board.tsx";
 import { MemoryScreen } from "./screens/Memory.tsx";
@@ -17,6 +16,8 @@ import { SettingsScreen } from "./screens/Settings.tsx";
 import { SearchScreen } from "./screens/Search.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
 import { PlanGroupNaming } from "./ui/plangroupnaming.tsx";
+import { NeedsRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
+import { NEEDS_YOU_BOARD } from "./board.ts";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
@@ -111,16 +112,16 @@ function Routes() {
     case "chats":
       body = <ChatsScreen chatId={b} info={params.get("info") === "1"} />;
       break;
-    case "needs":
+    case "needs": // old links: questions live on the Board's cards now (ui/needsyoubadge.tsx)
       rail = "needs";
-      body = <NeedsScreen id={b} />;
+      body = <NeedsRedirect id={b} />;
       break;
     case "tasks":
       rail = "tasks";
       body = <TasksScreen chatId={b} />;
       break;
     case "board":
-      rail = "board";
+      rail = params.get("column") === "needs_you" ? "needs" : "board";
       body = <BoardScreen search={q ?? ""} />;
       break;
     case "memory":
@@ -155,7 +156,8 @@ function Routes() {
 }
 
 function Shell({ rail, children }: { rail: string; children: ReactNode }) {
-  const { go, pending, chats, me, who } = useStore();
+  const { go, chats, me, who } = useStore();
+  const needsYou = useNeedsYouCount();
   const lowCredits = useLowCredits();
   const [noteHidden, setNoteHidden] = useState(false);
   const unread = chats.filter((c) => c.unread && c.members.some((m) => m.type === "user" && m.id === me.id)).length;
@@ -189,7 +191,7 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
       <RailFrame>
         <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>
         {item("chats", "chat", "Chats", "/chats", unread)}
-        {item("needs", "inbox", "Needs you", "/needs", pending.length)}
+        {item("needs", "inbox", "Needs you", NEEDS_YOU_BOARD, needsYou)}
         {item("tasks", "board", "Tasks", "/tasks")}
         {item("board", "layers", "Board", "/board")}
         {item("memory", "memory", "Memory", "/memory")}
