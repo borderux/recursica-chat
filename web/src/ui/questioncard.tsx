@@ -13,7 +13,8 @@
 //   nothing opens or shows what's in them;
 // - for a person who may not answer (work roles), the options without any button, and who may.
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
-// first one counts, and both show it. Once answered, the chosen row is marked with who chose it.
+// first one counts, and both show it. Once answered, the chosen row says it once: who chose it, and
+// when. The agent's own line after it says only what's new.
 // The record of every question and its answer, under the details, is QuestionRecord.
 import { useId, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
@@ -151,7 +152,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
                       {busy && picking === c.value ? "Uploading…" : "Choose files"}
                     </button>
                   )}
-                  {chosen && <span className="small q-by">Chosen by {answerer(ans!.by)}</span>}
+                  {chosen && <AnsweredBy words="Chosen by" by={answerer(ans!.by)} at={ans!.at} />}
                 </th>
                 <td>
                   {c.description ?? ""}
@@ -183,7 +184,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
                 <label className="q-name" htmlFor={ownId}>
                   {ans ? "Their own answer" : "Add my own answer"}
                 </label>
-                {ans && <span className="small q-by">By {answerer(ans.by)}</span>}
+                {ans && <AnsweredBy words="By" by={answerer(ans.by)} at={ans.at} />}
               </th>
               <td>
                 {ans ? (
@@ -217,11 +218,10 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
           }}
         />
       )}
-      {ans && (
-        <div className="small q-state" aria-live="polite">
-          Answered by <b>{answerer(ans.by)}</b> <LocalTime ms={ans.at} iso={new Date(ans.at).toISOString()} kind="time" />. {name} goes on from here.
-        </div>
-      )}
+      {/* the answer, said once: on its row; this only tells a screen reader that it's in */}
+      <div className="q-live" aria-live="polite">
+        {ans ? `Answered by ${answerer(ans.by)}.` : ""}
+      </div>
       {refused && !ans && (
         <div className="small wr-refused" role="alert">
           {refused}
@@ -276,5 +276,14 @@ export function QuestionRecord({ list }: { list: TaskComment[] | null }) {
         })}
       </ol>
     </section>
+  );
+}
+
+/** Under the answer's row, the one place the card says it: who answered, and when. */
+function AnsweredBy({ words, by, at }: { words: string; by: string; at: number }) {
+  return (
+    <span className="small q-by" data-answered-by>
+      {words} <b>{by}</b> <LocalTime ms={at} iso={new Date(at).toISOString()} kind="time" />
+    </span>
   );
 }
