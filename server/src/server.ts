@@ -11,6 +11,7 @@ import { allowedOrigins, originProblem } from "./origin.ts";
 import { isDeactivated } from "./deactivate.ts";
 import { eventFor } from "./eventfilter.ts";
 import { titledStatic } from "./pagetitle.ts";
+import { appProxy } from "./appproxy.ts";
 
 function readBody(req: IncomingMessage, limit = 2_000_000): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -70,6 +71,7 @@ export function createHttpServer(app: App): HttpServer {
   const serveStatic = titledStatic(staticHandler(join(REPO_ROOT, "web", "dist"))); // CIRCLECHAT_ENVIRONMENT_LABEL (pagetitle.ts)
   // CIRCLECHAT_PUBLIC_URL (see origin.ts); a bad value stops the server here
   const origins = allowedOrigins();
+  const apps = appProxy(app.db); // CIRCLECHAT_APPS, /apps/<name>/ (appproxy.ts); a bad value stops the server here
   const refusal = (req: IncomingMessage, socket = false) =>
     originProblem(
       { method: req.method ?? "GET", socket, origin: req.headers.origin, secFetchSite: req.headers["sec-fetch-site"] as string | undefined, host: req.headers.host, cookie: req.headers.cookie },
@@ -101,6 +103,7 @@ export function createHttpServer(app: App): HttpServer {
       }
       if (url.startsWith("/api/") || url === "/sso" || url.startsWith("/sso?") || url.startsWith("/auth/google/")) return apiListener(req, res);
       if (url === "/healthz") return void res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+      if (apps(req, res)) return;
       const f = serveStatic(url);
       if (!f) return void res.writeHead(404, { "content-type": "text/plain" }).end("Web app not built. Run: npm run build");
       res

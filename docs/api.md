@@ -261,6 +261,30 @@ A separate listener, only with `CIRCLECHAT_GATEWAY_PORT` set (see [Configuration
 | GET | `/gateway/agents/:handle/tasks/:id` | | `{ on }`: true when the agent created the task or is assigned to it. |
 | POST | `/gateway/tasks/:id/cloud-switch` | `{ n, reason }` | The only write. `n`: a whole number from 1, the gateway's count of moves for the task; `reason`: `stalled` or `cloud_from_start`; no other fields. 201 when recorded: a system line in the task's chat, with the server's text, and the `task` event. 200 `{ duplicate: true }` when that `n` is already recorded, and nothing changes. 400 for a bad body, 404 for no such task, 409 for a done, cancelled or archived task. |
 
+## Internal apps
+
+With `CIRCLECHAT_APPS` set (see [Configuration](configuration.md)), the server serves each named app at `/apps/<name>/`, by forwarding to the app's loopback address. The source is `server/src/appproxy.ts`.
+
+| Request | Answer |
+|---|---|
+| Any method but GET or HEAD | 405, `allow: GET, HEAD`. |
+| Not signed in (no session cookie or `Authorization: Bearer`, or an ended one) | A page request (its `accept` names `text/html`) is redirected (302) to `/`, the sign-in page. Anything else: 401 `{ "error": "Please sign in" }`. |
+| A deactivated person's session | 403. |
+| A person with no [work role](#work-roles) | 403, with a plain reason. |
+| A name that isn't set | 404, after the checks above, so no one who can't open an app learns its name. With no apps set, every `/apps/*` is 404. |
+| `/apps/<name>` without the slash | 302 to `/apps/<name>/`, query kept. |
+| A `..` segment in the path, once decoded (`%2e%2e`, `%2f`, a backslash), or a path that can't be decoded | 400. |
+| Otherwise | Forwarded to `<target><rest of the path><query>`, and the answer streamed back. |
+
+What the app gets: the request's headers without `cookie`, `authorization`, any `x-circlechat-*` header, `x-forwarded-prefix` and hop-by-hop headers, with these added:
+
+- `x-circlechat-user-id`: the person's id.
+- `x-circlechat-user-handle`: their username.
+- `x-circlechat-work-roles`: their work roles, each percent-encoded (`encodeURIComponent`), comma-separated, such as `Reviewer,Role%20A`.
+- `x-forwarded-prefix`: `/apps/<name>`, for an app that writes absolute links.
+
+What the person gets: the app's status and headers, without `set-cookie` and hop-by-hop headers, plus `x-content-type-options: nosniff`. A `location` on the app's own address, or relative to it, is rewritten under `/apps/<name>/`; one anywhere else is refused with 502, so the app can't send people off the server. When the app isn't reachable: 502. When nothing comes from the app for 30 seconds: 504, or, once the answer has started, it's cut off.
+
 ## Integrations
 
 | Method | Path | Role | Body or query | Notes |
