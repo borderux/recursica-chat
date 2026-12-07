@@ -19,7 +19,7 @@
 .q-own { display: grid; gap: 8px; justify-items: end; }
 .q-own textarea.input { min-height: 56px; }
 .q-own-text { margin: 0; white-space: pre-wrap; }
-.q-state { color: var(--ink-2); }
+.q-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* the badge: its reason only in a tooltip, on hover, on focus or on a tap */
 .q-rec-wrap { position: relative; display: inline-flex; }
 .q-rec { font: inherit; font-size: 11px; font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 0; cursor: help; background: var(--accent-soft); color: var(--accent); }
