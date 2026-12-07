@@ -41,6 +41,7 @@ import { registerTaskComments } from "./taskcomments.ts";
 import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
 import { registerArchiveOnly } from "./archiveonly.ts";
 import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
+import { registerChatStory } from "./chatstory.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
@@ -584,6 +585,7 @@ export function buildApi(app: App): Hono<Env> {
     else svc.addMember(chat.id, type, mid);
     return c.json({ chat: svc.chat(chat.id) });
   });
+  registerChatStory(api, app, canSee); // a chat's status messages, for its Story panel (chatstory.ts)
   api.get("/api/chats/:id/messages", (c) => {
     const chat = canSee(c.get("user"), c.req.param("id"));
     const before = c.req.query("before") ? Number(c.req.query("before")) : undefined;

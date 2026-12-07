@@ -15,6 +15,7 @@ import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { useAgentVoice } from "../ui/agentvoice.tsx";
+import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import {
@@ -369,6 +370,12 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const threadRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const readTimer = useRef<number | undefined>(undefined);
+  // the Story panel (ui/storypanel.tsx): beside the chat in place of Info, and its jump to a message
+  const [story, setStory] = useState(false);
+  const jump = useStoryJump({ chatId, msgs, setMsgs, setMore, threadRef, stick });
+  useEffect(() => {
+    if (info) setStory(false);
+  }, [info]);
 
   const markRead = useCallback(() => {
     clearTimeout(readTimer.current);
@@ -478,6 +485,14 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
             </div>
           </div>
           <div className="right">
+            <StoryButton
+              show={agentsHere.length > 0}
+              open={story}
+              onClick={() => {
+                setStory((s) => !s);
+                if (info) go(`/chats/${chatId}`);
+              }}
+            />
             <WatchButton chatId={chat.id} agents={agentsHere} />
             <button className="btn icon ghost" aria-label="Tasks" title="Tasks" onClick={() => go(`/tasks/${chatId}`)}>
               <Icon n="board" />
@@ -547,6 +562,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         )}
       </div>
       {info && <GroupInfo chat={chat} onClose={() => go(`/chats/${chatId}`)} />}
+      {story && !info && <StoryPanel chatId={chat.id} onJump={jump} onClose={() => setStory(false)} />}
     </>
   );
 }

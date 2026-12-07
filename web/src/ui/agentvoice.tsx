@@ -103,7 +103,7 @@ function StatusMessage({ m }: { m: Message }) {
     }
   };
   return (
-    <div className="m gap voice-status" style={tintVars(a)}>
+    <div className="m gap voice-status" style={tintVars(a)} data-mid={m.id}>
       <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} />
       <div className="stackm">
         <span className="name">{a.name}</span>
