@@ -1134,7 +1134,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
           >
             <Icon n="at" />
           </button>
-          <button className="round" aria-label="Attach files" title="Attach a PDF, .txt or .md file" onClick={() => picker.current?.click()}>
+          <button className="round" aria-label="Attach files" title="Attach a PDF, .txt, .md, .zip, .json or .css file" onClick={() => picker.current?.click()}>
             <Icon n="file" />
           </button>
           <button className="round send" aria-label="Send" onClick={send} disabled={sending || (!text.trim() && !files.length)}>

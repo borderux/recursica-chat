@@ -182,6 +182,13 @@ export interface Task {
   planGroupId?: string;
 }
 /** A comment on a task (server/src/taskcomments.ts): plain text; a deleted one has no body. */
+/** A file a question was answered with (server/src/designfiles.ts). */
+export interface AnswerFile {
+  id: string;
+  name: string;
+  size: number;
+  sha256: string;
+}
 export interface TaskComment {
   id: string;
   taskId: string;
@@ -190,9 +197,9 @@ export interface TaskComment {
   createdAt: number;
   deleted: boolean;
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
-  choices?: { value: string; label: string; note?: true; description?: string; recommended?: true; reason?: string }[] | null;
-  /** On an answer in the person's own words, `choice` is "own" and `text` holds it. */
-  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; at: number; text?: string } | null;
+  choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string }[] | null;
+  /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
+  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; at: number; text?: string; files?: AnswerFile[] } | null;
   /** On a question: its short title, and whether people may answer in their own words. */
   title?: string;
   ownAnswer?: true;
