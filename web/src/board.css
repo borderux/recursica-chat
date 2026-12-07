@@ -148,3 +148,7 @@
 .bt-next .i { color: var(--waiting); }
 /* the comments, apart from the question and its answer */
 .bt > .tc { border-top: 1px solid var(--line); padding-top: 14px; }
+
+/* one column chosen (?column=…, the rail's Needs you icon): it keeps a card's width, not a quarter of the screen */
+.board-cols.board-one { grid-template-columns: minmax(260px, 440px); }
+@media (max-width: 600px) { .board-one .board-col { flex-basis: 100%; } }

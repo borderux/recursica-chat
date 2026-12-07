@@ -13,7 +13,7 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
-import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, filterCount, groupOfPlan, planMenu, readQuery, readTask, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
+import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, filterCount, groupOfPlan, planMenu, readQuery, readTask, shownColumns, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
 import { PlanMenu } from "../ui/planmenu.tsx";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
@@ -158,8 +158,8 @@ export function BoardScreen({ search }: { search: string }) {
           </button>
         </div>
       ) : (
-        <div className="board-cols" role="list" aria-label="Task board">
-          {COLUMNS.map((col) => {
+        <div className={"board-cols" + (q.column ? " board-one" : "")} role="list" aria-label="Task board">
+          {shownColumns(q).map((col) => {
             const list = tasks.filter((t) => col.statuses.includes(t.status));
             return (
               <section
@@ -184,7 +184,7 @@ export function BoardScreen({ search }: { search: string }) {
                   {list.map((t) => (
                     <Card key={t.id} t={t} showChat={!q.chat} onOpen={() => openTask(t.id)} />
                   ))}
-                  {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : "Nothing here"}</div>}
+                  {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : col.key === "needs_you" && q.column ? "Nothing needs you right now" : "Nothing here"}</div>}
                 </div>
               </section>
             );
@@ -245,7 +245,7 @@ export function BoardScreen({ search }: { search: string }) {
   );
 }
 
-type FilterKey = "agent" | "chat" | "person";
+type FilterKey = "agent" | "chat" | "person" | "column";
 
 /** The filter menus: inline on a wide screen, stacked in the sheet on a phone. The last is the plan menu (ui/planmenu.tsx). */
 function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: BoardData | null; onChange: (p: Partial<BoardQuery>) => void; labelled?: boolean }) {
@@ -260,6 +260,7 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
     ["agent", "Agent", "All agents", byName(o.agents.map((id) => [id, agent(id)?.name ?? "An agent"]))],
     ["chat", "Chat", "All chats", byName(o.chats.map((id) => [id, chatName(id)]))],
     ["person", "Person", "Everyone", byName(o.people.map((id) => [id, who(id)]))],
+    ["column", "Column", "All columns", COLUMNS.map((c) => [c.key, c.label])],
   ];
   // plan groups newest first, then the plans in none, as the server orders them, each plan with its agent and start
   const plans = planMenu(data?.planGroups ?? [], o.plans, data?.plans ?? {}, data?.planInfo ?? {}, (id) => agent(id)?.name ?? "An agent", dayLabel);

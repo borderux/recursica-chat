@@ -806,7 +806,7 @@ export async function decide(id: string, decision: "allow_once" | "allow_always"
 }
 
 function ApprovalCard({ m, ap }: { m: Message; ap?: Approval }) {
-  const { user, fail, go, toast, isAdmin, who } = useStore();
+  const { user, fail, toast, isAdmin, who } = useStore();
   const [busy, setBusy] = useState(false);
   const state = (m.meta.state as Approval["state"]) ?? ap?.state ?? "pending";
   const d = ap?.detail ?? {};
@@ -856,9 +856,6 @@ function ApprovalCard({ m, ap }: { m: Message; ap?: Approval }) {
             )}
             <button className="btn sm ghost" disabled={busy} onClick={() => act("deny")}>
               Deny
-            </button>
-            <button className="btn sm ghost" style={{ marginLeft: "auto" }} onClick={() => go(`/needs/${m.meta.approvalId}`)}>
-              Details
             </button>
           </>
         ) : (

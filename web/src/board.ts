@@ -51,19 +51,30 @@ export interface BoardQuery {
   plan: string;
   /** a plan group's id: the tasks of its plans */
   group: string;
+  /** one column only, or "" for all four (the rail's Needs you icon opens the board at "needs_you") */
+  column: ColumnKey | "";
   /** every done and cancelled task, not only the last 14 days */
   allDone: boolean;
 }
-const KEYS = ["agent", "chat", "person", "plan", "group"] as const;
+const KEYS = ["agent", "chat", "person", "plan", "group", "column"] as const;
 
 /** Every filter off (the Done window stays as it is). */
-export const NO_FILTERS = { agent: "", chat: "", person: "", plan: "", group: "" } as const;
+export const NO_FILTERS = { agent: "", chat: "", person: "", plan: "", group: "", column: "" } as const;
 
-/** The board's filters from its address: /board?agent=…&chat=…&person=…&plan=…&group=…&done=all */
+/** A column's key from an address, or "" for none or one the board doesn't have. */
+const readColumn = (v: string | null): ColumnKey | "" => COLUMNS.find((c) => c.key === v)?.key ?? "";
+
+/** The board's filters from its address: /board?agent=…&chat=…&person=…&plan=…&group=…&column=…&done=all */
 export function readQuery(search: string): BoardQuery {
   const p = new URLSearchParams(search);
-  return { agent: p.get("agent") ?? "", chat: p.get("chat") ?? "", person: p.get("person") ?? "", plan: p.get("plan") ?? "", group: p.get("group") ?? "", allDone: p.get("done") === "all" };
+  return { agent: p.get("agent") ?? "", chat: p.get("chat") ?? "", person: p.get("person") ?? "", plan: p.get("plan") ?? "", group: p.get("group") ?? "", column: readColumn(p.get("column")), allDone: p.get("done") === "all" };
 }
+
+/** The columns the board shows for these filters: all four, or the one chosen. */
+export const shownColumns = (q: Pick<BoardQuery, "column">) => (q.column ? COLUMNS.filter((c) => c.key === q.column) : COLUMNS);
+
+/** The board at Needs you only, every other filter off: where the rail's Needs you icon goes. */
+export const NEEDS_YOU_BOARD = boardUrl({ ...NO_FILTERS, column: "needs_you", allDone: false });
 
 /** The address part for these filters: empty ones and the default Done window stay out of it. */
 export function writeQuery(q: BoardQuery): string {
