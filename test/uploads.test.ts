@@ -79,8 +79,8 @@ test("a file is what its bytes say, never its name", () => {
   assert.throws(() => sniff("notes.txt", pdf("ok").subarray(0, 8).fill(0, 5)), /isn't text: it has a NUL byte/);
   assert.throws(() => sniff("notes.txt", Buffer.from([0xc3, 0x28])), /isn't UTF-8 text/);
   assert.throws(() => sniff("notes.txt", Buffer.alloc(0)), /is empty/);
-  assert.throws(() => sniff("tool.exe", Buffer.from("MZ")), /people upload PDF, \.txt and \.md files only/);
-  assert.throws(() => sniff("page.html", Buffer.from("<script>")), /PDF, \.txt and \.md files only/);
+  assert.throws(() => sniff("tool.exe", Buffer.from("MZ")), /people upload PDF, \.txt, \.md, \.zip, \.json and \.css files only/);
+  assert.throws(() => sniff("page.html", Buffer.from("<script>")), /PDF, \.txt, \.md, \.zip, \.json and \.css files only/);
 });
 
 test("the reader's output: the text, or one reason there is none", () => {

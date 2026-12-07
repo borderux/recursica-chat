@@ -3,12 +3,14 @@
 // (server/src/uploads.ts): a download link each. The server sends every file as an attachment, so
 // the browser saves the file and never shows or runs it. A PNG or JPEG also shows as a picture above
 // its link, from the image route, which serves only those by their bytes (filepicture.tsx); nothing
-// else is ever previewed. An upload shows whether its text could be read, and the uploader or an
-// admin may delete it.
+// else is ever previewed. An upload shows who uploaded it and when, whether its text could be read,
+// and the uploader or an admin may delete it. A design file (.zip, .json or .css, such as a theme
+// export: server/src/designfiles.ts) is only ever downloaded: nothing opens or shows what's in it.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
+import { LocalTime } from "./localtime.tsx";
 import { FilePicture } from "./filepicture.tsx";
 import { isPicture } from "../filepicture.ts";
 
@@ -19,17 +21,22 @@ export interface FileRef {
   taskId?: string;
   /** The person who uploaded it; empty for an agent's file. */
   userId?: string;
+  /** When it was stored: from the files list; a message's files go by the message's time. */
+  createdAt?: number;
   /** The text's state: on a message, a word; from the list, an object with the reason. */
   text?: "pending" | "ok" | "failed" | { state: "pending" | "ok" | "failed"; reason: string };
   reason?: string;
 }
 /** The accept list for the upload pickers. The server checks each file's bytes, whatever this says. */
-export const UPLOAD_ACCEPT = ".pdf,.txt,.md,application/pdf,text/plain,text/markdown";
+export const UPLOAD_ACCEPT = ".pdf,.txt,.md,.zip,.json,.css,application/pdf,text/plain,text/markdown";
+/** The design files a question's file choice takes: one zip, or .json and .css files. */
+export const DESIGN_ACCEPT = ".zip,.json,.css";
+const isZip = (name: string) => /\.zip$/i.test(name);
 
-const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+export const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 export function FileChips({ files }: { files?: FileRef[] }) {
-  const { me, isAdmin, fail, toast } = useStore();
+  const { me, isAdmin, fail, toast, who } = useStore();
   if (!Array.isArray(files) || !files.length) return null;
   const remove = (f: FileRef) =>
     api
@@ -49,7 +56,12 @@ export function FileChips({ files }: { files?: FileRef[] }) {
               <span className="file-size">{size(f.size)}</span>
             </a>
             {state === "pending" && <span className="small muted">reading the text…</span>}
-            {state === "failed" && (
+            {f.userId && f.createdAt ? (
+              <span className="small muted file-by">
+                {who(f.userId)}, <LocalTime ms={f.createdAt} iso={new Date(f.createdAt).toISOString()} kind="time" />
+              </span>
+            ) : null}
+            {state === "failed" && !isZip(f.name) && (
               <span className="small" style={{ color: "var(--blocked)" }} title={reason}>
                 Couldn't read the text{reason ? `: ${reason}` : ""}. Attach a text version.
               </span>
@@ -95,13 +107,13 @@ export function useTaskFiles(): Record<string, FileRef[]> {
   return byTask;
 }
 
-/** "Attach": a person uploads PDF, .txt or .md files to a task (POST /api/tasks/:id/files). */
+/** "Attach": a person uploads PDF, .txt, .md, .zip, .json or .css files to a task (POST /api/tasks/:id/files). */
 export function TaskAttach({ taskId }: { taskId: string }) {
   const { fail } = useStore();
   const pick = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="btn sm ghost" title="Attach a PDF, .txt or .md file to this task" onClick={() => pick.current?.click()}>
+      <button type="button" className="btn sm ghost" title="Attach a PDF, .txt, .md, .zip, .json or .css file to this task" onClick={() => pick.current?.click()}>
         <Icon n="file" size="sm" />
         Attach
       </button>

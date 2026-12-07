@@ -52,12 +52,17 @@
 // - An answer in the person's own words: POST /api/tasks/:id/comments/:cid/answer { text }, only for a
 //   question with ownAnswer. Its choice is "own" and its body the text; the question's answer carries
 //   `text`. It moves the task on at once, like any choice that isn't a note.
+// - A choice may take `file: true` (never with note): people answer it with files they upload to the
+//   task, one zip or up to 8 .json and .css files (designfiles.ts): POST .../answer { choice, files: [ids] }.
+//   The ids are kept in one more nullable column, answer_files; the question's answer carries
+//   `files: [{ id, name, size, sha256 }]`. A file choice takes no other answer, and no other choice files.
 // - The task JSON gains openQuestion (services.ts task()): the question that waits first, its title and
 //   its roles as people see them (workroles.ts shownRoles), or null.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
+import { answerFileIds, answerFilesJson, type AnswerFile } from "./designfiles.ts";
 import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import { personHandle } from "./profile.ts";
@@ -83,6 +88,8 @@ export interface Choice {
   label: string;
   /** The choice waits for the person's next comment, such as what to change (taskanswered.ts). Absent otherwise. */
   note?: true;
+  /** The choice is answered with files the person uploads, as designfiles.ts takes them. Never with note. */
+  file?: true;
   /** What the choice leads to, in plain words. Absent when the agent gave none. */
   description?: string;
   /** The agent recommends this choice, at most one in a question, with its one-line reason. */
@@ -105,7 +112,7 @@ export interface TaskComment {
   answerTo: string | null;
   choice: string | null;
   /** On a question: its answer once there is one, else null. Always null on other comments. `text`: an answer in the person's own words (choice "own"). */
-  answer: { by: Author; choice: string; at: number; text?: string } | null;
+  answer: { by: Author; choice: string; at: number; text?: string; files?: AnswerFile[] } | null;
   /** On a question: its short title, when the agent gave one. */
   title?: string;
   /** On a question: people may answer in their own words. */
@@ -130,7 +137,7 @@ function table(db: DB): void {
   CREATE INDEX IF NOT EXISTS task_comments_task ON task_comments(task_id, created_at);`);
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -172,6 +179,8 @@ export function parseChoices(raw: unknown): Choice[] {
     if (!label) throw new CommentRefusal(400, `choice ${n}'s label is empty`);
     if (label.length > MAX_CHOICE_LABEL) throw new CommentRefusal(400, `choice ${n}'s label is ${label.length} characters, over ${MAX_CHOICE_LABEL}`);
     if (c.note !== undefined && typeof c.note !== "boolean") throw new CommentRefusal(400, `choice ${n}'s note must be true or false`);
+    if (c.file !== undefined && typeof c.file !== "boolean") throw new CommentRefusal(400, `choice ${n}'s file must be true or false`);
+    if (c.file === true && c.note === true) throw new CommentRefusal(400, `choice ${n} takes files or waits for a note, not both`);
     if (c.value === OWN) throw new CommentRefusal(400, `choice ${n}'s value, ${OWN}, is kept for an answer in the person's own words`);
     if (c.description !== undefined && typeof c.description !== "string") throw new CommentRefusal(400, `choice ${n}'s description must be text`);
     const description = typeof c.description === "string" ? c.description.trim() : "";
@@ -183,7 +192,7 @@ export function parseChoices(raw: unknown): Choice[] {
       if (typeof reason !== "string" || !reason) throw new CommentRefusal(400, `choice ${n} is recommended: give its reason, one line`);
       if (reason.length > MAX_REASON) throw new CommentRefusal(400, `choice ${n}'s reason is ${reason.length} characters, over ${MAX_REASON}`);
     } else if (c.reason !== undefined) throw new CommentRefusal(400, `choice ${n} has a reason but isn't recommended`);
-    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}) });
+    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}) });
   });
   return out;
 }
@@ -238,7 +247,7 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     choices,
     answerTo: r.answer_to ?? null,
     choice: r.choice ?? null,
-    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}) } : null,
+    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}) } : null,
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
     ...(choices && r.title ? { title: r.title } : {}),
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
@@ -357,7 +366,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
  * answer and for the question, then task. When no other question waits, a task at Needs you goes to
  * Working at once (taskanswered.ts), unless the choice waits for a note. No agent wakes.
  */
-export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown): TaskComment {
+export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown): TaskComment {
   table(app.db);
   const db = app.db;
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ?").get(questionId, taskId) as any;
@@ -377,9 +386,14 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const text = own ? parseCommentBody(rawText) : "";
   const picked = own ? { value: OWN, label: text } : choices.find((c) => c.value === rawChoice);
   if (!picked) throw new CommentRefusal(400, `choice must be one of: ${choices.map((c) => c.value).join(", ")}`);
+  // a file choice: the person's uploads on this task (designfiles.ts)
+  const isFile = "file" in picked && picked.file === true;
+  if (!isFile && rawFiles !== undefined) throw new CommentRefusal(400, "That choice doesn't take files");
+  const files = isFile ? answerFileIds(db, taskId, userId, rawFiles) : null;
+  if (files && !Array.isArray(files)) throw new CommentRefusal(400, files.refusal);
   const cid = id("tcm_");
   // the unique index on answer_to stands behind the check above
-  db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice) VALUES(?,?,?,?,?,?,?,?)").run(
+  db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files) VALUES(?,?,?,?,?,?,?,?,?)").run(
     cid,
     taskId,
     "user",
@@ -388,6 +402,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     at,
     questionId,
     picked.value,
+    files ? JSON.stringify(files) : null,
   );
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts)
   if (!("note" in picked && picked.note) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
@@ -494,7 +509,7 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
     return answer(c, () => {
       const u = c.get("user");
       const t = visibleTask(u, c.req.param("id"));
-      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text")) }, 201);
+      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files")) }, 201);
     });
   });
 }

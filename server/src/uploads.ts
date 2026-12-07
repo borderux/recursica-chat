@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // People's uploads: PDF, .txt and .md files on a message or a task, and the text agents and services
-// read from them.
+// read from them. Design files too: .zip, .json and .css, checked and limited as designfiles.ts says.
 //
 // - Who: a person in the chat, as with posting; never in an archived chat. Everyone who sees the
 //   chat sees the files. The uploader deletes their own uploads, and an admin any upload.
@@ -32,6 +32,7 @@ import type { Services } from "./services.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { fileTables, filesDir, FileRefusal, safeName, storeBlob, ensureSpace, type StoredFile } from "./files.ts";
 import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
+import { designType, membersOnly, sniffDesign } from "./designfiles.ts";
 
 export const UPLOAD = {
   fileBytes: 10 * 1024 * 1024,
@@ -51,6 +52,8 @@ export const UPLOAD = {
 export const PDF_IMAGE = process.env.CIRCLECHAT_PDF_IMAGE || "circlechat/pdftext:latest";
 
 export class UploadRefusal extends FileRefusal {}
+/** A zip's text state says why it has none: the server never unpacks it. */
+export const ZIP_NO_TEXT = "it's a zip: download it to see its files";
 const refuse = (msg: string): never => {
   throw new UploadRefusal(msg);
 };
@@ -69,11 +72,18 @@ export function uploadTables(db: DB): void {
 }
 
 const ext = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? "").toLowerCase();
+/** The types people upload: PDF, .txt and .md, and the design files (designfiles.ts). */
+const PEOPLE_TYPES = ["pdf", "txt", "md", "zip", "json", "css"];
+const TYPES_ONLY = "people upload PDF, .txt, .md, .zip, .json and .css files only";
 
-/** What the bytes are, checked against the name: "pdf" or "text". Throws UploadRefusal with the reason. */
-export function sniff(name: string, data: Buffer): "pdf" | "text" {
+/**
+ * What the bytes are, checked against the name: "pdf", "text" or "zip" (a design zip, designfiles.ts,
+ * as are .json and .css files). Throws UploadRefusal with the reason.
+ */
+export function sniff(name: string, data: Buffer): "pdf" | "text" | "zip" {
   const e = ext(name);
-  if (!["pdf", "txt", "md"].includes(e)) refuse(`${name}: people upload PDF, .txt and .md files only`);
+  if (designType(name)) return sniffDesign(name, data, refuse);
+  if (!["pdf", "txt", "md"].includes(e)) refuse(`${name}: ${TYPES_ONLY}`);
   if (!data.length) refuse(`${name} is empty`);
   if (e === "pdf") {
     const head = data.subarray(0, 1024).toString("latin1");
@@ -229,7 +239,9 @@ export class Uploads {
     message?: any;
   } {
     const { db, svc } = this.deps;
-    const files = a.files.map((f) => ({ name: safeName(f.name), data: f.data }));
+    // the type first, said plainly; then the name made safe (.css: a design file, designfiles.ts)
+    for (const f of a.files) if (!PEOPLE_TYPES.includes(ext(String(f.name ?? "")))) refuse(`Can't use ${String(f.name ?? "").slice(0, 80)}: ${TYPES_ONLY}`);
+    const files = a.files.map((f) => ({ name: safeName(f.name, ["css"]), data: f.data }));
     if (!files.length) refuse("no file to upload");
     if (files.length > UPLOAD.messageFiles) refuse(`at most ${UPLOAD.messageFiles} files at a time`);
     for (const f of files) if (f.data.length > UPLOAD.fileBytes) refuse(`${f.name} is over ${UPLOAD.fileBytes / 1024 / 1024} MB`);
@@ -252,6 +264,7 @@ export class Uploads {
       blobs.forEach((b, k) => {
         ins.run(b.id, a.chatId, messageId, a.taskId ?? "", "", b.name, b.data.length, b.sha256, now(), a.userId);
         if (kinds[k] === "pdf") text.run(b.id, "pending", "", null, null, "", now());
+        else if (kinds[k] === "zip") text.run(b.id, "failed", ZIP_NO_TEXT, null, null, "", now());
         else {
           let t = b.data.toString("utf8");
           const cut = Buffer.byteLength(t) > UPLOAD.textBytes;
@@ -267,7 +280,7 @@ export class Uploads {
         authorType: "user",
         authorId: a.userId,
         body,
-        meta: { files: stored.map((s, k) => ({ ...s, userId: a.userId, text: kinds[k] === "pdf" ? "pending" : "ok" })) },
+        meta: { files: stored.map((s, k) => ({ ...s, userId: a.userId, text: kinds[k] === "pdf" ? "pending" : kinds[k] === "zip" ? "failed" : "ok" })) },
         agentText: (body ? body + "\n\n" : "") + attachedLines(stored, kinds),
         stored: (m) => rows(m.id),
       });
@@ -361,11 +374,13 @@ export class Uploads {
 }
 
 /** The lines an agent gets with a message's files: each file, its id and whether its text is ready. */
-export function attachedLines(files: StoredFile[], kinds: ("pdf" | "text")[]): string {
+export function attachedLines(files: StoredFile[], kinds: ("pdf" | "text" | "zip")[]): string {
+  const what = (k: string) =>
+    k === "pdf" ? "a PDF: its text is being read; read it with read_file" : k === "zip" ? "a zip: it has no text to read here" : "text: read it with read_file";
   return (
     "Attached:\n" +
     files
-      .map((f, k) => `- ${f.name} (${f.id}), ${kinds[k] === "pdf" ? "a PDF: its text is being read; read it with read_file" : "text: read it with read_file"}`)
+      .map((f, k) => `- ${f.name} (${f.id}), ${what(kinds[k])}`)
       .join("\n")
   );
 }
@@ -377,7 +392,7 @@ export function readFileTool(uploads: Uploads): ToolDef {
     name: "read_file",
     category: "core",
     description:
-      "Read a file's text: a PDF, .txt or .md a person attached, or a text file an agent attached, in a chat you are in. " +
+      "Read a file's text: a PDF, .txt, .md, .json or .css a person attached, or a text file an agent attached, in a chat you are in. " +
       `Returns up to ${UPLOAD.readChars} characters from "from" (0 to start). A PDF that couldn't be read says why: then ask the person for a text version.`,
     inputSchema: {
       type: "object",
@@ -396,6 +411,7 @@ export function readFileTool(uploads: Uploads): ToolDef {
         t = uploads.text(r.id);
       }
       if (t.state === "pending") return `${r.name}: its text is still being read. Try again in a minute.`;
+      if (t.state === "failed" && designType(r.name) === "zip") return `${r.name}: no text to read: ${t.reason}.`;
       if (t.state === "failed")
         return `${r.name}: no text could be read: ${t.reason}. Ask the person who attached it for a text version, as a .txt or .md file.`;
       if (t.state === "none") return `${r.name}: no text to read: ${t.reason}.`;
@@ -416,7 +432,11 @@ export function readFileTool(uploads: Uploads): ToolDef {
 }
 
 // ---------------------------------------------------------------- people's routes
-export function registerUploads(api: Hono<any>, uploads: Uploads, h: { isAdmin: (u: any) => boolean; seesChat: (u: any, chatId: string) => boolean }): void {
+export function registerUploads(
+  api: Hono<any>,
+  uploads: Uploads,
+  h: { isAdmin: (u: any) => boolean; seesChat: (u: any, chatId: string) => boolean; inChat?: (u: any, chatId: string) => boolean },
+): void {
   const { db, svc } = uploads.deps;
   const err = (c: any, status: number, error: string) => c.json({ error }, status);
   const handled = (fn: (c: any) => any) => async (c: any) => {
@@ -493,6 +513,7 @@ export function registerUploads(api: Hono<any>, uploads: Uploads, h: { isAdmin: 
   api.get("/api/files/:id/text", (c) => {
     const r = db.prepare("SELECT * FROM files WHERE id = ?").get(c.req.param("id")) as any;
     if (!r || !h.seesChat(c.get("user"), r.chat_id)) return err(c, 404, "no such file");
+    if (membersOnly(r) && h.inChat && !h.inChat(c.get("user"), r.chat_id)) return err(c, 404, "no such file"); // designfiles.ts
     return c.json(uploads.text(r.id));
   });
 }

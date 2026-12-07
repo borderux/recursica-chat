@@ -35,6 +35,7 @@ import { agentDirectMessages, DM_CLOSED, NEW_DM_OFF, personMayWrite } from "./ag
 import { registerTaskRules } from "./taskrules.ts";
 import { registerTaskRetry } from "./taskstopped.ts";
 import { registerUploads } from "./uploads.ts";
+import { membersOnly } from "./designfiles.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
 import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
@@ -244,7 +245,9 @@ export function buildApi(app: App): Hono<Env> {
 
   api.get("/api/me", (c) => c.json({ user: c.get("user") }));
   registerProfile(api, db);
-  registerFiles(api, db, app.cfg.dataDir, seesChat);
+  // a person's design upload: only the people in its chat, not an admin outside it (designfiles.ts)
+  const inChat = (u: User, cid: string) => !!cid && chatIdsFor(u).has(cid);
+  registerFiles(api, db, app.cfg.dataDir, seesChat, (u, r) => !membersOnly(r) || inChat(u, r.chat_id));
   registerFileImages(api, db, app.cfg.dataDir, seesChat); // a PNG or JPEG shown as a picture (taskimages.ts)
   registerArchive(api, app, isAdmin);
   registerBoard(api, app);
@@ -254,7 +257,7 @@ export function buildApi(app: App): Hono<Env> {
   registerTaskSettings(api, app, { isAdmin, seesChat });
   registerTaskRules(api, app, { isAdmin, seesChat });
   registerTaskRetry(api, app, { seesChat }); // "Try again" on a task its agent stopped (taskstopped.ts)
-  registerUploads(api, app.uploads, { isAdmin, seesChat });
+  registerUploads(api, app.uploads, { isAdmin, seesChat, inChat });
   registerTaskStatusBy(api, app); // before the PATCH /api/tasks/:id route: records who set a status
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)
   registerAgentVoicePeople(api, app, { seesChat }); // stop or background a helper on a status message (agentvoice.ts)

@@ -45,3 +45,17 @@
 }
 .q-record ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .q-record-q { font-weight: 500; }
+
+/* a file choice: the hint, the server's refusal, and the files answered with, as downloads */
+.q-file-hint,
+.q-file-refused {
+  margin: 6px 0 0;
+}
+.q-files {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
