@@ -92,6 +92,7 @@ before(async () => {
   const launch = (await owner.post("/api/chats", { name: "acme launch", users: [people["Person B"]], agents: [designer, writer, researcher] })).json.chat.id;
   const app = (await owner.post("/api/chats", { name: "example-app", users: [people["Person C"]], agents: [writer] })).json.chat.id;
   ids.launch = launch;
+  ids.app = app;
   ids.me = me;
   const task = (chatId: string, title: string, by: string, to: [string, string] | null, status = "todo", planId = "") => {
     const t = svc.createTask({ chatId, title, assigneeType: to?.[0] ?? "", assigneeId: to?.[1] ?? "", planId, createdBy: by });
@@ -416,6 +417,33 @@ test("a long reason: cut to three lines on the card, whole and wrapped in the wi
   await shot("stopped-window");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
+});
+
+test("the board of every chat: each card says its chat, so same-titled cards read apart; filtered to one chat, none does; a canceled card says Canceled", async () => {
+  const svc = h.app.svc;
+  const twin = svc.createTask({ chatId: ids.app, title: "Approve the frame of the landing page", assigneeType: "user", assigneeId: ids.me, planId: "", createdBy: ids.me }).id as string;
+  const gone = svc.createTask({ chatId: ids.app, title: "Plan the launch party", assigneeType: "user", assigneeId: ids.me, planId: "", createdBy: ids.me }).id as string;
+  svc.updateTask(gone, { status: "cancelled" });
+  await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
+  await page.waitForSelector(`[data-task="${twin}"]`, { timeout: 10_000 });
+  const who = (id: string) => page.$eval(`[data-task="${id}"] .board-who`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim());
+  const chatOf = (id: string) => page.$eval(`[data-task="${id}"] .board-card-chat .board-chat > span:last-child`, (e) => (e as HTMLElement).innerText);
+  assert.equal(await chatOf(ids.frame), "acme launch");
+  assert.equal(await chatOf(twin), "example-app");
+  assert.equal(await chatOf(gone), "example-app");
+  assert.match(await who(twin), /^Chat\b/, "labeled Chat");
+  assert.equal(await page.$eval(`[data-task="${gone}"] .status.off`, (e) => (e as HTMLElement).innerText), "Canceled");
+  assert.doesNotMatch(await text(page), /Cancelled/, "American English");
+  await shot("chat-names");
+  // filtered to one chat: every card is in it, so none says its chat
+  await page.select('select[aria-label="Chat"]', ids.launch);
+  await waitFor(async () => !(await page.$(`[data-task="${twin}"]`)), "the other chat's card leaves", 10_000, 100);
+  await page.waitForSelector(`[data-task="${ids.frame}"]`, { timeout: 10_000 });
+  assert.equal(await page.$$(".board-card-chat").then((l) => l.length), 0, "no chat on the cards");
+  assert.doesNotMatch(await who(ids.frame), /\bChat\b|acme launch/);
+  await shot("one-chat");
+  await page.select('select[aria-label="Chat"]', "");
+  for (const id of [twin, gone]) assert.equal((await owner.post(`/api/tasks/${id}/archive`)).status, 200);
 });
 
 test("a task id that doesn't exist, or a task in a chat the person can't see, says not found", async () => {

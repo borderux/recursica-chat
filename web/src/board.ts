@@ -33,7 +33,7 @@ export const STATUS_LABELS: [Status, string][] = [
   ["checking", "Checking"],
   ["needs_you", "Needs you"],
   ["done", "Done"],
-  ["cancelled", "Cancelled"],
+  ["cancelled", "Canceled"],
 ];
 
 export const columnOf = (s: Status): ColumnKey => COLUMNS.find((c) => c.statuses.includes(s))?.key ?? "todo";

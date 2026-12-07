@@ -359,7 +359,7 @@ export function TaskModal(props: TaskModalProps) {
             <StatusMenu t={t} label="Status" className="bt-select" onMove={(s) => props.onMove(t, s)} />
           )}
           {!runner && t.status === "checking" && <span className="status working">Checking</span>}
-          {!runner && t.status === "cancelled" && <span className="status off">Cancelled</span>}
+          {!runner && t.status === "cancelled" && <span className="status off">Canceled</span>}
           {a && t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
         {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}

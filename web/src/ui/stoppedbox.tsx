@@ -7,7 +7,7 @@
 // window says who asked the agent to try again, and "Waiting for <agent>" until the agent starts; the
 // Board card says "Waiting for <agent>". When the agent starts, the task is In progress and the window
 // keeps only the line saying who asked. If the agent can't start, it stops the task again, with its reason.
-import { useId, useState } from "react";
+import { useState } from "react";
 import { api, ApiError, type Task } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { LocalTime } from "./localtime.tsx";
@@ -31,7 +31,7 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
     <section className="bt-stopped" aria-label="Stopped" data-stopped={t.id}>
       <div className="bt-h">Stopped</div>
       <p className="bt-stopped-why">{s.summary}</p>
-      {s.reason && <StopReason reason={s.reason} />}
+      {s.reason && <StopReason id={`bt-stop-reason-${t.id}`} reason={s.reason} />}
       {s.retry && (
         <div>
           <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={retry}>
@@ -73,8 +73,7 @@ export function WaitingMark({ t, name }: { t: Task; name: string }) {
 }
 
 /** "Why it stopped" and the full reason, under the sentence, in the red box; `short` cuts it to a few lines. */
-function StopReason({ reason, short }: { reason: string; short?: boolean }) {
-  const id = useId();
+function StopReason({ id, reason, short }: { id: string; reason: string; short?: boolean }) {
   return (
     <div className="bt-stopped-reason" role="group" aria-labelledby={id}>
       <div className="bt-stopped-label" id={id}>
@@ -95,7 +94,7 @@ export function StoppedMark({ t }: { t: Task }) {
     <div className="bt-stopped board-stopped" data-stopped-card={t.id}>
       <div className="bt-h">Stopped</div>
       <p className="bt-stopped-why">{s.summary}</p>
-      {s.reason && <StopReason reason={s.reason} short />}
+      {s.reason && <StopReason id={`board-stop-reason-${t.id}`} reason={s.reason} short />}
     </div>
   );
 }
