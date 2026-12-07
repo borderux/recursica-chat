@@ -304,7 +304,7 @@ test("a task an agent runs: Cancel task only, an Answer box when it needs you, w
   assert.equal(h.app.svc.task(ids.hero).status, "needs_you", "not yet");
   await page.click(`.overlay [role="group"][aria-label="Cancel this task?"] button.danger`);
   await waitFor(() => h.app.svc.task(ids.hero).status === "cancelled", "cancelled", 10_000, 100);
-  await waitFor(async () => /Canceled\s*Canceled by @person-a, today at /.test(await dialogText()), "who cancelled it", 10_000, 100);
+  await waitFor(async () => /Canceled\s*Canceled by Person A, today at /.test(await dialogText()), "who cancelled it", 10_000, 100);
   assert.doesNotMatch(await dialogText(), /Assignee/, "no assignee once finished");
   assert.equal(await page.$$(`.overlay [data-cancel-task]`).then((l) => l.length), 0, "nothing more to cancel");
   await page.keyboard.press("Escape");
@@ -350,7 +350,7 @@ test("a task its agent stopped: Stopped, one plain sentence, the reason in the d
   await waitFor(() => lastMessage(ids.launch)?.body === "@designer map landing-page-20261206", "the request in the chat, from the person", 10_000, 100);
   // the stop clears at once: no "Stopped", no sentence, no reason; it waits for its agent, in To do
   await page.waitForSelector(`${DIALOG} [data-retrying]`, { timeout: 10_000 });
-  assert.match((await page.$eval(`${DIALOG} [data-retrying]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), /^Waiting for Designer @person-a asked Designer to try again, today at \d{1,2}:\d\d(\s[AP]M)?\.$/);
+  assert.match((await page.$eval(`${DIALOG} [data-retrying]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), /^Waiting for Designer Person A asked Designer to try again, today at \d{1,2}:\d\d(\s[AP]M)?\.$/);
   assert.equal(await page.$$(`${DIALOG} [data-stopped]`).then((l) => l.length), 0, "no Stopped box");
   assert.equal(await page.$$(`${DIALOG} [data-try-again]`).then((l) => l.length), 0, "asked once");
   assert.doesNotMatch(await dialogText(), /Why it stopped|its check failed three times/);
@@ -365,7 +365,7 @@ test("a task its agent stopped: Stopped, one plain sentence, the reason in the d
   h.app.svc.bus.emitEvent({ type: "task", chatId: w.chatId, task: w });
   await waitColumn(ids.frame, "progress", "In progress");
   await waitFor(async () => !/Waiting for Designer/.test(await dialogText()), "no longer waiting", 10_000, 100);
-  assert.match((await page.$eval(`${DIALOG} [data-retrying]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), /^@person-a asked Designer to try again, today at /);
+  assert.match((await page.$eval(`${DIALOG} [data-retrying]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), /^Person A asked Designer to try again, today at /);
   assert.doesNotMatch(await card(), /Waiting for Designer/);
   // it can't go on: it stops again, with its reason, and Try again is back
   stopTask(h.app, ids.frame, { summary: "I couldn't start: the analysis is already running.", reason: "a run of the same study is under way", retry: "map landing-page-20261206" });

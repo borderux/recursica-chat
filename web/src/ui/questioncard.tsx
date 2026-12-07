@@ -13,24 +13,21 @@
 //   nothing opens or shows what's in them;
 // - for a person who may not answer (work roles), the options without any button, and who may.
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
-// first one counts, and both show it. Once answered, the chosen row says it once: who chose it, and
-// when. The agent's own line after it says only what's new.
-// The record of every question and its answer, under the details, is QuestionRecord.
+// first one counts, and both show it. Once answered, the chosen row says it once: who chose it, by
+// name, and when. The agent's own line after it says only what's new.
+// The record of every question and its answer, under the details, is QuestionRecord: each answer as one
+// sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
 import { useId, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
 import { DESIGN_ACCEPT, size } from "./files.tsx";
 import { useStore } from "../store.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { LocalTime } from "./localtime.tsx";
+import { AnswerSentence, usePersonName } from "./answersentence.tsx";
 import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
+import { questionLine } from "../answersentence.ts";
 import "../questioncard.css";
-
-/** The person who answered, as people are shown: their @username, else their name. */
-function useAnswerer() {
-  const { user, who } = useStore();
-  return (by: { type: string; id: string; name: string; handle?: string }) => (by.type === "user" && user(by.id) ? who(by.id) : by.handle ? `@${by.handle}` : by.name || "Someone");
-}
 
 /** The "Recommended" badge: the agent's one-line reason in its tooltip, reachable by keyboard and read out by screen readers. */
 function Recommended({ reason }: { reason?: string }) {
@@ -57,7 +54,7 @@ function Recommended({ reason }: { reason?: string }) {
 
 export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[] }) {
   const { fail } = useStore();
-  const answerer = useAnswerer();
+  const answerer = usePersonName();
   const mine = useMyRoles();
   const can = mayAnswer(q, mine);
   const [busy, setBusy] = useState(false);
@@ -220,7 +217,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
       )}
       {/* the answer, said once: on its row; this only tells a screen reader that it's in */}
       <div className="q-live" aria-live="polite">
-        {ans ? `Answered by ${answerer(ans.by)}.` : ""}
+        {ans ? <AnswerSentence q={q} /> : ""}
       </div>
       {refused && !ans && (
         <div className="small wr-refused" role="alert">
@@ -233,47 +230,24 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
 
 /** What was asked on a task and how it was answered, under its details: never as comments. */
 export function QuestionRecord({ list }: { list: TaskComment[] | null }) {
-  const answerer = useAnswerer();
   const asked = (list ?? []).filter((c) => !c.deleted && !!c.choices?.length);
   if (!asked.length) return null;
   return (
     <section className="q-record" aria-label="Questions and answers">
       <div className="bt-h">Questions and answers</div>
       <ol>
-        {asked.map((q) => {
-          const a = q.answer;
-          const label = a ? (a.choice === "own" ? `"${a.text ?? ""}"` : (q.choices!.find((c) => c.value === a.choice)?.label ?? a.choice)) : "";
-          return (
+        {asked.map((q) =>
+          q.answer ? (
+            // the answer as one sentence that stands alone, then who chose it and when
             <li key={q.id} data-record={q.id}>
-              <span className="q-record-q">{q.title || q.body.split("\n")[0].replace(/\*\*/g, "")}</span>
-              <span className="small muted">
-                {" "}
-                {a ? (
-                  <>
-                    {answerer(a.by)} answered {label}
-                    {a.files?.length ? (
-                      <>
-                        {" ("}
-                        {a.files.map((f, i) => (
-                          <span key={f.id}>
-                            {i ? ", " : ""}
-                            <a href={`/api/files/${encodeURIComponent(f.id)}`} download={f.name} rel="noopener">
-                              {f.name}
-                            </a>
-                          </span>
-                        ))}
-                        {")"}
-                      </>
-                    ) : null}
-                    , <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />.
-                  </>
-                ) : (
-                  "Waiting for an answer."
-                )}
-              </span>
+              <AnswerSentence q={q} files />
             </li>
-          );
-        })}
+          ) : (
+            <li key={q.id} data-record={q.id}>
+              <span className="q-record-q">{questionLine(q)}</span> <span className="small muted">Waiting for an answer.</span>
+            </li>
+          ),
+        )}
       </ol>
     </section>
   );

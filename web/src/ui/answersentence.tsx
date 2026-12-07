@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Who answered a question, or asked an agent to try again, by name, and the answered line as one
+// sentence that stands alone (../answersentence.ts): on the question card, in the record of questions
+// and answers, and on the task's card and window once the answer moves it on.
+import type { AnswerFile, TaskComment } from "../api.ts";
+import { useStore } from "../store.tsx";
+import { answerParts, answeredLead } from "../answersentence.ts";
+import { LocalTime } from "./localtime.tsx";
+
+/** A person as cards name them: their name; their @username only when they have none. */
+export function usePersonName() {
+  const { user, profiles } = useStore();
+  return (by: { id: string; name?: string; handle?: string }) => {
+    const name = user(by.id)?.name || by.name;
+    if (name) return name;
+    const handle = profiles[by.id]?.handle || by.handle;
+    return handle ? `@${handle}` : "Someone";
+  };
+}
+
+/** The question's answered line: "<decision> Person A chose this, today at 9:52 PM.", its files as downloads. */
+export function AnswerSentence({ q, files = false }: { q: TaskComment; files?: boolean }) {
+  const nameOf = usePersonName();
+  const a = q.answer;
+  const p = a ? answerParts(q) : null;
+  if (!a || !p) return null;
+  return (
+    <>
+      {answeredLead(p, nameOf(a.by))}
+      {files && a.files?.length ? <FileLinks files={a.files} /> : null}, <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />.
+    </>
+  );
+}
+
+function FileLinks({ files }: { files: AnswerFile[] }) {
+  return (
+    <>
+      {" ("}
+      {files.map((f, i) => (
+        <span key={f.id}>
+          {i ? ", " : ""}
+          <a href={`/api/files/${encodeURIComponent(f.id)}`} download={f.name} rel="noopener">
+            {f.name}
+          </a>
+        </span>
+      ))}
+      {")"}
+    </>
+  );
+}

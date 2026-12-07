@@ -408,7 +408,12 @@ test("the agents' task_comments tool prints a question's choices and its answer"
     assert.equal(r.status, 201);
     deleteComment(h.app, s.task.id, r.json.comment.id, { id: s.a.id, admin: false });
     const lines = (await h.app.gateway.call("task_comments", { task_id: s.task.id }, ctx)).text.split("\n");
-    assert.equal(lines[1], "[2023-11-14T22:13:20.000Z] Designer: The second section failed twice. What next? [question: choices write-again (Write it again), leave-out (Leave it out)] answered by @person-a: Leave it out", "the label, even with the answer deleted");
+    // the answer as one sentence that stands alone, then who chose it, by name, and when
+    assert.equal(
+      lines[1],
+      `[2023-11-14T22:13:20.000Z] Designer: The second section failed twice. What next? [question: choices write-again (Write it again), leave-out (Leave it out)] Answered: The second section failed twice. What next? Leave it out. Person A chose this, ${new Date(r.json.comment.createdAt).toISOString()}.`,
+      "the label, even with the answer deleted",
+    );
     assert.match(lines[2], /^\[.*\] @person-a: \(comment deleted\)$/);
 
     const q2 = addComment(h.app, s.task.id, { type: "agent", id: s.designer.id }, "Keep going?", 1_700_000_000_000 + 1, [
@@ -417,7 +422,7 @@ test("the agents' task_comments tool prints a question's choices and its answer"
     ]);
     await s.b.c.post(`/api/tasks/${s.task.id}/comments/${q2.id}/answer`, { choice: "yes" });
     const all = (await h.app.gateway.call("task_comments", { task_id: s.task.id }, ctx)).text;
-    assert.match(all, /Designer: Keep going\? \[question: choices yes \(Yes\), no \(No\)\] answered by @person-b: Yes$/m);
+    assert.match(all, /Designer: Keep going\? \[question: choices yes \(Yes\), no \(No\)\] Answered: Keep going\? Yes\. Person B chose this, \d{4}-\d\d-\d\dT[\d:.]+Z\.$/m);
     assert.match(all, /@person-b: Yes \[answer: yes\]$/m, "an answer shows the value chosen");
     // task_comment stays as it was: no choices
     const tool = (await h.app.gateway.toolsFor(ctx)).find((t) => t.name === "task_comment")!;
