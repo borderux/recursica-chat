@@ -72,7 +72,7 @@ export function StatusMenu({ t, label, className, onMove }: { t: Task; label: st
  * answer that waits for a note: the note box. The Answer box only when the agent asked an open
  * question. While the comments load, nothing.
  */
-function NeedsYouBox({ t, handle, name, comments }: { t: Task; handle: string; name: string; comments: ReturnType<typeof useTaskComments> }) {
+function NeedsYouBox({ t, handle, name, comments, shown }: { t: Task; handle: string; name: string; comments: ReturnType<typeof useTaskComments>; shown: string[] }) {
   const { list, setList, load } = comments;
   // a question this person may answer first (work roles, ui/workroles.tsx)
   const myRoles = useMyRoles();
@@ -81,7 +81,7 @@ function NeedsYouBox({ t, handle, name, comments }: { t: Task; handle: string; n
   const q = box && "question" in box ? box.question : box && "note" in box ? box.note : undefined;
   const merge = (x: TaskComment) => setList((l) => mergeComment(l ?? [], x));
   if (box && "note" in box) return <NoteBox t={t} q={box.note} name={name} onPosted={merge} />;
-  if (q) return <QuestionCard q={q} name={name} onAnswered={merge} reload={() => void load()} />;
+  if (q) return <QuestionCard q={q} name={name} onAnswered={merge} reload={() => void load()} shown={shown} />;
   if (!box) return null;
   return <AnswerBox t={t} handle={handle} name={name} />;
 }
@@ -90,12 +90,12 @@ function NeedsYouBox({ t, handle, name, comments }: { t: Task; handle: string; n
  * A question waiting on a task that isn't an agent's task in Needs you (a person's own task, or an
  * agent's that asked while it works): its card, at the top of the window, the comments never hold it.
  */
-function OpenQuestionBox({ t, name, comments }: { t: Task; name: string; comments: ReturnType<typeof useTaskComments> }) {
+function OpenQuestionBox({ t, name, comments, shown }: { t: Task; name: string; comments: ReturnType<typeof useTaskComments>; shown: string[] }) {
   const { list, setList, load } = comments;
   const myRoles = useMyRoles();
   const q = openQuestion(list, (c) => mayAnswer(c, myRoles));
   if (!q) return null;
-  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} />;
+  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} />;
 }
 
 export function Who({ av, name }: { av: ReactNode; name: string }) {
@@ -365,9 +365,9 @@ export function TaskModal(props: TaskModalProps) {
         {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}
         {t.stopped && <StoppedBox t={t} name={runner?.name ?? a?.name ?? "The agent"} />}
         {runner && t.status === "needs_you" ? (
-          <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} comments={comments} />
+          <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} comments={comments} shown={[heading, t.title]} />
         ) : (
-          <OpenQuestionBox t={t} name={a?.name ?? "The agent"} comments={comments} />
+          <OpenQuestionBox t={t} name={a?.name ?? "The agent"} comments={comments} shown={[heading, t.title]} />
         )}
         <TaskSettings t={t} />
         {!!t.description && (

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A question on a task (the server: server/src/taskcomments.ts), the same in the task's window
 // (screens/BoardTask.tsx) and under the agent's message in the chat (ui/chatquestion.tsx):
-// - its title, about the question itself, and the question;
+// - its title, about the question itself, and the question; in the task's window, whose title already
+//   says it (`shown`), the title is said once, there, and the box starts with the question;
 // - its options as a table: on the left the option's name, a "Recommended" badge on the one the agent
 //   recommends (its reason in a tooltip, on hover, on focus and on a tap, read out by screen readers),
 //   and a "Choose this" button; on the right what the option leads to;
@@ -48,7 +49,7 @@ function Recommended({ reason }: { reason?: string }) {
   );
 }
 
-export function QuestionCard({ q, name, onAnswered, reload }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void }) {
+export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[] }) {
   const { fail } = useStore();
   const answerer = useAnswerer();
   const mine = useMyRoles();
@@ -86,9 +87,11 @@ export function QuestionCard({ q, name, onAnswered, reload }: { q: TaskComment; 
   };
   const live = !ans && can;
   const who = whoMayAnswer(q.workRoles);
+  // the window's title already says it: said once
+  const said = !!q.title && shown.includes(q.title);
   return (
     <section className="bt-answer q-card" aria-label={q.title || `${name} needs you`} data-open-question={q.id}>
-      <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>
+      {!said && <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>}
       <div className="q-body">{q.author.type === "agent" ? <Markdown text={q.body} /> : q.body}</div>
       {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
       <table className="q-options">

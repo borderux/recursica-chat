@@ -4,7 +4,8 @@
 // its options in a table with a real "Choose this" button each, and never the question among the
 // comments; a click (or Enter) answers at once and the task leaves Needs you, the window saying who
 // answered and that the agent is on it, and the record under the details keeping what was asked and
-// answered; a note choice opens the note box first; the Recommended badge's reason is a tooltip reached
+// answered; the question's title said once, in the window's title; a note choice opens the note box
+// first; the Recommended badge's reason is a tooltip reached
 // by keyboard; an answer in the person's own words; someone else's question and answer arrive live; an
 // answer that lost the race shows the server's reason and the list reloads; and on a phone the buttons
 // stay 44px tall. Generic names and data only.
@@ -153,9 +154,12 @@ test("the card's title, descriptions, the Recommended badge's reason by keyboard
     { title: "Question about short-notice shifts", ownAnswer: true },
   );
   await page.waitForSelector(Q(ids.qo), { timeout: 10_000 });
-  assert.equal(await page.$eval(`${Q(ids.qo)} .q-title`, (e) => (e as HTMLElement).innerText), "Question about short-notice shifts");
   const heading = await page.$eval(DIALOG, (d) => document.getElementById(d.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
   assert.equal(heading, "Question about short-notice shifts", "the window's title is the question's");
+  // said once, in the window's title: the box starts straight with the question
+  assert.equal(await page.$$(`${Q(ids.qo)} .q-title`).then((l) => l.length), 0, "no second title in the box");
+  assert.equal(await page.$eval(Q(ids.qo), (e) => (e.firstElementChild as HTMLElement).innerText.trim()), "Should the plan change when a shift is added at short notice?");
+  assert.equal(await page.$eval(Q(ids.qo), (e) => e.getAttribute("aria-label")), "Question about short-notice shifts", "screen readers still hear the title");
   assert.deepEqual(await page.$$eval(`${Q(ids.qo)} .q-options td`, (l) => l.map((e) => (e as HTMLElement).innerText.trim()).slice(0, 2)), ["The plan changes as soon as the shift is added.", "The person confirms each change."]);
   // the badge: its reason hidden until focus, then described to screen readers
   const tip = `${Q(ids.qo)} [role="tooltip"]`;
