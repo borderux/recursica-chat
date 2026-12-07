@@ -36,7 +36,7 @@ const record = (qid: string) => page.$eval(`${DIALOG} [data-record="${qid}"]`, (
 const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `task-questions-${name}.png`) as `${string}.png` });
 };
-const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean } = {}) =>
+const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean; details?: string } = {}) =>
   addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices, undefined, card).id;
 const NEXT = [
   { value: "write-again", label: "Write it again" },
@@ -238,4 +238,35 @@ test("phone: the buttons stay at least 44px tall, and nothing runs past the scre
   await waitFor(async () => /Take the second date\. Person B chose this, today at /.test(await record(ids.q4)), "answered on a phone", 10_000, 100);
   await page.keyboard.press("Escape");
   await waitClosed("closed");
+});
+
+test("a question's details: folded away under the card, as plain text with its lines, opened by a click or the keyboard", async () => {
+  await page.setViewport({ width: 1440, height: 960, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+  const details = "Check 4. Score 0.67. Rule: example-rule-loader.\nScreen 3 of 5 (order-review), question 1 of 2.\norder-review, src/screens/order-review.tsx line 12: <Loader />";
+  ids.qd = ask(
+    ids.venue,
+    "Is this a real problem on the screen?\n\nOn the Order review screen.\n\nThe rule: A list shows that it's loading, such as a spinner while orders load.\n\nSomething the rule asks for seems to be missing from the screen.\n\n[See the screen](https://example.com/acme/?screen=order-review)",
+    [
+      { value: "affirm", label: "Yes, fix it", description: "It's a real problem on the screen, and it gets fixed." },
+      { value: "refute", label: "No, it's fine", description: "It isn't a problem. Say why in a comment after you choose it.", note: true },
+    ],
+    Date.now(),
+    { title: "Does the Order review screen show that it's loading?", ownAnswer: true, details },
+  );
+  await page.goto(`${h.url}/board?task=${ids.venue}`, { waitUntil: "networkidle0" });
+  await waitOpen("open");
+  await page.waitForSelector(Q(ids.qd), { timeout: 10_000 });
+  const box = `${Q(ids.qd)} [data-question-details]`;
+  assert.equal(await page.$eval(box, (e) => (e as HTMLDetailsElement).open), false, "folded away");
+  assert.equal(await page.$eval(`${box} summary`, (e) => (e as HTMLElement).innerText.trim()), "Details");
+  assert.doesNotMatch(await page.$eval(Q(ids.qd), (e) => (e as HTMLElement).innerText), /0\.67|example-rule/, "no score or id in sight while folded");
+  await shot("details-folded");
+  await page.click(`${box} summary`);
+  assert.equal(await page.$eval(box, (e) => (e as HTMLDetailsElement).open), true, "a click opens it");
+  assert.equal(await page.$eval(`${box} .q-details-text`, (e) => (e as HTMLElement).innerText), details, "plain text, its lines kept: never markdown or HTML");
+  await shot("details-open");
+  await page.focus(`${box} summary`);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.$eval(box, (e) => (e as HTMLDetailsElement).open), false, "Enter folds it again");
+  assert.equal(await page.$$(`${DIALOG} [data-open-question] [data-question-details]`).then((l) => l.length), 1, "only the question with details has them");
 });

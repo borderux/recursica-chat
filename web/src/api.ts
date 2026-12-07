@@ -205,6 +205,8 @@ export interface TaskComment {
   /** On a question: its short title, and whether people may answer in their own words. */
   title?: string;
   ownAnswer?: true;
+  /** On a question: what its team reads, folded away under the card's "Details". */
+  details?: string;
   answerTo?: string | null;
   choice?: string | null;
   /** On a question for some work roles: who may answer it (server/src/workroles.ts). */
