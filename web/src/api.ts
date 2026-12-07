@@ -172,7 +172,7 @@ export interface Task {
   /** The question that waits first: its title, and the roles that may answer it as people see them (none: anyone). */
   openQuestion?: { id: string; title?: string; roles: string[] } | null;
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
-  answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number } | null;
+  answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number; question?: string; decided?: string; own?: true } | null;
   /** Once it's done or cancelled: who finished it, how (done, cancelled, approved, answered) and when (server/src/taskfinished.ts). */
   /** While its agent's stop stands: one plain sentence, the full reason, whether "Try again" shows, and who asked (server/src/taskstopped.ts). */
   stopped?: { summary: string; reason: string; retry: boolean; at: number; retried: null } | null;
@@ -199,7 +199,7 @@ export interface TaskComment {
   createdAt: number;
   deleted: boolean;
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
-  choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string }[] | null;
+  choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string }[] | null;
   /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
   answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; at: number; text?: string; files?: AnswerFile[] } | null;
   /** On a question: its short title, and whether people may answer in their own words. */

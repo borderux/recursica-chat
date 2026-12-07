@@ -148,10 +148,10 @@ test("who finished a task: the person who approved it, the agent that finished i
     h.app.svc.updateTask(mine.id, { status: "done" });
     assert.equal(h.app.svc.task(mine.id).finished, null);
 
-    assert.equal(finishedWords({ how: "approved", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-a"), "Approved by @person-a");
+    assert.equal(finishedWords({ how: "approved", by: { type: "user", id: "u", name: "x" }, at: 0 }, "Person A"), "Approved by Person A");
     assert.equal(finishedWords({ how: "done", by: { type: "agent", id: "a", name: "Designer" }, at: 0 }, "Designer"), "Done by Designer");
-    assert.equal(finishedWords({ how: "cancelled", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-b"), "Canceled by @person-b");
-    assert.equal(finishedWords({ how: "answered", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-b"), "Answered by @person-b");
+    assert.equal(finishedWords({ how: "cancelled", by: { type: "user", id: "u", name: "x" }, at: 0 }, "Person B"), "Canceled by Person B");
+    assert.equal(finishedWords({ how: "answered", by: { type: "user", id: "u", name: "x" }, at: 0 }, "Person B"), "Answered by Person B");
   } finally {
     await h.close();
   }

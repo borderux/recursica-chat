@@ -11,7 +11,9 @@
 // - Storage: one table of its own, never upstream's: task_answered, one row per task, the answer that
 //   last moved it and when. Each move replaces the row.
 // - The task JSON gains `answered` (services.ts task()): null, or { by: { type: "user", id, name },
-//   label, at }, who answered, the label of the choice they picked, and when they answered. It is set
+//   label, at, question, decided?, own? }, who answered, the label of the choice they picked (or their
+//   own words), and when they answered; the question's line and the choice's decided, for the answered
+//   line (answersentence.ts), and `own` for an answer in the person's own words. It is set
 //   while the move stands: the task is still at the status the move set, and no question was asked on
 //   it since. Null too when the answer or the person's account is gone.
 // - The program that asked still reads the answer with its comments route, as before; setting the task
@@ -20,11 +22,18 @@ import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import { writeProgress } from "./taskprogress.ts";
+import { questionLine } from "./answersentence.ts";
 
 export interface Answered {
   by: { type: "user"; id: string; name: string };
   label: string;
   at: number;
+  /** The question's line: its title, else the first line of its body (answersentence.ts). */
+  question: string;
+  /** The chosen choice's decided, when the agent gave one. */
+  decided?: string;
+  /** The answer is in the person's own words: `label` holds them. */
+  own?: true;
 }
 
 const MOVED_TO = "working";
@@ -65,12 +74,30 @@ export function answeredOf(db: DB, row: { id: string; status: string }): Answere
   table(db);
   const r = db
     .prepare(
-      "SELECT s.status, a.body, a.created_at, a.author_id, a.rowid AS arow, u.name FROM task_answered s JOIN task_comments a ON a.id = s.answer_id AND a.deleted_at IS NULL JOIN users u ON u.id = a.author_id WHERE s.task_id = ?",
+      "SELECT s.status, a.body, a.choice, a.created_at, a.author_id, a.rowid AS arow, u.name, q.title AS qtitle, q.body AS qbody, q.choices AS qchoices FROM task_answered s JOIN task_comments a ON a.id = s.answer_id AND a.deleted_at IS NULL JOIN users u ON u.id = a.author_id LEFT JOIN task_comments q ON q.id = a.answer_to WHERE s.task_id = ?",
     )
     .get(row.id) as any;
   if (!r || r.status !== row.status) return null;
   // a question asked after the answer: the agent asked something new
   const newer = db.prepare("SELECT 1 FROM task_comments WHERE task_id = ? AND choices IS NOT NULL AND rowid > ? LIMIT 1").get(row.id, r.arow);
   if (newer) return null;
-  return { by: { type: "user", id: r.author_id, name: r.name }, label: r.body, at: r.created_at };
+  const own = r.choice === "own";
+  const decided = own ? undefined : choicesOf(r.qchoices).find((c) => c.value === r.choice)?.decided;
+  return {
+    by: { type: "user", id: r.author_id, name: r.name },
+    label: r.body,
+    at: r.created_at,
+    question: questionLine({ title: r.qtitle ?? undefined, body: r.qbody ?? "" }),
+    ...(typeof decided === "string" && decided ? { decided } : {}),
+    ...(own ? { own: true as const } : {}),
+  };
+}
+
+function choicesOf(raw: unknown): { value?: string; decided?: unknown }[] {
+  try {
+    const v = typeof raw === "string" ? JSON.parse(raw) : null;
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
 }

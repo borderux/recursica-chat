@@ -49,6 +49,9 @@
 // - A choice may take `description` (what it leads to, at most MAX_CHOICE_DESCRIPTION characters), and
 //   one choice may be `recommended: true` with its `reason` (one line, at most MAX_REASON characters).
 //   The value "own" is kept for an answer in the person's own words.
+// - A choice may take `decided`: the decision as one sentence that stands alone, said once the choice is
+//   taken (one line, at most MAX_DECIDED characters). The answered line says it, then who chose it and
+//   when (answersentence.ts); without it, the question's title and the choice's label say it.
 // - An answer in the person's own words: POST /api/tasks/:id/comments/:cid/answer { text }, only for a
 //   question with ownAnswer. Its choice is "own" and its body the text; the question's answer carries
 //   `text`. It moves the task on at once, like any choice that isn't a note.
@@ -70,6 +73,7 @@ import { forService } from "./verifieddomain.ts";
 import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRoles, questionRolesField, rolesForService, shownRoles, workRolesOf } from "./workroles.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { moveOnAnswer } from "./taskanswered.ts";
+import { answeredLine, personName } from "./answersentence.ts";
 
 export const MAX_COMMENT = 4000;
 export const MIN_CHOICES = 2;
@@ -79,6 +83,8 @@ export const MAX_CHOICE_LABEL = 80;
 export const MAX_QUESTION_TITLE = 120;
 export const MAX_CHOICE_DESCRIPTION = 400;
 export const MAX_REASON = 200;
+/** A choice's `decided`: the decision, one sentence that stands alone. */
+export const MAX_DECIDED = 300;
 /** The value an answer in the person's own words is kept with: no choice may use it. */
 export const OWN = "own";
 const CHOICE_VALUE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -95,6 +101,8 @@ export interface Choice {
   /** The agent recommends this choice, at most one in a question, with its one-line reason. */
   recommended?: true;
   reason?: string;
+  /** The decision as one sentence that stands alone, said once this choice is taken. Absent when the agent gave none. */
+  decided?: string;
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
 type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
@@ -192,7 +200,10 @@ export function parseChoices(raw: unknown): Choice[] {
       if (typeof reason !== "string" || !reason) throw new CommentRefusal(400, `choice ${n} is recommended: give its reason, one line`);
       if (reason.length > MAX_REASON) throw new CommentRefusal(400, `choice ${n}'s reason is ${reason.length} characters, over ${MAX_REASON}`);
     } else if (c.reason !== undefined) throw new CommentRefusal(400, `choice ${n} has a reason but isn't recommended`);
-    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}) });
+    if (c.decided !== undefined && c.decided !== null && typeof c.decided !== "string") throw new CommentRefusal(400, `choice ${n}'s decided must be text`);
+    const decided = typeof c.decided === "string" ? c.decided.replace(/\s+/g, " ").trim() : "";
+    if (decided.length > MAX_DECIDED) throw new CommentRefusal(400, `choice ${n}'s decided is ${decided.length} characters, over ${MAX_DECIDED}`);
+    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}) });
   });
   return out;
 }
@@ -573,14 +584,14 @@ export function taskCommentTools(app: App): ToolDef[] {
     const h = personHandle(db, au.id);
     return h ? `@${h}` : au.name || "someone";
   };
-  // a question shows its choices, and its answer once there is one; an answer, the value chosen
+  // a question shows its choices, and its answer once there is one, as one sentence that stands alone
+  // (answersentence.ts), naming the person by their name; an answer, the value chosen
   const text = (c: TaskComment) => {
     if (c.deleted) return "(comment deleted)";
     if (c.choices) {
       const asked = `${c.body} [question: choices ${c.choices.map((x) => `${x.value} (${x.label})`).join(", ")}]`;
       if (!c.answer) return `${asked} (not answered yet)`;
-      const label = c.choices.find((x) => x.value === c.answer!.choice)?.label ?? c.answer.choice;
-      return `${asked} answered by ${who(c.answer.by)}: ${label}`;
+      return `${asked} Answered: ${answeredLine(c, personName(c.answer.by), new Date(c.answer.at).toISOString())}`;
     }
     return c.answerTo ? `${c.body} [answer: ${c.choice}]` : c.body;
   };

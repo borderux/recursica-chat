@@ -62,7 +62,7 @@ test("an answer moves the task to Working at once, clears the waiting progress l
     const t = s.t();
     assert.equal(t.status, "working");
     assert.equal(t.progress, "", "the line written while it waited is gone");
-    assert.deepEqual(t.answered, { by: { type: "user", id: s.aid, name: "Person A" }, label: "Approve", at: r.json.comment.createdAt });
+    assert.deepEqual(t.answered, { by: { type: "user", id: s.aid, name: "Person A" }, label: "Approve", at: r.json.comment.createdAt, question: "Approve the brief?" });
     assert.equal(t.statusBy, null, "a person's answer isn't a person's status change");
     const last = events.filter((e) => e.type === "task").at(-1);
     assert.equal(events.filter((e) => e.type === "task").length, 1, "one task event, after the comments");

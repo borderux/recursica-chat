@@ -4,13 +4,14 @@
 // the agent to pick up in the chat, the first click only; on its Board card, a "Stopped" mark. The full
 // reason sits in the window's details.
 // Once someone clicks Try again, the stop is gone at once: no "Stopped", no sentence, no reason. The
-// window says who asked the agent to try again, and "Waiting for <agent>" until the agent starts; the
-// Board card says "Waiting for <agent>". When the agent starts, the task is In progress and the window
-// keeps only the line saying who asked. If the agent can't start, it stops the task again, with its reason.
+// window says who asked the agent to try again, by name, and "Waiting for <agent>" until the agent
+// starts; the Board card says "Waiting for <agent>". When the agent starts, the task is In progress and
+// the window keeps only the line saying who asked. If the agent can't start, it stops the task again, with its reason.
 import { useState } from "react";
 import { api, ApiError, type Task } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { LocalTime } from "./localtime.tsx";
+import { usePersonName } from "./answersentence.tsx";
 import "../stopped.css";
 
 export function StoppedBox({ t, name }: { t: Task; name: string }) {
@@ -52,14 +53,14 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
  * In the window, in place of the stopped box.
  */
 export function RetryingBox({ t, name }: { t: Task; name: string }) {
-  const { who } = useStore();
+  const nameOf = usePersonName();
   const r = t.retrying;
   if (!r) return null;
   return (
     <section className={r.waiting ? "bt-retrying bt-retrying-waiting" : "bt-retrying"} aria-label={r.waiting ? `Waiting for ${name}` : "Try again"} data-retrying={t.id}>
       {r.waiting && <div className="bt-h">Waiting for {name}</div>}
       <p className="small bt-stopped-state" aria-live="polite">
-        {who(r.by.id)} asked {name} to try again, <LocalTime ms={r.at} iso={new Date(r.at).toISOString()} kind="time" />.
+        {nameOf(r.by)} asked {name} to try again, <LocalTime ms={r.at} iso={new Date(r.at).toISOString()} kind="time" />.
       </p>
     </section>
   );

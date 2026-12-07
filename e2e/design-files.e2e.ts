@@ -139,7 +139,7 @@ test("a theme export answers the question: the record links it as a download, th
   const link = `${DIALOG} [data-record="${ids.q}"] a[href="/api/files/${fid}"]`;
   await page.waitForSelector(link, { timeout: 10_000 });
   assert.equal(await page.$eval(link, (e) => e.getAttribute("download")), basename(zip));
-  assert.match(await page.$eval(`${DIALOG} [data-record="${ids.q}"]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ")), new RegExp(`@person-b answered Upload a theme export \\(${basename(zip).replace(/\./g, "\\.")}\\), today at `));
+  assert.match(await page.$eval(`${DIALOG} [data-record="${ids.q}"]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ")), new RegExp(`^Choose the theme: Upload a theme export\\. Person B chose this \\(${basename(zip).replace(/\./g, "\\.")}\\), today at `));
   // the download is an attachment that runs nothing
   const head = await page.evaluate(async (u) => {
     const r = await fetch(u);
