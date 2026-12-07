@@ -175,7 +175,9 @@ export interface Task {
   answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number } | null;
   /** Once it's done or cancelled: who finished it, how (done, cancelled, approved, answered) and when (server/src/taskfinished.ts). */
   /** While its agent's stop stands: one plain sentence, the full reason, whether "Try again" shows, and who asked (server/src/taskstopped.ts). */
-  stopped?: { summary: string; reason: string; retry: boolean; at: number; retried: { by: { type: "user"; id: string; name: string }; at: number } | null } | null;
+  stopped?: { summary: string; reason: string; retry: boolean; at: number; retried: null } | null;
+  /** A person clicked Try again: who, when, and `waiting` while the task waits for its agent to start (server/src/taskstopped.ts). */
+  retrying?: { by: { type: "user"; id: string; name: string }; at: number; waiting: boolean } | null;
   finished?: { how: "done" | "cancelled" | "approved" | "answered"; by: { type: "user" | "agent"; id: string; name: string }; at: number } | null;
   /** What the person who added it from the Board wrote about it, and the plan group they added it to: "" when none (server/src/newtask.ts). */
   description?: string;

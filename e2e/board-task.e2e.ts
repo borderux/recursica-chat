@@ -334,7 +334,7 @@ test("live: a change on the server reaches the open task, and an archived one sa
   await waitClosed("closed");
 });
 
-test("a task its agent stopped: Stopped, one plain sentence, the reason in the details, and Try again once", async () => {
+test("a task its agent stopped: Stopped, one plain sentence, the reason in the details, and Try again once; the click clears the stop, Waiting for its agent, then In progress or Stopped again", async () => {
   stopTask(h.app, ids.frame, { summary: "The frame couldn't be built: its check failed three times.", reason: "frame check: 3 of 3 runs failed (type error in Header.tsx)", retry: "map landing-page-20261206" });
   const t = h.app.svc.task(ids.frame);
   h.app.svc.bus.emitEvent({ type: "task", chatId: t.chatId, task: t });
@@ -348,8 +348,34 @@ test("a task its agent stopped: Stopped, one plain sentence, the reason in the d
   assert.equal(await page.$$(`${DIALOG} .bt-answer`).then((l) => l.length), 0, "no Answer box");
   await page.click(`${DIALOG} [data-try-again]`);
   await waitFor(() => lastMessage(ids.launch)?.body === "@designer map landing-page-20261206", "the request in the chat, from the person", 10_000, 100);
-  await waitFor(async () => /Stopped .* @person-a asked Designer to try again, today at /.test(await page.$eval(`${DIALOG} [data-stopped]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " "))), "who asked", 10_000, 100);
+  // the stop clears at once: no "Stopped", no sentence, no reason; it waits for its agent, in To do
+  await page.waitForSelector(`${DIALOG} [data-retrying]`, { timeout: 10_000 });
+  assert.match((await page.$eval(`${DIALOG} [data-retrying]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), /^Waiting for Designer @person-a asked Designer to try again, today at \d{1,2}:\d\d(\s[AP]M)?\.$/);
+  assert.equal(await page.$$(`${DIALOG} [data-stopped]`).then((l) => l.length), 0, "no Stopped box");
   assert.equal(await page.$$(`${DIALOG} [data-try-again]`).then((l) => l.length), 0, "asked once");
+  assert.doesNotMatch(await dialogText(), /Why it stopped|its check failed three times/);
+  assert.equal(await columnOf(ids.frame), "todo", "still To do");
+  const card = () => page.$eval(`[data-task="${ids.frame}"]`, (e) => (e as HTMLElement).innerText).catch(() => "");
+  assert.match(await card(), /Waiting for Designer/);
+  assert.doesNotMatch(await card(), /Stopped|its check failed/);
+  await shot("try-again-waiting");
+  // the agent starts: In progress; the window keeps only who asked
+  h.app.svc.updateTask(ids.frame, { status: "working" });
+  const w = h.app.svc.task(ids.frame);
+  h.app.svc.bus.emitEvent({ type: "task", chatId: w.chatId, task: w });
+  await waitColumn(ids.frame, "progress", "In progress");
+  await waitFor(async () => !/Waiting for Designer/.test(await dialogText()), "no longer waiting", 10_000, 100);
+  assert.match((await page.$eval(`${DIALOG} [data-retrying]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), /^@person-a asked Designer to try again, today at /);
+  assert.doesNotMatch(await card(), /Waiting for Designer/);
+  // it can't go on: it stops again, with its reason, and Try again is back
+  stopTask(h.app, ids.frame, { summary: "I couldn't start: the analysis is already running.", reason: "a run of the same study is under way", retry: "map landing-page-20261206" });
+  const s2 = h.app.svc.task(ids.frame);
+  h.app.svc.bus.emitEvent({ type: "task", chatId: s2.chatId, task: s2 });
+  await page.waitForSelector(`${DIALOG} [data-stopped] [data-try-again]`, { timeout: 10_000 });
+  assert.equal((await page.$eval(`${DIALOG} [data-stopped]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), "Stopped I couldn't start: the analysis is already running. Try again");
+  assert.equal(await page.$$(`${DIALOG} [data-retrying]`).then((l) => l.length), 0);
+  assert.match(await dialogText(), /Why it stopped\s*a run of the same study is under way/);
+  await shot("try-again-stopped-again");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 });

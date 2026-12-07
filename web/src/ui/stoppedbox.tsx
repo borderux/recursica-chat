@@ -3,6 +3,10 @@
 // that says "Stopped" and, in one plain sentence, what went wrong, with a "Try again" button that asks
 // the agent to pick up in the chat, the first click only; on its Board card, a "Stopped" mark. The full
 // reason sits in the window's details.
+// Once someone clicks Try again, the stop is gone at once: no "Stopped", no sentence, no reason. The
+// window says who asked the agent to try again, and "Waiting for <agent>" until the agent starts; the
+// Board card says "Waiting for <agent>". When the agent starts, the task is In progress and the window
+// keeps only the line saying who asked. If the agent can't start, it stops the task again, with its reason.
 import { useState } from "react";
 import { api, ApiError, type Task } from "../api.ts";
 import { useStore } from "../store.tsx";
@@ -10,7 +14,7 @@ import { LocalTime } from "./localtime.tsx";
 import "../stopped.css";
 
 export function StoppedBox({ t, name }: { t: Task; name: string }) {
-  const { fail, who } = useStore();
+  const { fail } = useStore();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
   const s = t.stopped;
@@ -27,18 +31,12 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
     <section className="bt-stopped" aria-label="Stopped" data-stopped={t.id}>
       <div className="bt-h">Stopped</div>
       <p className="bt-stopped-why">{s.summary}</p>
-      {s.retried ? (
-        <p className="small bt-stopped-state" aria-live="polite">
-          {who(s.retried.by.id)} asked {name} to try again, <LocalTime ms={s.retried.at} iso={new Date(s.retried.at).toISOString()} kind="time" />.
-        </p>
-      ) : (
-        s.retry && (
-          <div>
-            <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={retry}>
-              Try again
-            </button>
-          </div>
-        )
+      {s.retry && (
+        <div>
+          <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={retry}>
+            Try again
+          </button>
+        </div>
       )}
       {refused && (
         <p className="small bt-refused" role="alert">
@@ -47,6 +45,30 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
       )}
     </section>
   );
+}
+
+/**
+ * After a Try again: who asked, and when; while the agent hasn't started yet, "Waiting for <agent>".
+ * In the window, in place of the stopped box.
+ */
+export function RetryingBox({ t, name }: { t: Task; name: string }) {
+  const { who } = useStore();
+  const r = t.retrying;
+  if (!r) return null;
+  return (
+    <section className={r.waiting ? "bt-retrying bt-retrying-waiting" : "bt-retrying"} aria-label={r.waiting ? `Waiting for ${name}` : "Try again"} data-retrying={t.id}>
+      {r.waiting && <div className="bt-h">Waiting for {name}</div>}
+      <p className="small bt-stopped-state" aria-live="polite">
+        {who(r.by.id)} asked {name} to try again, <LocalTime ms={r.at} iso={new Date(r.at).toISOString()} kind="time" />.
+      </p>
+    </section>
+  );
+}
+
+/** The mark on a Board card after a Try again, until the agent starts: "Waiting for <agent>". */
+export function WaitingMark({ t, name }: { t: Task; name: string }) {
+  if (t.stopped || !t.retrying?.waiting) return null;
+  return <span className="status waiting">Waiting for {name}</span>;
 }
 
 /** The mark on a Board card while its agent's stop stands. */

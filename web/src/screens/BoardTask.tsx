@@ -30,7 +30,7 @@ import { TaskSettings } from "../ui/tasksettings.tsx";
 import { TaskComments, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
 import { QuestionCard, QuestionRecord } from "../ui/questioncard.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
-import { StoppedBox } from "../ui/stoppedbox.tsx";
+import { RetryingBox, StoppedBox } from "../ui/stoppedbox.tsx";
 import { needsYouBox, openQuestion } from "../needsyou.ts";
 import { AnswerBox, NoteBox } from "../ui/answerboxes.tsx";
 import { AnsweredLine } from "../ui/taskquestions.tsx";
@@ -363,7 +363,7 @@ export function TaskModal(props: TaskModalProps) {
           {a && t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
         {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}
-        {t.stopped && <StoppedBox t={t} name={runner?.name ?? a?.name ?? "The agent"} />}
+        {t.stopped ? <StoppedBox t={t} name={runner?.name ?? a?.name ?? "The agent"} /> : <RetryingBox t={t} name={runner?.name ?? a?.name ?? "the agent"} />}
         {runner && t.status === "needs_you" ? (
           <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} comments={comments} shown={[heading, t.title]} />
         ) : (
