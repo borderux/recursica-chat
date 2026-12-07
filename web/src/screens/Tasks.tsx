@@ -18,7 +18,7 @@ const SECTIONS: [string, Task["status"][]][] = [
   ["In progress", ["working", "checking"]],
   ["To do", ["todo"]],
   ["Done", ["done"]],
-  ["Cancelled", ["cancelled"]],
+  ["Canceled", ["cancelled"]],
 ];
 const finished = (t: Task) => t.status === "done" || t.status === "cancelled";
 

@@ -3,10 +3,11 @@
 // GET /api/board, server/src/board.ts). The filters live in the address, so a filtered board can be
 // bookmarked, and back and forward work. A card opens its task in a window over the board
 // (screens/BoardTask.tsx), with ?task=… in the address. A card is for reading at a glance: its title, one
-// label for what it needs from people, its progress, its assignee, when it changed and its comments. It
-// has no status control: a task moves only by the status in its open task, through PATCH /api/tasks/:id
-// like the Tasks screen: it moves at once, and goes back if the server says no. Its settings, chat and
-// plan show in the open task too.
+// label for what it needs from people, its progress, its assignee, when it changed and its comments, and
+// its chat unless the board is filtered to one chat (two chats' cards can share a title). It has no
+// status control: a task moves only by the status in its open task, through PATCH /api/tasks/:id like
+// the Tasks screen: it moves at once, and goes back if the server says no. Its settings, chat and plan
+// show in the open task too.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
@@ -14,7 +15,7 @@ import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/u
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, filterCount, groupOfPlan, planMenu, readQuery, readTask, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
 import { PlanMenu } from "../ui/planmenu.tsx";
-import { TaskBox, chatTitle } from "./Chats.tsx";
+import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
 import { AnsweredLine, QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
@@ -181,7 +182,7 @@ export function BoardScreen({ search }: { search: string }) {
                 </header>
                 <div className="board-cards">
                   {list.map((t) => (
-                    <Card key={t.id} t={t} onOpen={() => openTask(t.id)} />
+                    <Card key={t.id} t={t} showChat={!q.chat} onOpen={() => openTask(t.id)} />
                   ))}
                   {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : "Nothing here"}</div>}
                 </div>
@@ -299,16 +300,18 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
   );
 }
 
-function Card(props: { t: Task; onOpen: () => void }) {
+/** `showChat`: the board shows more than one chat, so the card says which chat it's in (two chats' cards can share a title). */
+function Card(props: { t: Task; showChat: boolean; onOpen: () => void }) {
   const { t } = props;
-  const { agent } = useStore();
+  const { agent, chat } = useStore();
+  const c = props.showChat ? chat(t.chatId) : undefined;
   const aid = cardAgent(t, (id) => !!agent(id));
   const a = aid ? agent(aid) : undefined;
   const open = props.onOpen;
   // one label for what the task needs: a waiting question's says it, so the progress line ("awaiting
   // approval") would only say it again
   const need = questionNeed(t);
-  const line = need ? "" : t.stopped ? t.stopped.summary : progressLine(t);
+  const line = need || t.stopped ? "" : progressLine(t);
   // a question waiting on it: its title heads the card, so two cards that need people read apart
   const title = (t.status === "needs_you" && t.openQuestion?.title) || t.title;
   return (
@@ -332,16 +335,16 @@ function Card(props: { t: Task; onOpen: () => void }) {
         </span>
         <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{title}</b>
       </div>
-      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.stopped || t.retrying?.waiting) && (
+      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.retrying?.waiting) && (
         <div className="board-marks">
-          <StoppedMark t={t} />
           <WaitingMark t={t} name={a?.name ?? "the agent"} />
           <QuestionMark t={t} />
           {t.status === "checking" && <span className="status working">Checking</span>}
-          {t.status === "cancelled" && <span className="status off">Cancelled</span>}
+          {t.status === "cancelled" && <span className="status off">Canceled</span>}
           {t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
       )}
+      <StoppedMark t={t} />
       {t.status === "working" && <AnsweredLine t={t} agentName={a?.name} className="board-answered" />}
       {line && (
         <div className="board-progress">
@@ -349,6 +352,17 @@ function Card(props: { t: Task; onOpen: () => void }) {
         </div>
       )}
       <dl className="board-who">
+        {props.showChat && (
+          <>
+            <dt>Chat</dt>
+            <dd className="board-card-chat">
+              <span className="board-chat">
+                {c && <ChatAvatar c={c} size={20} />}
+                <span>{c ? chatTitle(c, agent) : "A chat"}</span>
+              </span>
+            </dd>
+          </>
+        )}
         {a && !(t.assigneeType === "agent" && t.assigneeId === aid) && (
           <>
             <dt>Agent</dt>

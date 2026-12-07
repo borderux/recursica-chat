@@ -7,8 +7,15 @@
 .bt-retrying { display: grid; gap: 6px; }
 .bt-retrying-waiting { background: var(--waiting-soft); border-radius: 14px; padding: 12px 14px; }
 .bt-retrying-waiting .bt-h { color: var(--waiting); }
-.stopped-mark { background: var(--blocked-soft); color: var(--blocked); }
-.bt-facts .bt-reason { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+/* "Why it stopped": a small label tied to the full reason, under the sentence */
+.bt-stopped-reason { display: grid; gap: 2px; }
+.bt-stopped-label { font-size: 12px; font-weight: 600; color: var(--blocked); }
+.bt-reason { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--ink-2); }
+/* on a Board card: the same box, smaller, its reason cut to three lines */
+.board-stopped { gap: 4px; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; }
+.board-stopped .bt-h { font-size: 12.5px; }
+.board-stopped .bt-reason { font-size: 12px; }
+.bt-reason-short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 @media (max-width: 600px) {
   .bt-stopped .btn { min-height: 44px; font-size: 15px; }
 }

@@ -15,8 +15,8 @@
 // free-text Answer box shows only when the agent asked an open question. While a question waits, its
 // title is the window's title, and the assignee is who may answer it; the record of what was asked and
 // answered sits under the details (QuestionRecord), and the comments below it hold only comments.
-// A task its agent stopped on a failure (ui/stoppedbox.tsx) says so in one plain sentence, with "Try
-// again", and keeps the full reason in the details. A done or cancelled task shows who finished it and
+// A task its agent stopped on a failure (ui/stoppedbox.tsx) says so in one plain sentence, then why,
+// in full, with "Try again". A done or cancelled task shows who finished it and
 // when in place of its assignee (ui/finishedby.tsx).
 //
 // Which tasks it shows: GET /api/tasks, the same rule as the board. A task the person can't see, or
@@ -359,7 +359,7 @@ export function TaskModal(props: TaskModalProps) {
             <StatusMenu t={t} label="Status" className="bt-select" onMove={(s) => props.onMove(t, s)} />
           )}
           {!runner && t.status === "checking" && <span className="status working">Checking</span>}
-          {!runner && t.status === "cancelled" && <span className="status off">Cancelled</span>}
+          {!runner && t.status === "cancelled" && <span className="status off">Canceled</span>}
           {a && t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
         {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}
@@ -381,12 +381,6 @@ export function TaskModal(props: TaskModalProps) {
             <>
               <dt>Task</dt>
               <dd>{t.title}</dd>
-            </>
-          )}
-          {t.stopped?.reason && (
-            <>
-              <dt>Why it stopped</dt>
-              <dd className="bt-reason">{t.stopped.reason}</dd>
             </>
           )}
           {line && (

@@ -36,7 +36,7 @@ Some apps need more than a token:
 | Zendesk | Subdomain and agent email |
 | Shopify | Store (`yourstore` in `yourstore.myshopify.com`) |
 | Twilio | Account SID |
-| Mailchimp | None. The data centre is read from the end of the key, for example `-us21`. |
+| Mailchimp | None. The data center is read from the end of the key, for example `-us21`. |
 
 Extra fields are checked against a strict pattern, so a value can't point the app at another host.
 

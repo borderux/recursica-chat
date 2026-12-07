@@ -9,7 +9,7 @@ const GOOGLE_REFUSED: Record<string, string> = {
   "no-account": "That Google account can't sign in to this workspace. Ask an admin to add you.",
   domain: "That Google account isn't in this workspace's domain.",
   "email-not-verified": "That Google account's email address isn't verified.",
-  cancelled: "Sign-in with Google was cancelled.",
+  cancelled: "Sign-in with Google was canceled.",
   deactivated: "This account is deactivated. Ask an admin to reactivate it.",
 };
 

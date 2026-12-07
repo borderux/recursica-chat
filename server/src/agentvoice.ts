@@ -448,7 +448,7 @@ export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesCh
           }
           const res = await api.request(`/api/tasks/${encodeURIComponent(t.id)}`, { method: "PATCH", headers, body: JSON.stringify({ status: "cancelled" }) }, c.env);
           if (res.status !== 200) {
-            const why = ((await res.json().catch(() => ({}))) as any)?.error ?? "the task couldn't be cancelled";
+            const why = ((await res.json().catch(() => ({}))) as any)?.error ?? "the task couldn't be canceled";
             return c.json({ error: why }, res.status as any);
           }
         }

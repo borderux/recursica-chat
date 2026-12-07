@@ -797,7 +797,7 @@ export function decisionText(ap: Pick<Approval, "state" | "decision" | "decidedB
   if (ap.state === "approved") return `${ap.decision === "allow_always" ? "Always allowed" : "Approved once"}${by ? ` by ${by}` : ""}`;
   if (ap.state === "denied") return `Denied${by ? ` by ${by}` : ""}`;
   if (ap.state === "expired") return "No answer in time, so no";
-  if (ap.state === "cancelled") return "Cancelled";
+  if (ap.state === "cancelled") return "Canceled";
   return "Waiting for you";
 }
 

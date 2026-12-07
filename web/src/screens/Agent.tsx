@@ -175,7 +175,7 @@ export function ProfileScreen({ id }: { id: string }) {
     try {
       const r = await api.post(`/api/agents/${a.id}/${act}`);
       upsertAgent({ ...a, status: r.status });
-      toast(act === "pause" ? `${a.name} is paused. Nothing is lost.` : act === "wake" ? `${a.name} is awake` : act === "restart" ? "Restarted" : "Turn cancelled");
+      toast(act === "pause" ? `${a.name} is paused. Nothing is lost.` : act === "wake" ? `${a.name} is awake` : act === "restart" ? "Restarted" : "Turn canceled");
     } catch (e) {
       fail(e);
     }
@@ -253,12 +253,12 @@ export function ProfileScreen({ id }: { id: string }) {
               <div className="grow">
                 <b style={{ fontWeight: 600 }}>{STYLE_NAMES[a.style]}</b>
                 <div className="small muted" style={{ textTransform: "none" }}>
-                  {cap(a.colour)} · click a colour to change it
+                  {cap(a.colour)} · click a color to change it
                 </div>
               </div>
               <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                 {COLOUR_NAMES.map((c) => (
-                  <Swatch key={c} c={c} on={c === a.colour} size={20} onClick={() => isBuilder && c !== a.colour && patch({ colour: c }, "Colour changed")} />
+                  <Swatch key={c} c={c} on={c === a.colour} size={20} onClick={() => isBuilder && c !== a.colour && patch({ colour: c }, "Color changed")} />
                 ))}
               </div>
             </div>
@@ -692,7 +692,7 @@ export function WatchScreen({ id, chat: fromChat = "" }: { id: string; chat?: st
       const r = await api.post(`/api/agents/${a.id}/${act}`);
       setStatus(r.status);
       upsertAgent({ ...a, status: r.status });
-      toast(act === "pause" ? `${a.name} is paused. Nothing is lost.` : act === "wake" ? `${a.name} is awake` : act === "restart" ? "Restarted" : "Turn cancelled");
+      toast(act === "pause" ? `${a.name} is paused. Nothing is lost.` : act === "wake" ? `${a.name} is awake` : act === "restart" ? "Restarted" : "Turn canceled");
     } catch (e) {
       fail(e);
     }

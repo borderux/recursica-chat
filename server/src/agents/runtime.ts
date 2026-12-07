@@ -517,7 +517,7 @@ export class AgentWorker {
       }
       if (r.stopReason === "cancelled") {
         this.svc.setDeliveryState(d.id, "failed", "cancelled");
-        this.log({ kind: "lifecycle", text: "turn cancelled" }, d.chatId);
+        this.log({ kind: "lifecycle", text: "turn canceled" }, d.chatId);
       } else {
         if (textCall && quiet) this.log({ kind: "error", text: "the reply was a tool call written as text, so nothing ran" }, d.chatId);
         else if (textCall)
