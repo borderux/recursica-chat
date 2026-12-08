@@ -201,7 +201,7 @@ export interface TaskComment {
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
   choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string }[] | null;
   /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
-  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; at: number; text?: string; files?: AnswerFile[] } | null;
+  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, and whether people may answer in their own words. */
   title?: string;
   ownAnswer?: true;
@@ -211,6 +211,8 @@ export interface TaskComment {
   choice?: string | null;
   /** On a question for some work roles: who may answer it (server/src/workroles.ts). */
   workRoles?: string[];
+  /** On a question that asks whether its answer trains the agent: the checkbox's label (server/src/trainingchoice.ts). The answer then carries `trains`. */
+  training?: { label: string };
 }
 export interface Memory {
   id: string;

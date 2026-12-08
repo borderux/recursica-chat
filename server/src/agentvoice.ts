@@ -12,13 +12,14 @@
 // Routes for a service (serviceaccounts.ts's checks, and drivenagents.ts's scope: the chat is one the
 // service's agents are in, else 404; the agent one it drives, else 403, and in that chat, else 409):
 //
-// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, fileAnswers }. Answers whether
+// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, fileAnswers, trainingChoice }. Answers whether
 //   the switch is on or off; quietLines (the quiet note and the hand-off route below) and chatQuestions
 //   (an agent message's question, below) are on exactly when agent voice is. questionCards is always
 //   true: a question may carry a title, its choices' descriptions and a recommendation, and take an
 //   answer in the person's own words (taskcomments.ts). stoppedCards is always true: a task its agent
 //   stopped on a failure shows as stopped, with a "Try again" (taskstopped.ts).
 //   fileAnswers is always true: a question's choice may take files the person uploads (taskcomments.ts).
+//   trainingChoice is CIRCLECHAT_TRAINING_CHOICE: a question may ask whether its answer trains the agent (trainingchoice.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
 //   text message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown
 //   only: it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
@@ -74,6 +75,7 @@ import type { ServiceScope } from "./serviceplans.ts";
 import { id } from "./crypto.ts";
 import { mentions } from "./services.ts";
 import { chatQuestion } from "./chatquestions.ts";
+import { trainingChoice } from "./trainingchoice.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
 export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -295,7 +297,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), questionCards: true, stoppedCards: true, fileAnswers: true }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), questionCards: true, stoppedCards: true, fileAnswers: true, trainingChoice: trainingChoice() }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
