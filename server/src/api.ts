@@ -42,6 +42,7 @@ import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
 import { registerArchiveOnly } from "./archiveonly.ts";
 import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
 import { registerChatStory } from "./chatstory.ts";
+import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
@@ -165,6 +166,8 @@ export function buildApi(app: App): Hono<Env> {
       agentDirectMessages: agentDirectMessages(),
       // the agents a service drives speak as themselves (agentvoice.ts)
       agentVoice: agentVoice(),
+      // internal apps a signed-in person with a work role may open (apptickets.ts)
+      ...appLinksField(db, u?.id),
     });
   });
 
@@ -235,6 +238,8 @@ export function buildApi(app: App): Hono<Env> {
 
   // a program's service account has its own routes, /api/service/*, and never a session (serviceaccounts.ts)
   registerServiceAccounts(api, db, (s) => app.driven.routes(s));
+  // a ticket for an internal app; before the session check, so signed-out people go to sign in (apptickets.ts)
+  registerAppTickets(api, { db, sessionUser, trustProxy: !!app.cfg.trustProxy, limiter: new FailureLimiter({ person: RATE }, 60_000) });
 
   // everything below needs a session
   api.use("/api/*", async (c, next) => {

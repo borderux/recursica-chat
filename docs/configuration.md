@@ -39,6 +39,8 @@ The server reads these in `server/src/index.ts`. The operator commands in `serve
 | `CIRCLECHAT_GATEWAY_PORT` | none | Turns on a separate listener for a model gateway in front of the agents: it reads tasks' settings and records moves to a cloud model, and serves only `/gateway/*` (see [API](api.md#the-gateway-route)). Unset, there is no listener. The main port never serves `/gateway/*`. A value that isn't a port logs an error, and there is no listener. |
 | `CIRCLECHAT_GATEWAY_HOST` | `127.0.0.1` | The address that listener binds to. |
 | `CIRCLECHAT_GATEWAY_KEY_FILE` | none | A file holding the key the listener requires as `Authorization: Bearer <key>`, read once at start. No other credential works there, and this key works nowhere else. Without a usable file, the listener refuses every request. |
+| `CIRCLECHAT_APP_TICKETS` | none | Internal apps that people with a work role open from the sidebar, signed in with a short-lived ticket: a JSON list such as `[{"name":"reports","label":"Reports","url":"https://reports.example.com"}]`. `name` is 1 to 32 of `a-z`, `0-9` and `-`, unique. `label` is 1 to 40 characters. `url` is the app's https origin, with no path or query. 1 to 20 apps. Needs `CIRCLECHAT_APP_TICKET_KEY` too. Read once at start. Any bad entry logs one line saying why, and the feature is off. See [API](api.md#internal-apps). |
+| `CIRCLECHAT_APP_TICKET_KEY` | none | The path to the Ed25519 private key (PEM) that signs those tickets, a plain file others can't read or write. Read once at start. The key itself never goes in a setting or a log. A file that isn't an Ed25519 key logs one line, and the feature is off. See [Making an app ticket key](#app-ticket-key). |
 
 Other variables used only by tools and tests:
 
@@ -57,6 +59,17 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 ```
 
 The server refuses to start if the key does not decode to exactly 32 bytes.
+
+### App ticket key
+
+The key for `CIRCLECHAT_APP_TICKET_KEY`. Make one, and print its public key and `kid` for the apps that check the tickets:
+
+```bash
+node tools/app-ticket-key.ts --generate /path/to/app-ticket.pem   # a new Ed25519 key, mode 0600
+node tools/app-ticket-key.ts --public /path/to/app-ticket.pem     # the public key (SPKI PEM) and its kid
+```
+
+Or with OpenSSL: `openssl genpkey -algorithm ed25519 -out app-ticket.pem && chmod 600 app-ticket.pem`, and `openssl pkey -in app-ticket.pem -pubout` for the public key. Neither command prints the private key. To change keys, give the apps the new public key first, then point the setting at the new key and restart.
 
 ## Workspace settings
 

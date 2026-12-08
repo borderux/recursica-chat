@@ -21,6 +21,8 @@ import { NEEDS_YOU_BOARD } from "./board.ts";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
+import { AppLinks, setAppLinks } from "./ui/applinks.tsx";
+import { rememberBack, takeBack } from "./signinback.ts";
 
 interface Boot {
   setupNeeded: boolean;
@@ -34,6 +36,8 @@ interface Boot {
   agentDirectMessages?: boolean;
   /** the agents a service drives speak as themselves (server/src/agentvoice.ts) */
   agentVoice?: boolean;
+  /** internal apps this person may open, with a work role (server/src/apptickets.ts) */
+  appLinks?: { name: string; label: string }[];
 }
 
 export function App() {
@@ -41,13 +45,17 @@ export function App() {
   const [err, setErr] = useState("");
   const [tries, setTries] = useState(0);
   const [path, go] = usePath();
+  useState(() => rememberBack(location.search)); // a route that sent a signed-out person to sign in (signinback.ts)
   const load = useCallback(() => {
     api
       .get<Boot>("/api/state")
       .then((b) => {
+        const back = b.user ? takeBack() : null;
+        if (back) return location.replace(back);
         setErr("");
         setAgentDirectMessages(b.agentDirectMessages);
         setAgentVoice(b.agentVoice);
+        setAppLinks(b.appLinks);
         setBoot(b);
       })
       .catch((e) => {
@@ -196,6 +204,7 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
         {item("board", "layers", "Board", "/board")}
         {item("memory", "memory", "Memory", "/memory")}
         {item("people", "users", "People and agents", "/people")}
+        <AppLinks />
         <div className="bottom">
           {item("settings", "gear", "Settings", lowCredits ? "/settings/credits" : "/settings/server", lowCredits ? 1 : 0)}
           <span className="me" title={`${who(me.id)} (you)`} onClick={() => go("/settings/server")}>

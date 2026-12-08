@@ -20,6 +20,8 @@
 //   CIRCLECHAT_GATEWAY_PORT  port of a separate listener for the model gateway's routes; unset, none (see gatewayroute.ts)
 //   CIRCLECHAT_GATEWAY_HOST  its bind address (default 127.0.0.1)
 //   CIRCLECHAT_GATEWAY_KEY_FILE  file holding the key that listener requires
+//   CIRCLECHAT_APP_TICKETS  JSON list of internal apps people open with a signed ticket; unset, none (see apptickets.ts)
+//   CIRCLECHAT_APP_TICKET_KEY  path to the Ed25519 private key (PEM) that signs those tickets
 import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { App, newMasterKey } from "./app.ts";
@@ -37,6 +39,7 @@ import { workRolesOf } from "./workroles.ts";
 import { startGatewayRoute } from "./gatewayroute.ts";
 import { agentDirectMessages } from "./agentdms.ts";
 import { agentVoice } from "./agentvoice.ts";
+import { appTicketsOf } from "./apptickets.ts";
 
 // fails here, before anything is written, on a sandbox name it doesn't know
 const sandboxes = allowedSandboxes();
@@ -79,6 +82,9 @@ const app = new App({ dataDir, masterKey, trustProxy: process.env.CIRCLECHAT_TRU
 // work roles (a bad file logs one error, and they're off), read before the seed file so its owner gets newPeople
 const workRoles = workRolesOf(app.db);
 if (workRoles) console.log(`Work roles: ${workRoles.roles.join(", ")}.${workRoles.newPeople.length ? ` New people get: ${workRoles.newPeople.join(", ")}.` : ""}`);
+// internal apps opened with a signed ticket (a bad setting logs one error, and they're off)
+const appTickets = appTicketsOf(app.db);
+if (appTickets) console.log(`App tickets: ${appTickets.apps.map((a) => `${a.name} (${a.url})`).join(", ")}, key ${appTickets.kid}.`);
 
 if (process.env.CIRCLECHAT_SEED) {
   try {
