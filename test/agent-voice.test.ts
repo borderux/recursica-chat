@@ -130,7 +130,7 @@ test("features, and the agent's own message: shown as the agent, waking no one",
   const h = await startApp();
   try {
     const s = await seed(h);
-    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, questionCards: true, stoppedCards: true, fileAnswers: true });
+    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, questionCards: true, stoppedCards: true, fileAnswers: true, trainingChoice: false });
     assert.equal((await s.a.c.get("/api/state")).json.agentVoice, true);
 
     const before = { deliveries: count(h, "deliveries"), requests: count(h, "service_requests") };
@@ -341,7 +341,7 @@ test("off: features says so, every other route answers 404, the state says false
     const h = await startApp();
     try {
       const s = await seed(h);
-      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, questionCards: true, stoppedCards: true, fileAnswers: true });
+      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, questionCards: true, stoppedCards: true, fileAnswers: true, trainingChoice: false });
       assert.equal((await s.a.c.get("/api/state")).json.agentVoice, false);
       const before = count(h, "messages");
       for (const [method, path, body] of [

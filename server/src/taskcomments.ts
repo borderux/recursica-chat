@@ -64,6 +64,10 @@
 //   `files: [{ id, name, size, sha256 }]`. A file choice takes no other answer, and no other choice files.
 // - The task JSON gains openQuestion (services.ts task()): the question that waits first, its title and
 //   its roles as people see them (workroles.ts shownRoles), or null.
+//
+// The training choice (trainingchoice.ts, CIRCLECHAT_TRAINING_CHOICE): a service's question may take
+// `training: { label }`, and the person's answer `trains`, kept in two more nullable columns, training
+// and trains.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -77,6 +81,7 @@ import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRoles, que
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { moveOnAnswer } from "./taskanswered.ts";
 import { answeredLine, personName } from "./answersentence.ts";
+import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
 
 export const MAX_COMMENT = 4000;
 export const MIN_CHOICES = 2;
@@ -125,7 +130,7 @@ export interface TaskComment {
   answerTo: string | null;
   choice: string | null;
   /** On a question: its answer once there is one, else null. Always null on other comments. `text`: an answer in the person's own words (choice "own"). */
-  answer: { by: Author; choice: string; at: number; text?: string; files?: AnswerFile[] } | null;
+  answer: { by: Author; choice: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, when the agent gave one. */
   title?: string;
   /** On a question: people may answer in their own words. */
@@ -134,6 +139,8 @@ export interface TaskComment {
   details?: string;
   /** On a question for some work roles (workroles.ts): the roles that may answer it. Absent otherwise. */
   workRoles?: string[];
+  /** On a question, while the training choice is on (trainingchoice.ts): the checkbox's label. */
+  training?: { label: string };
 }
 
 const ready = new WeakSet<object>();
@@ -152,7 +159,7 @@ function table(db: DB): void {
   CREATE INDEX IF NOT EXISTS task_comments_task ON task_comments(task_id, created_at);`);
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -275,11 +282,12 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     choices,
     answerTo: r.answer_to ?? null,
     choice: r.choice ?? null,
-    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}) } : null,
+    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
     ...(choices && r.title ? { title: r.title } : {}),
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
     ...(choices && r.details ? { details: r.details } : {}),
+    ...(choices ? trainingField(r.training) : {}),
   };
 }
 
@@ -369,7 +377,7 @@ function announce(app: App, taskId: string, ...commentIds: string[]): TaskCommen
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const choices = rawChoices === undefined ? null : parseChoices(rawChoices);
@@ -379,11 +387,12 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   if (card.ownAnswer !== undefined && card.ownAnswer !== null && typeof card.ownAnswer !== "boolean") throw new CommentRefusal(400, "ownAnswer must be true or false");
   const details = parseQuestionDetails(card.details);
   if (!choices && (title !== undefined || card.ownAnswer === true || details !== undefined)) throw new CommentRefusal(400, "title, ownAnswer and details are for a question, with choices");
+  const training = parseTraining(card.training, !!choices);
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
   const cid = id("tcm_");
   app.db
-    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null);
+    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
   if (noteFor) moveOnAnswer(app, taskId, noteFor, at);
@@ -396,7 +405,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
  * answer and for the question, then task. When no other question waits, a task at Needs you goes to
  * Working at once (taskanswered.ts), unless the choice waits for a note. No agent wakes.
  */
-export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown): TaskComment {
+export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown, rawTrains?: unknown): TaskComment {
   table(app.db);
   const db = app.db;
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ?").get(questionId, taskId) as any;
@@ -421,9 +430,11 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (!isFile && rawFiles !== undefined) throw new CommentRefusal(400, "That choice doesn't take files");
   const files = isFile ? answerFileIds(db, taskId, userId, rawFiles) : null;
   if (files && !Array.isArray(files)) throw new CommentRefusal(400, files.refusal);
+  // whether the answer trains the agent, where the question asks (trainingchoice.ts)
+  const trains = parseTrains(rawTrains, q.training);
   const cid = id("tcm_");
   // the unique index on answer_to stands behind the check above
-  db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files) VALUES(?,?,?,?,?,?,?,?,?)").run(
+  db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files, trains) VALUES(?,?,?,?,?,?,?,?,?,?)").run(
     cid,
     taskId,
     "user",
@@ -433,6 +444,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     questionId,
     picked.value,
     files ? JSON.stringify(files) : null,
+    trains,
   );
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts)
   if (!("note" in picked && picked.note) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
@@ -539,7 +551,7 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
     return answer(c, () => {
       const u = c.get("user");
       const t = visibleTask(u, c.req.param("id"));
-      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files")) }, 201);
+      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files"), fieldOf(b, "trains")) }, 201);
     });
   });
 }
@@ -576,7 +588,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training") };
       return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card)) }, 201);
     });
   });
