@@ -21,12 +21,13 @@ These need no session.
 
 | Method | Path | Body or query | Notes |
 |---|---|---|---|
-| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages, agentVoice }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. `agentVoice` is false when `CIRCLECHAT_AGENT_VOICE=off` (see [Agent voice](#agent-voice)). |
+| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages, agentVoice }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. `agentVoice` is false when `CIRCLECHAT_AGENT_VOICE=off` (see [Agent voice](#agent-voice)). `appLinks` appears only for a signed-in person who holds a work role while [internal apps](#internal-apps) are on. |
 | POST | `/api/setup` | `{ workspace, name, email, password }` | Creates the owner. Only while there are no users, else 409. Password at least 8 characters. Signs in. |
 | POST | `/api/login` | `{ email, password }` | Signs in. 401 on a wrong password, 429 when the limit is reached. |
 | POST | `/api/logout` | | Ends the session. |
 | GET | `/sso?token=...` | | Hosted installs: one-time sign-in from the control plane. Redirects to `/`. |
 | GET | `/healthz` | | `200 ok`. |
+| GET | `/api/apps/:name/open?next=` | | Opens an [internal app](#internal-apps) with a signed ticket. Signed out, it sends you to sign in first. |
 | POST | `/hooks/:triggerId` | any body | Webhook triggers. See [Integrations](integrations.md#webhooks). Not under `/api`. |
 | POST | `/mcp/:token` | MCP (streamable HTTP) | The agents' tool endpoint. The token is issued per agent session. |
 
@@ -52,6 +53,23 @@ Work roles say what a person does on the team, such as `"Reviewer"` or `"Approve
 - No role means no permission. While the feature is on, a person who holds no work role answers no question at all. Nothing falls back to "anyone may answer".
 - The server keeps them in a table of its own, `user_work_roles`, one row per role a person holds. A role taken out of the file stays in the table but is ignored: it isn't shown, it lets nobody answer a question, and it can't be given. It counts again if it comes back. Deleting a person (`cli.ts delete-person`) removes their rows.
 - A service sees a person's roles on their comments and answers, and can ask a question that only some roles may answer: see [Questions for some roles](#questions-on-a-task).
+
+### Internal apps
+
+An internal app is a site of the team's own on its own address, such as a `reports` app, that people with a [work role](#work-roles) open from the sidebar. The app learns who they are from a short-lived ticket this server signs, checks it with the public key, and keeps its own session. It never sees this server's cookie. An install lists its apps in `CIRCLECHAT_APP_TICKETS` and names the signing key's file in `CIRCLECHAT_APP_TICKET_KEY` (see [Configuration](configuration.md#app-ticket-key)). With either unset, there are no links and the route answers 404.
+
+- **Links:** `GET /api/state` carries `appLinks: [{ name, label }]` for a signed-in person who holds a work role, and nothing for anyone else. The apps' addresses aren't sent. Each link opens `/api/apps/<name>/open` in a new tab.
+- **`GET /api/apps/:name/open?next=<path>`:**
+  - Signed out: a 302 to `/?back=<this route>`. After signing in, by password or with Google, the web app comes back to the route.
+  - An unknown app: 404. No work role (and while work roles are off, nobody holds one): 403, a plain page with no ticket. More than 30 tickets a minute for one person: 429.
+  - Otherwise: 200, an HTML page that POSTs `ticket`, and `next` when there is one, to `<app url>/auth`, and submits itself. It has a button in case its script doesn't run. Headers: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and a CSP of `default-src 'none'`, the page's one script and style by hash, `form-action <app url>`, `base-uri 'none'` and `frame-ancestors 'none'`.
+  - The ticket is only in that page's body: never in a URL, nor in a log line.
+  - `next` is kept only when it starts with `/` and not `//`, and has no `\` or control character. Otherwise it's dropped.
+- **The ticket:** compact JWS. Each part is base64url with no padding, of compact UTF-8 JSON.
+  - Header: `{"alg":"EdDSA","typ":"app-ticket","kid":"<kid>"}`. `kid` is the first 16 hex characters of the SHA-256 of the public key's SPKI DER.
+  - Payload: `{"iss","aud","sub","handle","roles","iat","exp","jti","next"?}`. `iss` is the first address in `CIRCLECHAT_PUBLIC_URL`, or the request's own origin while that's unset. `aud` is the app's name. `sub` is the user id and `handle` their username. `roles` are their work roles. `iat` and `exp` are Unix seconds, with `exp` = `iat` + 60. `jti` is 16 random bytes in base64url.
+  - Signature: Ed25519 over the ASCII bytes of `base64url(header) "." base64url(payload)`.
+- **What the app checks:** the signature against a public key it knows by `kid`, `alg` and `typ` exactly as above, `aud` its own name, `iss` the chat's address, `exp` not passed and `iat` not in the future (allowing for clock skew), `exp - iat` small, `roles` not empty, and each `jti` used once.
 
 ## Agents
 
