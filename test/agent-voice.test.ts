@@ -167,7 +167,7 @@ test("a status message ends as the agent's answer: one message, its text, waking
     const before = count(h, "deliveries");
     const mid = (await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "I'm searching the repos." })).json.messageId;
     const answer = "Here's what I found.\n\n**2 studies**\n- Example study one\n- Example study two";
-    const r = await s.service("PATCH", `/api/service/status/${mid}`, { line: "Here's what I found.", text: `  ${answer}  `, done: true });
+    const r = await s.service("PATCH", `/api/service/status/${mid}`, { agent: "designer", line: "Here's what I found.", text: `  ${answer}  `, done: true });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.deepEqual(r.json, { messageId: mid, line: "Here's what I found.", done: true, helpers: [] });
     const msgs = (await s.a.c.get(`/api/chats/${s.chat.id}/messages`)).json.messages.filter((m: any) => m.authorId === s.designer.id && m.kind !== "plan");
@@ -182,17 +182,17 @@ test("a status message ends as the agent's answer: one message, its text, waking
     assert.equal(count(h, "deliveries"), before, "wakes no one");
     assert.deepEqual((await s.service("GET", `/api/service/status/${mid}`)).json, r.json, "GET gives the same body");
     assert.equal((await s.service("PATCH", `/api/service/status/${mid}`, { line: "Again" })).status, 409, "an answer is no longer a status message");
-    assert.equal((await s.service("PATCH", `/api/service/status/${mid}`, { text: "Again" })).status, 409);
+    assert.equal((await s.service("PATCH", `/api/service/status/${mid}`, { agent: "designer", text: "Again" })).status, 409);
     h.app.bus.off("event", listen);
 
     // text alone ends it too, with its last line kept
     const m2 = (await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "I'm writing the answer." })).json.messageId;
-    const r2 = await s.service("PATCH", `/api/service/status/${m2}`, { text: "Here's the answer." });
+    const r2 = await s.service("PATCH", `/api/service/status/${m2}`, { agent: "designer", text: "Here's the answer." });
     assert.deepEqual([r2.status, r2.json.line, r2.json.done], [200, "I'm writing the answer.", true]);
 
     // limits: text is markdown within the agent message's limit, ends the message, and never a status with helpers or a plan
     const fresh = async (b: Record<string, unknown> = {}) => (await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "I'm starting", ...b })).json.messageId;
-    const patch = async (b: unknown, id?: string) => (await s.service("PATCH", `/api/service/status/${id ?? (await fresh())}`, b)).status;
+    const patch = async (b: Record<string, unknown>, id?: string) => (await s.service("PATCH", `/api/service/status/${id ?? (await fresh())}`, { agent: "designer", ...b })).status;
     assert.equal(await patch({ text: "x".repeat(20_000) }), 200, "20000 characters");
     assert.equal(await patch({ text: "x".repeat(20_001) }), 400);
     assert.equal(await patch({ text: "  " }), 400);
@@ -204,6 +204,40 @@ test("a status message ends as the agent's answer: one message, its text, waking
     const kept = await fresh({ helpers: [helper()] });
     await patch({ text: "Here" }, kept);
     assert.equal((await s.service("GET", `/api/service/status/${kept}`)).json.done, false, "a refused text changes nothing");
+
+    // only the agent that posted it: another agent, even one this service drives, and no agent are refused
+    const own = await fresh();
+    assert.equal(await patch({ agent: undefined, text: "Here" }, own), 400, "no agent named");
+    assert.equal(await patch({ agent: "away", text: "Here" }, own), 403, "another agent the same service drives");
+    assert.equal(await patch({ agent: "writer", text: "Here" }, own), 403, "an agent the service doesn't drive");
+    assert.equal((await s.service("GET", `/api/service/status/${own}`)).json.done, false, "each refusal changes nothing");
+    assert.equal(await patch({ text: "Here" }, own), 200, "its own agent");
+
+    // only a status message: a person's message, the agent's own text message, a plan, and another service's status are not found
+    const persons = (await s.a.c.post(`/api/chats/${s.chat.id}/messages`, { body: "what studies are there?" })).json.message.id;
+    const agentText = (await s.service("POST", `/api/service/chats/${s.chat.id}/agent-messages`, { agent: "designer", text: "An earlier answer." })).json.messageId;
+    serviceCommand(s.db, "service-create", ["other-service"]);
+    serviceCommand(s.db, "service-drive", ["other-service", "writer"]);
+    const other = svcCall(h, serviceCommand(s.db, "service-token", ["other-service"]).stdout ?? "");
+    const othersStatus = (await other("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "writer", line: "I'm reading." })).json.messageId;
+    for (const [id, what] of [[persons, "a person's message"], [agentText, "an agent's text message"], [s.plan.plan.messageId, "a plan"], [othersStatus, "another service's status message"]] as const) {
+      assert.equal(await patch({ text: "Changed" }, id), 404, what);
+      assert.equal(await patch({ line: "Changed" }, id), 404, what);
+    }
+    assert.equal((await other("PATCH", `/api/service/status/${await fresh()}`, { agent: "writer", text: "Mine now" })).status, 404, "another service, on this service's status");
+    const after = (await s.a.c.get(`/api/chats/${s.chat.id}/messages`)).json.messages;
+    assert.equal(after.find((m: any) => m.id === persons).body, "what studies are there?", "the person's message is unchanged");
+    assert.equal(after.find((m: any) => m.id === agentText).body, "An earlier answer.", "the agent's text message is unchanged");
+    assert.equal(after.find((m: any) => m.id === othersStatus).body, "I'm reading.", "the other service's status is unchanged");
+
+    // a finished status message never changes: not into an answer, not its line, helpers or done
+    const finished = await fresh();
+    assert.equal(await patch({ done: true }, finished), 200);
+    assert.equal(await patch({ text: "Here" }, finished), 409, "no answer after done");
+    assert.equal(await patch({ line: "Changed" }, finished), 409, "no new line after done");
+    assert.equal(await patch({ helpers: [helper()] }, finished), 409);
+    assert.equal(await patch({ done: false }, finished), 409, "done is final");
+    assert.deepEqual((await s.service("GET", `/api/service/status/${finished}`)).json, { messageId: finished, line: "I'm starting", done: true, helpers: [] });
   } finally {
     await h.close();
   }

@@ -35,12 +35,15 @@
 //     in that chat. Whitespace runs become one space and ends are trimmed; anything else is 400, nothing
 //     is cut. Other fields on a helper are dropped.
 // - PATCH /api/service/status/:messageId { line?, helpers?, done? } → 200 with the status body. Only the
-//   service that posted it, in a chat it still sees (404 otherwise). helpers replaces the list
+//   service that posted it, in a chat it still sees (404 otherwise); any other message, a person's, an
+//   agent's text or another service's status, is 404 too. A status message that is done takes no more
+//   change (409): done is final. helpers replaces the list
 //   wholesale; each helper's request (below) is kept by its id across replacements. Sends
 //   `message_updated` when something changed.
-//   With text (markdown, 1 to 20000 characters after trimming), the status message ends as the agent's
-//   answer: it becomes an ordinary text message by the agent, body = text, so a quick answer is one
-//   message, not a status line and then the answer. text needs done true or no done; a status message
+//   With text (markdown, 1 to 20000 characters after trimming) and agent, the agent that posted it, the
+//   status message ends as the agent's answer: it becomes an ordinary text message by the agent, body =
+//   text, so a quick answer is one message, not a status line and then the answer. Another agent, even
+//   one the same service drives, is 403. text needs done true or no done; a status message
 //   with helpers (stored or in the patch) or a planId stays a status message (409), and so does one
 //   that ended as an answer (a later patch is 409). It wakes no one, as an agent message.
 // - GET /api/service/status/:messageId → 200 the status body:
@@ -412,7 +415,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
 
   api.patch(
     "/api/service/status/:messageId",
-    voiced(async (c) => {
+    scope.handled(voiced(async (c) => {
       const r = ownStatus(c);
       const b = await json(c);
       const patch: { line?: string; helpers?: Helper[]; done?: boolean } = {};
@@ -433,7 +436,13 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
       }
       const m = svc.message(r.message_id)!;
       if ((m.kind as string) !== "status") throw new Refusal(409, "this status message ended as the agent's answer");
+      // done is final: a finished message never changes
+      if (m.meta.done === true) throw new Refusal(409, "this status message is done: it doesn't change");
       if (b.text !== undefined) {
+        // the answer is in the agent's name: only the agent that posted the status message gives it
+        if (b.agent === undefined) throw new Refusal(400, "text needs agent: the agent that posted the status message");
+        const agent = scope.agentFor(me(c), b.agent);
+        if (agent.id !== r.agent_id) throw new Refusal(403, `@${agent.handle} didn't post this status message`);
         if (typeof b.text !== "string" || !b.text.trim()) throw new Refusal(400, `text is missing: markdown, 1 to ${MAX_AGENT_TEXT} characters`);
         const text = b.text.trim();
         if (text.length > MAX_AGENT_TEXT) throw new Refusal(400, `text is longer than ${MAX_AGENT_TEXT} characters`);
@@ -444,7 +453,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
       }
       writeStatus(app, r.message_id, patch);
       return c.json(statusBody(app, r.message_id));
-    }),
+    })),
   );
 }
 
