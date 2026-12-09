@@ -42,10 +42,12 @@
 //   `message_updated` when something changed.
 //   With text (markdown, 1 to 20000 characters after trimming) and agent, the agent that posted it, the
 //   status message ends as the agent's answer: it becomes an ordinary text message by the agent, body =
-//   text, so a quick answer is one message, not a status line and then the answer. Another agent, even
-//   one the same service drives, is 403. text needs done true or no done; a status message
-//   with helpers (stored or in the patch) or a planId stays a status message (409), and so does one
-//   that ended as an answer (a later patch is 409). It wakes no one, as an agent message.
+//   text, so the work's result is one message, not a status line and then the result. Another agent,
+//   even one the same service drives, is 403. text needs done true or no done. Its helpers' rows
+//   (stored, or in the patch) and its plan stay with it: the web app shows the rows under the text, and
+//   the plan's card stays hidden. Each helper must be done, failed or stopped first (409). question
+//   { taskId, commentId? } rides it as on an agent message. One that ended as an answer takes no more
+//   patches (409). It wakes no one, as an agent message.
 // - GET /api/service/status/:messageId → 200 the status body:
 //   { messageId, line, done, helpers: [{ id, name, line, state, taskId?, url?, request? }] }.
 // - POST /api/service/chats/:id/handoffs { agent, text } → 201 { messageId, to }. A hand-off from the
@@ -273,13 +275,23 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
 
 /**
  * A status message ends as the agent's answer: an ordinary text message by the agent, body = the text,
- * shown and searched as any agent message, and message_updated sent. Its meta keeps the last line and
- * done, so GET still answers with the status body.
+ * shown and searched as any agent message, and message_updated sent. Its meta keeps the last line, its
+ * helpers' rows (each with its kept request), its plan and done, so GET still answers with the status
+ * body, the web app shows the rows under the answer, and the plan's card stays hidden. A question on a
+ * task rides it as on an agent message (chatquestions.ts).
  */
-function endAsAnswer(app: App, mid: string, line: string, text: string): void {
+function endAsAnswer(app: App, mid: string, line: string, text: string, helpers: Helper[], question?: unknown): void {
   const m = app.svc.message(mid);
   if (!m) return;
-  const meta = { line, helpers: [], done: true, answer: true };
+  const requests = requestsOf(app.db, mid);
+  const rows = helpers.map((h: Helper) => {
+    const { request: _drop, ...rest } = h;
+    const request = requests.get(h.id);
+    return request ? { ...rest, request } : rest;
+  });
+  const meta: Record<string, unknown> = { line, helpers: rows, done: true, answer: true };
+  if (m.meta.planId) meta.planId = m.meta.planId;
+  if (question) meta.question = question;
   app.db.prepare("UPDATE messages SET kind = 'text', body = ?, meta = ? WHERE id = ?").run(text, JSON.stringify(meta), mid);
   app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta } });
 }
@@ -447,8 +459,13 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         const text = b.text.trim();
         if (text.length > MAX_AGENT_TEXT) throw new Refusal(400, `text is longer than ${MAX_AGENT_TEXT} characters`);
         if (patch.done === false) throw new Refusal(400, "text ends the status message: done is true or left out");
-        if ((patch.helpers ?? m.meta.helpers ?? []).length || m.meta.planId) throw new Refusal(409, "a status message with helpers or a plan stays a status message: post the answer as a message");
-        endAsAnswer(app, r.message_id, patch.line ?? String(m.meta.line ?? m.body), text);
+        // the rows stay, under the answer: each helper has finished first
+        const helpers: Helper[] = patch.helpers ?? m.meta.helpers ?? [];
+        const open = helpers.find((h) => !helperFinished(h.state));
+        if (open) throw new Refusal(409, `${open.name} is still ${open.state}: every helper is done, failed or stopped before the answer`);
+        const q = b.question === undefined ? undefined : chatQuestion(app, r.chat_id, agent.id, b.question);
+        if (q && "refused" in q) throw new Refusal(400, q.refused);
+        endAsAnswer(app, r.message_id, patch.line ?? String(m.meta.line ?? m.body), text, helpers, q);
         return c.json(statusBody(app, r.message_id));
       }
       writeStatus(app, r.message_id, patch);

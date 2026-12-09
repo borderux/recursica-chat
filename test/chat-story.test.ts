@@ -148,6 +148,9 @@ test("web: the story is what the thread shows as status messages, oldest first, 
   for (const m of [msg("b", "text", 1), msg("c", "service", 1, { agent: "designer" }), msg("d", "text", 1, { quiet: true }), msg("e", "service", 1, { quiet: true }), msg("f", "plan", 1, { planId: "p" })])
     assert.equal(inStory(m, true), false, m.id);
   assert.equal(inStory(msg("a", "status", 1, { line: "x" }), false), false, "with agent voice off the thread shows none as the agent's");
+  assert.equal(inStory(msg("g", "text", 1, { line: "x", answer: true }), true), true, "a status message that ended as the agent's answer");
+  assert.equal(inStory(msg("g", "text", 1, { line: "x", answer: true }), false), false);
+  assert.equal(inStory(msg("h", "text", 1, { line: "x", answer: true, quiet: true }), true), false);
 
   const list = storyList([msg("s2", "status", 20), msg("t", "text", 15), msg("s1", "status", 10), msg("s3", "status", 20), msg("q", "service", 5, { quiet: true })], true);
   assert.deepEqual(

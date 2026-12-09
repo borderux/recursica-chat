@@ -198,12 +198,37 @@ test("a status message ends as the agent's answer: one message, its text, waking
     assert.equal(await patch({ text: "  " }), 400);
     assert.equal(await patch({ text: 7 }), 400);
     assert.equal(await patch({ text: "Here", done: false }), 400);
-    assert.equal(await patch({ text: "Here", helpers: [helper()] }), 409, "helpers in the patch");
-    assert.equal(await patch({ text: "Here" }, await fresh({ helpers: [helper()] })), 409, "helpers stored");
-    assert.equal(await patch({ text: "Here" }, await fresh({ planId: s.plan.plan.id })), 409, "a plan's status");
+    assert.equal(await patch({ text: "Here", helpers: [helper()] }), 409, "a helper still running, in the patch");
+    assert.equal(await patch({ text: "Here" }, await fresh({ helpers: [helper()] })), 409, "a helper still running, stored");
+    assert.equal(await patch({ text: "Here", question: { taskId: "t_none" } }), 400, "a question on no task in the chat");
     const kept = await fresh({ helpers: [helper()] });
     await patch({ text: "Here" }, kept);
     assert.equal((await s.service("GET", `/api/service/status/${kept}`)).json.done, false, "a refused text changes nothing");
+
+    // the rows and the plan stay with the answer: each helper finished, its request kept, the plan's card still hidden, a question riding it
+    const task = s.plan.tasks[0];
+    const withRows = await fresh({ planId: s.plan.plan.id, helpers: [helper({ taskId: task.id }), helper({ id: "helper-b", name: "Outline", state: "waiting" })] });
+    assert.equal((await s.a.c.post(`/api/status/${withRows}/helpers/helper-b`, { action: "background" })).status, 200);
+    const rows = [helper({ taskId: task.id, state: "done", line: "All sections", url: "https://example.com/acme/report" }), helper({ id: "helper-b", name: "Outline", line: "", state: "stopped" })];
+    const ended = await s.service("PATCH", `/api/service/status/${withRows}`, { agent: "designer", line: "I drafted the page.", helpers: rows, text: "I drafted the page.\n\nThe report is on its card.", question: { taskId: task.id } });
+    assert.equal(ended.status, 200, JSON.stringify(ended.json));
+    const stored = (await s.a.c.get(`/api/chats/${s.chat.id}/messages`)).json.messages.find((m: any) => m.id === withRows);
+    assert.deepEqual([stored.kind, stored.body], ["text", "I drafted the page.\n\nThe report is on its card."]);
+    assert.deepEqual(stored.meta, {
+      line: "I drafted the page.",
+      helpers: [
+        { id: "helper-a", name: "Summary", line: "All sections", state: "done", taskId: task.id, url: "https://example.com/acme/report" },
+        { id: "helper-b", name: "Outline", line: "", state: "stopped", request: "background" },
+      ],
+      done: true,
+      answer: true,
+      planId: s.plan.plan.id,
+      question: { taskId: task.id, title: task.title },
+    });
+    assert.deepEqual(ended.json.helpers.map((x: any) => [x.id, x.state]), [["helper-a", "done"], ["helper-b", "stopped"]], "GET's body keeps the rows");
+    assert.equal((await s.a.c.post(`/api/status/${withRows}/helpers/helper-a`, { action: "stop" })).status, 409, "a person can't stop a finished row");
+    const story = (await s.a.c.get(`/api/chats/${s.chat.id}/status-messages`)).json.messages.map((m: any) => m.id);
+    assert.ok(story.includes(withRows), "the answer stays in the chat's story");
 
     // only the agent that posted it: another agent, even one this service drives, and no agent are refused
     const own = await fresh();

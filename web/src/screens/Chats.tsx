@@ -14,7 +14,7 @@ import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewPart
 import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
-import { useAgentVoice } from "../ui/agentvoice.tsx";
+import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
@@ -656,6 +656,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
         {content}
+        {a && m.authorType === "agent" && <AnswerRows m={m} />}
         {a && m.authorType === "agent" && questionOf(m.meta) && <ChatQuestion q={questionOf(m.meta)!} chatId={m.chatId} agent={a} />}
         <FileChips files={m.meta?.files} />
         {last && (
