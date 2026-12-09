@@ -61,7 +61,7 @@ import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { forService } from "./verifieddomain.ts";
-import { registerServiceWorkRoles, rolesForService } from "./workroles.ts";
+import { registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
 const STATES = ["pending", "taken", "done", "declined"] as const;
@@ -162,7 +162,8 @@ export class DrivenAgents {
       agent: a?.handle ?? "",
       chatId: r.chat_id,
       chatKind: chat?.kind ?? "",
-      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id) },
+      // a person's work roles, for services only (workroles.ts)
+      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id), ...senderRoles(this.app.db, r.from_type, r.from_id) },
       text: r.text,
       messageId: r.message_id,
       // the files a person attached to the message (uploads.ts), with whether each one's text is ready

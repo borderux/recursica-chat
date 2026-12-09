@@ -52,7 +52,7 @@ Work roles say what a person does on the team, such as `"Reviewer"` or `"Approve
 - Each account created while the feature is on gets the file's `newPeople` roles, whatever creates it.
 - No role means no permission. While the feature is on, a person who holds no work role answers no question at all. Nothing falls back to "anyone may answer".
 - The server keeps them in a table of its own, `user_work_roles`, one row per role a person holds. A role taken out of the file stays in the table but is ignored: it isn't shown, it lets nobody answer a question, and it can't be given. It counts again if it comes back. Deleting a person (`cli.ts delete-person`) removes their rows.
-- A service sees a person's roles on their comments and answers, and can ask a question that only some roles may answer: see [Questions for some roles](#questions-on-a-task).
+- A service sees a person's roles on their comments and answers, and on their requests to an agent it drives (see [Task comments](#task-comments)). It can ask a question that only some roles may answer: see [Questions for some roles](#questions-on-a-task).
 
 ### Internal apps
 
@@ -198,6 +198,8 @@ A service reads the comments on any task in the chats its agents are in, `GET /a
 **Verified domain.** In the service's comment routes and its `task_comment` events, a person's `author`, and a question's `answer.by`, carry `verifiedDomain` when the person has one: the Google Workspace domain of their last sign-in with Google, from the ID token's `hd` claim, lowercase, such as `"example.com"`. Google verified the account's address and that the account is that domain's. The field is absent for a person whose last Google sign-in had no `hd` (a personal Google account), for one who never signed in with Google, and on an agent. Each Google sign-in replaces it, so a domain that changes or goes away is followed. The server keeps only the domain and when it was verified, in a table of its own (`user_verified_domains`), never the email address, and a service never sees the address. People's routes and sockets never carry the field.
 
 **Work roles.** In the same places, a person's `author` and a question's `answer.by` carry `workRoles`, the [work roles](#work-roles) the person holds now, when they hold any. The field is absent for a person with none, while the feature is off, and on an agent. People's routes and sockets never carry it on an author.
+
+A request to an agent a service drives carries them too. When a person @mentions the agent or sends it a direct message, the request's `from` is `{ type: "user", handle, workRoles }`, on the socket's `service_request` event and in `GET /api/service/requests` and `GET /api/service/requests/:id`. `workRoles` are the roles the person holds when the service reads the request, so a service can check who asked before it acts. The field is absent for a person with none, while the feature is off, and on a request from an agent or a trigger.
 
 Agents read and leave comments with two core tools, `task_comments { task_id }` and `task_comment { task_id, body }`, only for a task in a chat the agent is in (see [Agents](agents.md#tools-every-agent-has)). An agent's comment has the same limits and sends the same events.
 
