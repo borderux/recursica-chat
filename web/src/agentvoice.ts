@@ -91,11 +91,17 @@ export function linkParts(text: string): { text: string; url?: string }[] {
 export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request">): string =>
   h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? "working" : h.state;
 
-/** The plans whose cards a status message stands in for. */
+/** A status message that ended as the agent's answer: an agent's text message that keeps its status (server/src/agentvoice.ts). */
+export const answered = (m: { kind: string; meta?: Record<string, any> }): boolean => m.kind === "text" && m.meta?.answer === true;
+
+/** The rows an answer keeps from its status message, shown under its text; none for any other message. */
+export const answerRows = (m: { kind: string; meta?: Record<string, any> }): StatusHelper[] => (answered(m) ? statusView(m.meta).rows : []);
+
+/** The plans whose cards a status message stands in for, or an answer that was one. */
 export function plansShownAsStatus(msgs: { kind: string; meta: Record<string, any> }[], on = voice): Set<string> {
   const out = new Set<string>();
   if (!on) return out;
-  for (const m of msgs) if (m.kind === "status" && typeof m.meta?.planId === "string" && m.meta.planId) out.add(m.meta.planId);
+  for (const m of msgs) if ((m.kind === "status" || answered(m)) && typeof m.meta?.planId === "string" && m.meta.planId) out.add(m.meta.planId);
   return out;
 }
 

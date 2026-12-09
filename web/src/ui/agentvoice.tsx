@@ -6,7 +6,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, tintVars } from "./ui.tsx";
-import { helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import "../agentvoice.css";
 
@@ -33,10 +33,12 @@ export function VoiceText({ text }: { text: string }) {
  * For the thread: what each message becomes with agent voice. A node to show in its place, null to
  * show nothing (a plan card a status message stands in for), or undefined to show it as before.
  */
-export function useAgentVoice(msgs: Message[]): (m: Message) => ReactNode | null | undefined {
+export function useAgentVoice(msgs: Message[], o: { story?: boolean } = {}): (m: Message) => ReactNode | null | undefined {
   const { agent } = useStore();
   const plans = useMemo(() => plansShownAsStatus(msgs), [msgs]);
   return (m) => {
+    // in the story, an answer shows as the status message it was: its last line and rows; the thread shows its text
+    if (o.story && answered(m)) return agent(m.authorId) ? <StatusMessage key={m.id} m={m} /> : undefined;
     const v = voiceOf(m, plans);
     if (!v) return undefined;
     if (v.as === "hidden") return null;
@@ -84,6 +86,27 @@ function HelperName({ h }: { h: StatusHelper }) {
         </a>
       )}
     </>
+  );
+}
+
+/** The rows an answer keeps from its status message, under its text in the thread: each finished, with its card and link. */
+export function AnswerRows({ m }: { m: Message }) {
+  const rows = answerRows(m);
+  if (!rows.length) return null;
+  return (
+    <ul className="voice-helpers voice-answer-rows">
+      {rows.map((h) => (
+        <li key={h.id}>
+          <span className={"voice-state " + h.state}>{helperStateLabel(h)}</span>
+          <HelperName h={h} />
+          {h.line && (
+            <span className="voice-hline">
+              <VoiceText text={h.line} />
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

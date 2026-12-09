@@ -14,7 +14,8 @@
 //
 // - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, fileAnswers }. Answers whether
 //   the switch is on or off; quietLines (the quiet note and the hand-off route below) and chatQuestions
-//   (an agent message's question, below) are on exactly when agent voice is. questionCards is always
+//   (an agent message's question, below) are on exactly when agent voice is, and so is statusAnswers
+//   (a status message that ends as the agent's answer, below). questionCards is always
 //   true: a question may carry a title, its choices' descriptions and a recommendation, and take an
 //   answer in the person's own words (taskcomments.ts). stoppedCards is always true: a task its agent
 //   stopped on a failure shows as stopped, with a "Try again" (taskstopped.ts).
@@ -34,9 +35,19 @@
 //     in that chat. Whitespace runs become one space and ends are trimmed; anything else is 400, nothing
 //     is cut. Other fields on a helper are dropped.
 // - PATCH /api/service/status/:messageId { line?, helpers?, done? } → 200 with the status body. Only the
-//   service that posted it, in a chat it still sees (404 otherwise). helpers replaces the list
+//   service that posted it, in a chat it still sees (404 otherwise); any other message, a person's, an
+//   agent's text or another service's status, is 404 too. A status message that is done takes no more
+//   change (409): done is final. helpers replaces the list
 //   wholesale; each helper's request (below) is kept by its id across replacements. Sends
 //   `message_updated` when something changed.
+//   With text (markdown, 1 to 20000 characters after trimming) and agent, the agent that posted it, the
+//   status message ends as the agent's answer: it becomes an ordinary text message by the agent, body =
+//   text, so the work's result is one message, not a status line and then the result. Another agent,
+//   even one the same service drives, is 403. text needs done true or no done. Its helpers' rows
+//   (stored, or in the patch) and its plan stay with it: the web app shows the rows under the text, and
+//   the plan's card stays hidden. Each helper must be done, failed or stopped first (409). question
+//   { taskId, commentId? } rides it as on an agent message. One that ended as an answer takes no more
+//   patches (409). It wakes no one, as an agent message.
 // - GET /api/service/status/:messageId → 200 the status body:
 //   { messageId, line, done, helpers: [{ id, name, line, state, taskId?, url?, request? }] }.
 // - POST /api/service/chats/:id/handoffs { agent, text } → 201 { messageId, to }. A hand-off from the
@@ -262,6 +273,29 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
   app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, body, meta } });
 }
 
+/**
+ * A status message ends as the agent's answer: an ordinary text message by the agent, body = the text,
+ * shown and searched as any agent message, and message_updated sent. Its meta keeps the last line, its
+ * helpers' rows (each with its kept request), its plan and done, so GET still answers with the status
+ * body, the web app shows the rows under the answer, and the plan's card stays hidden. A question on a
+ * task rides it as on an agent message (chatquestions.ts).
+ */
+function endAsAnswer(app: App, mid: string, line: string, text: string, helpers: Helper[], question?: unknown): void {
+  const m = app.svc.message(mid);
+  if (!m) return;
+  const requests = requestsOf(app.db, mid);
+  const rows = helpers.map((h: Helper) => {
+    const { request: _drop, ...rest } = h;
+    const request = requests.get(h.id);
+    return request ? { ...rest, request } : rest;
+  });
+  const meta: Record<string, unknown> = { line, helpers: rows, done: true, answer: true };
+  if (m.meta.planId) meta.planId = m.meta.planId;
+  if (question) meta.question = question;
+  app.db.prepare("UPDATE messages SET kind = 'text', body = ?, meta = ? WHERE id = ?").run(text, JSON.stringify(meta), mid);
+  app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta } });
+}
+
 const json = async (c: any): Promise<any> => {
   try {
     return await c.req.json();
@@ -295,7 +329,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), questionCards: true, stoppedCards: true, fileAnswers: true }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, fileAnswers: true }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -393,7 +427,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
 
   api.patch(
     "/api/service/status/:messageId",
-    voiced(async (c) => {
+    scope.handled(voiced(async (c) => {
       const r = ownStatus(c);
       const b = await json(c);
       const patch: { line?: string; helpers?: Helper[]; done?: boolean } = {};
@@ -412,9 +446,31 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         if (typeof b.done !== "boolean") throw new Refusal(400, "done is true or false");
         patch.done = b.done;
       }
+      const m = svc.message(r.message_id)!;
+      if ((m.kind as string) !== "status") throw new Refusal(409, "this status message ended as the agent's answer");
+      // done is final: a finished message never changes
+      if (m.meta.done === true) throw new Refusal(409, "this status message is done: it doesn't change");
+      if (b.text !== undefined) {
+        // the answer is in the agent's name: only the agent that posted the status message gives it
+        if (b.agent === undefined) throw new Refusal(400, "text needs agent: the agent that posted the status message");
+        const agent = scope.agentFor(me(c), b.agent);
+        if (agent.id !== r.agent_id) throw new Refusal(403, `@${agent.handle} didn't post this status message`);
+        if (typeof b.text !== "string" || !b.text.trim()) throw new Refusal(400, `text is missing: markdown, 1 to ${MAX_AGENT_TEXT} characters`);
+        const text = b.text.trim();
+        if (text.length > MAX_AGENT_TEXT) throw new Refusal(400, `text is longer than ${MAX_AGENT_TEXT} characters`);
+        if (patch.done === false) throw new Refusal(400, "text ends the status message: done is true or left out");
+        // the rows stay, under the answer: each helper has finished first
+        const helpers: Helper[] = patch.helpers ?? m.meta.helpers ?? [];
+        const open = helpers.find((h) => !helperFinished(h.state));
+        if (open) throw new Refusal(409, `${open.name} is still ${open.state}: every helper is done, failed or stopped before the answer`);
+        const q = b.question === undefined ? undefined : chatQuestion(app, r.chat_id, agent.id, b.question);
+        if (q && "refused" in q) throw new Refusal(400, q.refused);
+        endAsAnswer(app, r.message_id, patch.line ?? String(m.meta.line ?? m.body), text, helpers, q);
+        return c.json(statusBody(app, r.message_id));
+      }
       writeStatus(app, r.message_id, patch);
       return c.json(statusBody(app, r.message_id));
-    }),
+    })),
   );
 }
 

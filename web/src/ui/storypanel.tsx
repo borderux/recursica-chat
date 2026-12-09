@@ -48,7 +48,7 @@ export function StoryPanel({ chatId, onJump, onClose }: { chatId: string; onJump
     if (e.type === "hello") load();
     if ((e.type === "message" || e.type === "message_updated") && e.chatId === chatId) setList((l) => (l ? storyUpdate(l, e.message) : l));
   });
-  const voice = useAgentVoice(list ?? []);
+  const voice = useAgentVoice(list ?? [], { story: true });
   const items = (list ?? []).map((m) => ({ m, node: voice(m) })).filter((x) => !!x.node);
   const pick = (m: Message) => {
     setPicked(m.id);
