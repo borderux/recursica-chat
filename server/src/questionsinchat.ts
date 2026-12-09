@@ -11,12 +11,19 @@
 //   asked: an ordinary text message, "A question for you: <its title, or its first line>", carrying the
 //   question as an agent message does. meta.reason is "question_in_chat". The grace leaves the service
 //   time to post its own message first, in its own words, so a question shows in the chat once.
-// - It skips a question that is answered or deleted, one on a task that is done, cancelled or archived,
+// - It skips a question that is answered or deleted, one on a task that is done, canceled or archived,
 //   one in an archived chat, and one whose agent is no longer in the chat.
 // - Only while chat questions are on: with agent voice (agentvoice.ts's features). Off, nothing changes.
 // - It looks every SWEEP_MS at the questions asked since its last look, so each is looked at once. At
 //   start it looks back START_BACK_MS: a restart misses none, and an old question isn't posted late.
 // - The message is stored and shown only, like an agent message: it wakes no one.
+// - The CLI's post-open-questions (root only) posts, once, every open question asked before the grace
+//   that no message carries yet, however old: for a database put back from a save, whose questions are
+//   older than the look-back. The same function as the sweep does both (postOpenQuestions), with the
+//   same rules and words. It prints counts only, never a question's text.
+// - The CLI runs in a process of its own, beside the server's. So each question is checked and posted in
+//   one write transaction (BEGIN IMMEDIATE): the second of the two to reach a question waits for the
+//   first, then finds its message and skips it. A question never gets two messages.
 import type { App } from "./app.ts";
 import { now } from "./db.ts";
 import { agentVoice } from "./agentvoice.ts";
@@ -65,39 +72,99 @@ export class QuestionsInChat {
   look(at = now()): number {
     const upTo = at - QUESTION_GRACE_MS;
     if (upTo <= this.#since || !agentVoice()) return 0;
-    const { db, svc } = this.#app;
     const since = this.#since;
     this.#since = upTo;
-    // no question was ever asked on this server: the table comes with the first comment
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_comments'").get()) return 0;
-    const rows = db
-      .prepare(
-        `SELECT c.id, c.task_id, c.author_id, c.body, c.title, t.chat_id, t.title AS task_title
-         FROM task_comments c JOIN tasks t ON t.id = c.task_id JOIN chats ch ON ch.id = t.chat_id
-         WHERE c.author_type = 'agent' AND c.choices IS NOT NULL AND c.deleted_at IS NULL
-           AND c.created_at > ? AND c.created_at <= ?
-           AND t.archived_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND ch.archived_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = c.id)
-           AND NOT EXISTS (
-             SELECT 1 FROM messages m WHERE m.chat_id = t.chat_id AND m.ts >= c.created_at
-               AND CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.question.commentId') END = c.id
-           )
-         ORDER BY c.created_at`,
-      )
-      .all(since, upTo) as any[];
-    let posted = 0;
-    for (const r of rows) {
-      if (!svc.isMember(r.chat_id, "agent", r.author_id)) continue;
-      svc.insertMessage({
-        chatId: r.chat_id,
-        authorType: "agent",
-        authorId: r.author_id,
-        kind: "text",
-        body: questionLead(r.title, r.body),
-        meta: { question: { taskId: r.task_id, commentId: r.id, title: r.task_title }, reason: QUESTION_IN_CHAT },
-      });
-      posted++;
-    }
-    return posted;
+    return postOpenQuestions(this.#app, since, upTo).posted;
   }
+}
+
+/** What one pass did with the questions it looked at: each is posted or skipped for one reason. */
+export interface OpenQuestions {
+  posted: number;
+  /** a message in the chat carries it already */
+  carried: number;
+  answered: number;
+  /** its task is done, canceled or archived */
+  closed: number;
+  /** its chat is archived */
+  archivedChat: number;
+  /** its agent is no longer in the chat */
+  agentGone: number;
+}
+
+/**
+ * Posts a message for each agent question asked after `since`, up to `upTo`, that is still open and
+ * that no message in its chat carries. The sweep and the CLI's post-open-questions both run it.
+ */
+export function postOpenQuestions(app: App, since: number, upTo: number): OpenQuestions {
+  const { db, svc } = app;
+  const out: OpenQuestions = { posted: 0, carried: 0, answered: 0, closed: 0, archivedChat: 0, agentGone: 0 };
+  // no question was ever asked on this server: the table comes with the first comment
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_comments'").get()) return out;
+  const rows = db
+    .prepare(
+      `SELECT c.id, c.task_id, c.author_id, c.body, c.title, c.created_at, t.chat_id, t.title AS task_title,
+         t.archived_at IS NOT NULL OR t.status IN ('done', 'cancelled') AS closed, ch.archived_at IS NOT NULL AS archived_chat,
+         EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = c.id) AS answered
+       FROM task_comments c JOIN tasks t ON t.id = c.task_id JOIN chats ch ON ch.id = t.chat_id
+       WHERE c.author_type = 'agent' AND c.choices IS NOT NULL AND c.deleted_at IS NULL
+         AND c.created_at > ? AND c.created_at <= ?
+       ORDER BY c.created_at`,
+    )
+    .all(since, upTo) as any[];
+  const carried = db.prepare(
+    `SELECT 1 FROM messages m WHERE m.chat_id = ? AND m.ts >= ?
+       AND CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.question.commentId') END = ?`,
+  );
+  for (const r of rows) {
+    if (r.answered) out.answered++;
+    else if (r.closed) out.closed++;
+    else if (r.archived_chat) out.archivedChat++;
+    else if (!svc.isMember(r.chat_id, "agent", r.author_id)) out.agentGone++;
+    else {
+      // checked and posted in one write transaction: a second process (the server's sweep, or the CLI)
+      // waits here, then finds this message
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (carried.get(r.chat_id, r.created_at, r.id)) out.carried++;
+        else {
+          svc.insertMessage({
+            chatId: r.chat_id,
+            authorType: "agent",
+            authorId: r.author_id,
+            kind: "text",
+            body: questionLead(r.title, r.body),
+            meta: { question: { taskId: r.task_id, commentId: r.id, title: r.task_title }, reason: QUESTION_IN_CHAT },
+          });
+          out.posted++;
+        }
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The CLI's post-open-questions: every open question asked before the grace, however old. A newer one
+ * is the server's sweep's, which looks at it once it is QUESTION_GRACE_MS old. Returns the line to
+ * print: counts only, never a question's text.
+ */
+export function postOpenQuestionsNow(app: App, at = now()): string {
+  if (!agentVoice()) return "posted 0; agent voice is off, so questions stay on the Board only";
+  const upTo = at - QUESTION_GRACE_MS;
+  // every question since the first: created_at is a time in milliseconds, never 0
+  const n = postOpenQuestions(app, 0, upTo);
+  const asked = app.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_comments'").get();
+  const recent = asked
+    ? (app.db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE author_type = 'agent' AND choices IS NOT NULL AND deleted_at IS NULL AND created_at > ?").get(upTo) as any).n
+    : 0;
+  const skipped = n.carried + n.answered + n.closed + n.archivedChat + n.agentGone + recent;
+  return (
+    `posted ${n.posted}; skipped ${skipped}: ${n.carried} already in the chat, ${n.answered} answered, ${n.closed} on a task done, canceled or archived, ` +
+    `${n.archivedChat} in an archived chat, ${n.agentGone} whose agent left the chat, ${recent} asked in the last ${QUESTION_GRACE_MS / 1000} seconds`
+  );
 }
