@@ -44,6 +44,7 @@ import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
 import { registerChatStory } from "./chatstory.ts";
 import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
+import { registerAudit } from "./auditlog.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
 interface User {
@@ -250,6 +251,7 @@ export function buildApi(app: App): Hono<Env> {
   });
 
   api.get("/api/me", (c) => c.json({ user: c.get("user") }));
+  registerAudit(api, app, { isAdmin }); // before the routes it records: who removed, deleted or changed what (auditlog.ts)
   registerProfile(api, db);
   // a person's design upload: only the people in its chat, not an admin outside it (designfiles.ts)
   const inChat = (u: User, cid: string) => !!cid && chatIdsFor(u).has(cid);
