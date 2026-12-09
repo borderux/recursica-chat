@@ -42,6 +42,7 @@ These need no session.
 | PATCH | `/api/users/:id` | Admin | `{ role }` | The owner's role can't be changed. |
 | GET | `/api/work-roles` | Any | | `{ workRoles: { roles } }`, the install's [work roles](#work-roles), or `{ workRoles: null }` while they're off. |
 | PUT | `/api/users/:id/work-roles` | Admin | `{ workRoles }` | Sets a person's [work roles](#work-roles), any number from the list, replacing the ones they hold. Returns `{ workRoles }`. 400 for a name not on the list, 403 for anyone but an admin or the owner, 404 while work roles are off. |
+| GET | `/api/audit` | Admin | `?before=<id>&limit=<n>` | The [audit log](#audit-log), newest first: `{ entries, next }`. `limit` is 1 to 200 (default 50); pass `next` as `before` for the next page. `next` is null at the end. |
 
 ### Work roles
 
@@ -53,6 +54,25 @@ Work roles say what a person does on the team, such as `"Reviewer"` or `"Approve
 - No role means no permission. While the feature is on, a person who holds no work role answers no question at all. Nothing falls back to "anyone may answer".
 - The server keeps them in a table of its own, `user_work_roles`, one row per role a person holds. A role taken out of the file stays in the table but is ignored: it isn't shown, it lets nobody answer a question, and it can't be given. It counts again if it comes back. Deleting a person (`cli.ts delete-person`) removes their rows.
 - A service sees a person's roles on their comments and answers, and can ask a question that only some roles may answer: see [Questions for some roles](#questions-on-a-task).
+
+### Audit log
+
+The server keeps one row for each of these, with who did it, the target's name as it was, and when (ms). It records a change only after it's made, so a refused or empty change adds nothing.
+
+| Event | From | `detail` |
+|---|---|---|
+| `member_removed_from_chat` | `POST /api/chats/:id/members` with `remove` | `{ chat: { id, name } }` |
+| `member_deactivated`, `member_reactivated` | `POST /api/users/:id/deactivate`, `/reactivate` | |
+| `member_deleted` | `cli.ts delete-person` | `{ removed }`, what went with the account |
+| `chat_archived`, `chat_restored` | `POST /api/chats/:id/archive`, `/restore`. The server never deletes a chat. | |
+| `agent_deleted` | `DELETE /api/agents/:id` | |
+| `role_changed` | `PATCH /api/users/:id` | `{ old, new }` |
+| `work_roles_changed` | `PUT /api/users/:id/work-roles` | `{ old, new }` |
+| `agent_settings_changed` | `PATCH /api/agents/:id`, and `cli.ts agent-set`, `manage`, `unmanage` | `{ changed, values }` |
+
+- Each entry is `{ id, at, actor, event, target, detail }`. `actor` and `target` are `{ type, id, name, handle }`. An actor's type is `user`, or `cli` for the server's command line run as root; its id is then the account that ran sudo.
+- Agent settings: `changed` names each setting that changed. `values` has `{ old, new }` for the plain settings only (name, handle, job, look, engine, model, autonomy, sandbox, budget, starters, managed). The instructions show as `{ sha256, length }`, never their text. Any other setting shows by name only.
+- The table, `audit_log`, has no foreign keys: deleting a person, an agent or a chat keeps its rows. Nothing in the server changes or deletes a row, and the database refuses an update, and a delete while the workspace has people. The hosted workspace delete (`POST /api/workspace/delete`) empties it with everything else.
 
 ### Internal apps
 
