@@ -32,6 +32,8 @@
 //   then for the question (now with its answer), then task. It wakes no one: the service reads the
 //   answer with its comments route. A task at Needs you with no other question waiting goes to Working
 //   at once; a choice marked `note: true` waits for the person's next comment first (taskanswered.ts).
+// - A question moves a task at To do, Working or Checking to Needs you, and an agent or a service can't
+//   move it on while a person's answer waits (taskwaiting.ts).
 // - An answer is deleted like any comment, and the question stays answered. A deleted question loses
 //   its choices with its body, and can't be answered.
 // - The task JSON gains openQuestions (services.ts task()): its questions that aren't answered or deleted.
@@ -76,6 +78,7 @@ import { forService } from "./verifieddomain.ts";
 import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRoles, questionRolesField, rolesForService, shownRoles, workRolesOf } from "./workroles.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { moveOnAnswer } from "./taskanswered.ts";
+import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 
 export const MAX_COMMENT = 4000;
@@ -384,6 +387,8 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
     .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null);
+  // a question: the task waits on a person, at Needs you (taskwaiting.ts)
+  if (choices) holdForQuestion(app, taskId);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
   if (noteFor) moveOnAnswer(app, taskId, noteFor, at);

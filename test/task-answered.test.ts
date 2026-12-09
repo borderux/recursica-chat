@@ -137,9 +137,10 @@ test("an answer on a task that isn't at Needs you leaves its status alone", asyn
   try {
     const s = await seed(h);
     const q = await s.ask("Approve the brief?");
-    assert.equal((await s.service("PATCH", `/api/service/tasks/${s.task.id}`, { status: "checking" })).status, 200);
+    // a finished task keeps its status while the question waits (taskwaiting.ts)
+    assert.equal((await s.service("PATCH", `/api/service/tasks/${s.task.id}`, { status: "done" })).status, 200);
     await s.answer(q.id, "approve");
-    assert.equal(s.t().status, "checking");
+    assert.equal(s.t().status, "done");
     assert.equal(s.t().answered, null);
   } finally {
     await h.close();
