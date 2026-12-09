@@ -29,6 +29,7 @@ import { AgentChannelModal, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { ProviderModal } from "./Settings.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
 import { engineLabel, engineVersion } from "../engineversion.ts";
+import { agentProblems, noProblems, problemsSummary, saveError } from "../agentformcheck.ts";
 import "../agentrepo.css";
 
 interface EngineInfo {
@@ -968,7 +969,23 @@ export function AddAgentScreen() {
     }
   };
 
+  // after an Add that can't go through, say what's missing next to each field and by the button (agentformcheck.ts)
+  const [tried, setTried] = useState(false);
+  const [saveErr, setSaveErr] = useState("");
+  const problems = agentProblems(
+    { name: f.name, handle, engine: f.engine },
+    {
+      taken: agents.map((a) => a.handle),
+      engine: engine && { id: engine.id, name: engine.name, installed: !!engine.installed, installing: installing.includes(engine.id) },
+      canInstall: isAdmin,
+    },
+  );
+  const shown = tried ? problems : {};
+
   const create = async () => {
+    setTried(true);
+    setSaveErr("");
+    if (!noProblems(problems)) return;
     setBusy(true);
     try {
       const r = await api.post("/api/agents", {
@@ -988,7 +1005,7 @@ export function AddAgentScreen() {
       toast(`${r.agent.name} joined${f.chats.length ? ` ${f.chats.length} ${f.chats.length === 1 ? "chat" : "chats"}` : ""}`);
       go(`/agents/${r.agent.id}`);
     } catch (e) {
-      fail(e);
+      setSaveErr(saveError(e));
     } finally {
       setBusy(false);
     }
@@ -1000,7 +1017,6 @@ export function AddAgentScreen() {
       </div>
     );
 
-  const engineReady = !!engine?.installed;
   const groups = chats.filter((c) => c.kind === "group");
   return (
     <div className="main solo">
@@ -1020,7 +1036,8 @@ export function AddAgentScreen() {
           <div className="field-row">
             <div>
               <label className="label">Name</label>
-              <input className="input" value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Kit" autoFocus />
+              <input className="input" value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Kit" autoFocus aria-invalid={!!shown.name} />
+              {shown.name && <div className="err-msg">{shown.name}</div>}
             </div>
             <div>
               <label className="label">Job</label>
@@ -1052,6 +1069,7 @@ export function AddAgentScreen() {
               </>
             )}
           </div>
+          {shown.handle && <div className="err-msg">{shown.handle}</div>}
 
           <div className="row" style={{ justifyContent: "space-between", marginTop: 24 }}>
             <label className="label" style={{ margin: 0 }}>
@@ -1115,9 +1133,10 @@ export function AddAgentScreen() {
             })}
             {engines.length === 0 && <span className="small muted">Loading engines…</span>}
           </div>
-          {engine && !engine.installed && !installing.includes(engine.id) && !isAdmin && (
+          {engine && !engine.installed && !installing.includes(engine.id) && !isAdmin && !shown.engine && (
             <div className="hint">Ask an admin to install {engine.name}.</div>
           )}
+          {shown.engine && <div className="err-msg">{shown.engine}</div>}
 
           <label className="label" style={{ marginTop: 22 }}>
             Model
@@ -1211,13 +1230,18 @@ export function AddAgentScreen() {
           )}
 
           <div className="row" style={{ marginTop: 32, gap: 10 }}>
-            <button className="btn primary lg" disabled={busy || !f.name.trim() || !handle || (!engineReady && !installing.includes(f.engine))} onClick={create}>
+            <button className="btn primary lg" disabled={busy} onClick={create}>
               Add {f.name.trim() || "agent"}
             </button>
             <button className="btn ghost lg" onClick={() => history.back()}>
               Cancel
             </button>
           </div>
+          {(saveErr || !noProblems(shown)) && (
+            <div className="err-msg" role="alert" style={{ marginTop: 10 }}>
+              {saveErr || problemsSummary(shown)}
+            </div>
+          )}
           {engine && installing.includes(engine.id) && <div className="hint">{engine.name} is still installing. {f.name.trim() || "The agent"} will start once it's ready.</div>}
         </div>
         <div style={{ background: "var(--bg)", display: "grid", placeItems: "center", padding: 24, position: "sticky", top: 0, height: "100vh" }}>
