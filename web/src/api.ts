@@ -99,7 +99,7 @@ export interface Agent {
   createdAt: number;
   status: AgentStatus;
   monthCostMicros: number;
-  /** its name, instructions, model, autonomy, sandbox and budget come from a repository (server/src/managed.ts) */
+  /** its name, job (roleTitle), instructions, model, autonomy, sandbox and budget come from a repository (server/src/managed.ts) */
   managed?: boolean;
   /** suggestions an empty chat with the agent shows; none means the generic ones (server/src/starters.ts) */
   starters?: string[];

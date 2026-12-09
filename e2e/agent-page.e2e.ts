@@ -45,7 +45,7 @@ after(async () => {
 test("an agent the repository sets: plain text, Markdown paragraphs, one line that says so", async () => {
   await page.goto(`${h.url}/agents/${ids.designer}`, { waitUntil: "networkidle0" });
   await page.waitForSelector("[data-from-repo-note]");
-  assert.equal(await page.$eval("[data-from-repo-note]", (e) => (e as HTMLElement).innerText), "The repository sets this agent's name, instructions, how much it does on its own, its model, sandbox and monthly budget.");
+  assert.equal(await page.$eval("[data-from-repo-note]", (e) => (e as HTMLElement).innerText), "The repository sets this agent's name, job, instructions, how much it does on its own, its model, sandbox and monthly budget.");
   const paras = await page.$$eval(".agent-instructions .md p", (l) => l.map((e) => (e as HTMLElement).innerText));
   assert.deepEqual(paras, ["You draft screens for the team. Keep each screen to one task, and name every button with a verb.", "Never invent data."], "hard line breaks joined, paragraphs kept");
   assert.equal(await page.$$("textarea").then((l) => l.length), 0, "no instructions box");
@@ -57,10 +57,11 @@ test("an agent the repository sets: plain text, Markdown paragraphs, one line th
   assert.doesNotMatch(all, /Changes here are refused/, "no control that refuses");
   const buttons = await page.$$eval(".seg button, .seg [role=radio]", (l) => l.map((e) => (e as HTMLElement).innerText));
   for (const b of ["Asks first", "Does it, then tells me", "Fully on its own", "Docker"]) assert.ok(!buttons.includes(b), `no ${b} toggle`);
-  // Save stays for the job, which people may change; the name is plain text
-  const saves = await page.$$eval("button", (l) => l.filter((b) => (b as HTMLElement).innerText.trim() === "Save").map((b) => (b as HTMLButtonElement).disabled));
-  assert.deepEqual(saves, [true], "one Save, for the job, off until it changes");
-  assert.equal(await page.$$eval(".field-row input", (l) => l.length), 1, "a box for the job only, none for the name");
+  // the name and the job are plain text, with no Save for either
+  const saves = await page.$$eval("button", (l) => l.filter((b) => (b as HTMLElement).innerText.trim() === "Save").length);
+  assert.equal(saves, 0, "no Save for the name or the job");
+  assert.equal(await page.$$eval(".field-row input", (l) => l.length), 0, "no box for the name or the job");
+  assert.deepEqual(await page.$$eval(".field-row [data-from-repo]", (l) => l.map((e) => (e as HTMLElement).innerText)), ["Designer", "Agent"], "both as text");
 });
 
 test("Chats: \"+\" is the one way to start a chat, and a chat with one agent needs no name", async () => {

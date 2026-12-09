@@ -18,6 +18,7 @@ import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
+import { jobTip, nameLine } from "../agentname.ts";
 import {
   AgentAv,
   Cluster,
@@ -464,10 +465,15 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const people = chat.members.filter((m) => m.type === "user");
   const dmAgent = chat.kind === "dm" ? agentsHere[0] : undefined;
   const title = chatTitle(chat, agent);
+  // each agent's job is its name's tooltip
   const memberNames = [
-    ...[...people].sort((x) => (x.id === me.id ? -1 : 1)).map((m) => (m.id === me.id ? "You" : who(m.id))),
-    ...agentsHere.map((a) => a.name),
-  ].join(", ");
+    ...[...people].sort((x) => (x.id === me.id ? -1 : 1)).map((m) => <span key={m.id}>{m.id === me.id ? "You" : who(m.id)}</span>),
+    ...agentsHere.map((a) => (
+      <span key={a.id} title={jobTip(a)}>
+        {a.name}
+      </span>
+    )),
+  ].flatMap((n, i) => (i ? [", ", n] : [n]));
 
   return (
     <>
@@ -585,7 +591,7 @@ function NowStrip({ agents: raw, chatId }: { agents: Agent[]; chatId: string }) 
         return (
           <span key={a.id} className="now-pill" onClick={() => go(v === "waiting" ? "/needs" : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
             <AgentAv a={a} size={30} dot={false} />
-            <b>{a.name}</b>
+            <b title={jobTip(a)}>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
               {detail}
             </span>
@@ -638,7 +644,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
   const agentId = m.authorType === "agent" ? m.authorId : ap?.agentId;
   const a = agentId ? agent(agentId) : undefined;
   const u = m.authorType === "user" ? user(m.authorId) : undefined;
-  const name = a ? a.name : u ? who(u.id) : "RecursicaChat";
+  const name = a ? nameLine(a) : u ? who(u.id) : "RecursicaChat";
   const showName = first && !mine && !(dm && a) && m.kind === "text";
   const av = a ? <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} /> : u ? <UserAv u={u} size={40} /> : <span className="spacer" />;
   let content: ReactNode;

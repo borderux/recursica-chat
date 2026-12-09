@@ -8,6 +8,7 @@ import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, tintVars } from "./ui.tsx";
 import { answered, answerRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
+import { nameLine } from "../agentname.ts";
 import "../agentvoice.css";
 
 /** A status line, a helper's row or a note: each web address a link, and each time marker in the reader's zone. */
@@ -49,7 +50,7 @@ export function useAgentVoice(msgs: Message[], o: { story?: boolean } = {}): (m:
       <div key={m.id} className="m gap voice-note" style={tintVars(a)}>
         <AgentAv a={a} size={28} dot={false} />
         <div className="stackm">
-          <span className="name">{a.name}</span>
+          <span className="name">{nameLine(a)}</span>
           <div className="bub agent">
             <WithTimes text={v.text} />
           </div>
@@ -129,7 +130,7 @@ function StatusMessage({ m }: { m: Message }) {
     <div className="m gap voice-status" style={tintVars(a)} data-mid={m.id}>
       <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} />
       <div className="stackm">
-        <span className="name">{a.name}</span>
+        <span className="name">{nameLine(a)}</span>
         <div className="bub agent">
           <div className={"voice-line" + (view.done ? " done" : "")}>
             <WithTimes text={view.line} />

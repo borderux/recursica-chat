@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Managed agents (server/src/managed.ts): marked by root, set from JSON on stdin by root, and locked
-// against the API for every role, the owner included. The name is one of the settings. A model change made outside the server
+// against the API for every role, the owner included. The name and the job (roleTitle) are settings too. A model change made outside the server
 // restarts the agent before its next turn.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,6 +23,9 @@ test("the settings from stdin: JSON with the managed fields only, each checked",
     [JSON.stringify({ name: "Writer\nTwo" }), /name must be one line of text/],
     [JSON.stringify({ name: 5 }), /name must be one line of text/],
     [JSON.stringify({ name: "x".repeat(41) }), /name is 41 characters, over 40/],
+    [JSON.stringify({ roleTitle: "Interview\nwriter" }), /roleTitle must be one line of text/],
+    [JSON.stringify({ roleTitle: 5 }), /roleTitle must be one line of text/],
+    [JSON.stringify({ roleTitle: "x".repeat(61) }), /roleTitle is 61 characters, over 60/],
     [JSON.stringify({ instructions: 5 }), /instructions must be text/],
     [JSON.stringify({ instructions: "x".repeat(MAX_INSTRUCTIONS + 1) }), /over 20000/],
     [JSON.stringify({ model: "gw-gone:large" }), /names the provider "gw-gone", which the server does not have/],
@@ -33,7 +36,9 @@ test("the settings from stdin: JSON with the managed fields only, each checked",
   ] as const)
     assert.throws(() => parseSettings(text, ["gw-writer"]), why, text);
   assert.deepEqual(parseSettings(JSON.stringify({ model: "large" }), []), { model: "large" }, "a model with no provider needs none");
-  assert.deepEqual(parseSettings(JSON.stringify({ name: "  Interview writer (Writer) " }), []), { name: "Interview writer (Writer)" }, "a name is trimmed");
+  assert.deepEqual(parseSettings(JSON.stringify({ name: "  Writer " }), []), { name: "Writer" }, "a name is trimmed");
+  assert.deepEqual(parseSettings(JSON.stringify({ roleTitle: " Interview writer " }), []), { roleTitle: "Interview writer" }, "a job is trimmed");
+  assert.deepEqual(parseSettings(JSON.stringify({ roleTitle: "" }), []), { roleTitle: "" }, "a job may be empty");
 });
 
 test("manage, agent-set and agent-get: only a managed agent, only the fields that differ, and the instructions as a hash", async () => {
@@ -47,15 +52,16 @@ test("manage, agent-set and agent-get: only a managed agent, only the fields tha
     assert.equal(manage(db, "@Writer", true), "managed");
     assert.equal(manage(db, "writer", true), "already managed");
 
-    const settings = parseSettings(JSON.stringify({ ...WANT, model: "large", name: "Interview writer (Writer)" }), []);
-    assert.deepEqual(agentSet(db, "writer", settings, { check: true }).sort(), ["autonomy", "budgetCents", "instructions", "model", "name"]);
+    const settings = parseSettings(JSON.stringify({ ...WANT, model: "large", name: "Wren", roleTitle: "Interview writer" }), []);
+    assert.deepEqual(agentSet(db, "writer", settings, { check: true }).sort(), ["autonomy", "budgetCents", "instructions", "model", "name", "roleTitle"]);
     assert.equal(agentGet(db, "writer").autonomy, "act", "--check changes nothing");
-    assert.deepEqual(agentSet(db, "writer", settings).sort(), ["autonomy", "budgetCents", "instructions", "model", "name"]);
+    assert.deepEqual(agentSet(db, "writer", settings).sort(), ["autonomy", "budgetCents", "instructions", "model", "name", "roleTitle"]);
     assert.deepEqual(agentSet(db, "writer", settings), [], "a second run changes nothing");
     const got = agentGet(db, "writer");
     assert.deepEqual(got, {
       handle: "writer",
-      name: "Interview writer (Writer)",
+      name: "Wren",
+      roleTitle: "Interview writer",
       managed: true,
       model: "large",
       autonomy: "ask",
@@ -98,6 +104,7 @@ test("the API refuses a managed agent's managed settings for every role, the own
       { budgetCents: 0 },
       { name: "Writer Two" },
       { name: "Writer", budgetCents: 1 },
+      { roleTitle: "Interviews" },
     ]) {
       const r = await owner.patch(`/api/agents/${a.id}`, body);
       assert.equal(r.status, 403, JSON.stringify(body));
@@ -107,8 +114,8 @@ test("the API refuses a managed agent's managed settings for every role, the own
     const after = (await owner.get(`/api/agents/${a.id}`)).json.agent;
     assert.equal(after.autonomy, "ask");
     assert.equal(after.name, "Writer", "a refused request changes nothing, not even its other fields");
-    assert.equal((await owner.patch(`/api/agents/${a.id}`, { roleTitle: "Interviews" })).status, 200, "the job stays editable");
-    assert.equal(managedRefusal(h.app.db, a.id, { roleTitle: "x" }), null);
+    assert.equal((await owner.patch(`/api/agents/${a.id}`, { style: (await owner.get(`/api/agents/${a.id}`)).json.agent.style })).status, 200, "the rest stays editable");
+    assert.match(managedRefusal(h.app.db, a.id, { roleTitle: "x" })!, /the repository sets its roleTitle, which can't be changed here/);
     assert.match(managedRefusal(h.app.db, a.id, { name: "x" })!, /the repository sets its name, which can't be changed here/);
   } finally {
     await h.close();

@@ -217,7 +217,7 @@ export function ProfileScreen({ id }: { id: string }) {
     </button>
   );
   const engineDirty = draft.engine !== a.engine || draft.model !== a.model || draft.sandbox !== a.sandbox;
-  // a managed agent's name, instructions, model, autonomy, sandbox and budget come from the repository: shown
+  // a managed agent's name, job, instructions, model, autonomy, sandbox and budget come from the repository: shown
   // as plain text, with one line that says so, never as controls that refuse a change
   const locked = !!a.managed;
   const canSet = isBuilder && !locked;
@@ -274,7 +274,7 @@ export function ProfileScreen({ id }: { id: string }) {
 
           {locked && (
             <p className="small muted from-repo" data-from-repo-note>
-              The repository sets this agent's name, instructions, how much it does on its own, its model, sandbox and monthly budget.
+              The repository sets this agent's name, job, instructions, how much it does on its own, its model, sandbox and monthly budget.
             </p>
           )}
           <div className="sect">About</div>
@@ -292,16 +292,15 @@ export function ProfileScreen({ id }: { id: string }) {
               </div>
               <div>
                 <label className="label">Job</label>
-                <input className="input sm" value={draft.roleTitle} onChange={(e) => setDraft({ ...draft, roleTitle: e.target.value })} disabled={!isBuilder} />
+                {locked ? (
+                  <div className="small" data-from-repo>
+                    {a.roleTitle || <span className="muted">None</span>}
+                  </div>
+                ) : (
+                  <input className="input sm" value={draft.roleTitle} onChange={(e) => setDraft({ ...draft, roleTitle: e.target.value })} disabled={!isBuilder} />
+                )}
               </div>
             </div>
-            {locked && isBuilder && (
-              <div className="row" style={{ marginTop: 10, justifyContent: "flex-end" }}>
-                <button className="btn primary sm" disabled={draft.roleTitle === a.roleTitle} onClick={() => patch({ roleTitle: draft.roleTitle })}>
-                  Save
-                </button>
-              </div>
-            )}
             <label className="label" style={{ marginTop: 14 }}>
               What should {a.name} know?
             </label>
