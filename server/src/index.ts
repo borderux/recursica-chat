@@ -40,6 +40,7 @@ import { startGatewayRoute } from "./gatewayroute.ts";
 import { agentDirectMessages } from "./agentdms.ts";
 import { agentVoice } from "./agentvoice.ts";
 import { appTicketsOf } from "./apptickets.ts";
+import { holdWaitingTasks } from "./taskwaiting.ts";
 
 // fails here, before anything is written, on a sandbox name it doesn't know
 const sandboxes = allowedSandboxes();
@@ -108,6 +109,10 @@ if (process.env.CIRCLECHAT_LOCAL_MODEL_URL && !getSetting(app.db, "providers")) 
     label: "Local models",
   });
 }
+
+// tasks that wait on a person's answer but were stored at another open status, such as from a restored save (taskwaiting.ts)
+const held = holdWaitingTasks(app);
+if (held) console.log(`Moved ${held} task${held === 1 ? "" : "s"} waiting on a person's answer to Needs you.`);
 
 const server = createHttpServer(app);
 // per-task settings (a bad file logs one error, and tasks have none), and the gateway's own listener

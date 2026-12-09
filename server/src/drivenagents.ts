@@ -55,6 +55,7 @@ import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zi
 import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
+import { heldStatus } from "./taskwaiting.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
 import { registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
@@ -328,7 +329,8 @@ export class DrivenAgents {
         const patch: { status?: string; title?: string; assigneeType?: string; assigneeId?: string } = {};
         if (b.status !== undefined) {
           if (!TASK_STATUSES.includes(String(b.status))) throw new HttpRefusal(400, `status is ${TASK_STATUSES.join(", ")}`);
-          patch.status = String(b.status);
+          // a task that waits on a person's answer stays at Needs you (taskwaiting.ts)
+          patch.status = heldStatus(db, t.id, String(b.status));
         }
         if (b.title !== undefined) {
           const title = String(b.title).trim().slice(0, 200);

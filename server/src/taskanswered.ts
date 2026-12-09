@@ -17,12 +17,14 @@
 //   while the move stands: the task is still at the status the move set, and no question was asked on
 //   it since. Null too when the answer or the person's account is gone.
 // - The program that asked still reads the answer with its comments route, as before; setting the task
-//   to Working again changes nothing. Asking a new question at Needs you puts the task back there.
+//   to Working again changes nothing. Asking a new question puts the task back at Needs you
+//   (taskwaiting.ts).
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import { writeProgress } from "./taskprogress.ts";
 import { questionLine } from "./answersentence.ts";
+import { waitsOnPerson } from "./taskwaiting.ts";
 
 export interface Answered {
   by: { type: "user"; id: string; name: string };
@@ -54,12 +56,14 @@ function table(db: DB): void {
  * Moves a task at Needs you on, to Working, for an answer (`answerId`, the answer comment's id): records
  * the answer, clears the progress line and refreshes its plan card. The caller sends the task event,
  * after the comment events (taskcomments.ts announce), so the task goes out once, as it now is. A task
- * at any other status is left as it is. Returns whether it moved.
+ * at any other status is left as it is, and so is one that still waits on a person (taskwaiting.ts
+ * waitsOnPerson), so an agent's next Working can't put it back. Returns whether it moved.
  */
 export function moveOnAnswer(app: App, taskId: string, answerId: string, at = now()): boolean {
   table(app.db);
   const t = app.svc.task(taskId);
-  if (!t || t.status !== "needs_you") return false;
+  // still waiting on a person by the rule that holds it at Needs you, such as a note to come (taskwaiting.ts)
+  if (!t || t.status !== "needs_you" || waitsOnPerson(app.db, taskId)) return false;
   app.db
     .prepare("INSERT INTO task_answered(task_id, answer_id, status, at) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET answer_id = excluded.answer_id, status = excluded.status, at = excluded.at")
     .run(taskId, answerId, MOVED_TO, at);
