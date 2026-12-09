@@ -14,6 +14,7 @@
 //   node server/src/cli.ts agent-set <handle> [--check]   root only: settings as JSON on stdin
 //   node server/src/cli.ts agent-models                   root only: each agent's handle and model
 //   node server/src/cli.ts service-create|service-token|service-revoke <name>, service-list   root only: a program's service account (serviceaccounts.ts)
+//   node server/src/cli.ts post-open-questions          root only: each open agent question the chat lacks, posted once (questionsinchat.ts)
 // Uses CIRCLECHAT_DATA like the server. Safe to run while the server is up (SQLite WAL).
 import { existsSync, readFileSync, mkdtempSync, mkdirSync, rmSync, cpSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -29,9 +30,10 @@ import { providerArgs, setProvider, providerKeyHash } from "./cliprovider.ts";
 import { agentGet, agentModels, agentSet, manage, parseSettings } from "./managed.ts";
 import { SERVICE_COMMANDS, serviceCommand } from "./serviceaccounts.ts";
 import { deletePerson } from "./deleteperson.ts";
+import { postOpenQuestionsNow } from "./questionsinchat.ts";
 
 const dataDir = resolve(process.env.CIRCLECHAT_DATA ?? join(REPO_ROOT, "data"));
-const ROOT_ONLY = new Set(["session", "end-sessions", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", ...SERVICE_COMMANDS]);
+const ROOT_ONLY = new Set(["session", "end-sessions", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "post-open-questions", ...SERVICE_COMMANDS]);
 if (ROOT_ONLY.has(process.argv[2])) {
   const refused = asDataOwner(dataDir);
   if (refused) {
@@ -169,8 +171,16 @@ if (cmd === "export") {
     console.error((e as Error).message);
     process.exit(3);
   }
+} else if (cmd === "post-open-questions") {
+  try {
+    if (process.argv.length !== 3) throw new Error("usage: cli.ts post-open-questions");
+    process.stdout.write(postOpenQuestionsNow(app) + "\n");
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(3);
+  }
 } else {
-  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <handle> | agent-set <handle> [--check] | agent-models | service-create|service-token|service-revoke <name> | service-list");
+  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <handle> | agent-set <handle> [--check] | agent-models | service-create|service-token|service-revoke <name> | service-list | post-open-questions");
   process.exit(2);
 }
 app.db.close();
