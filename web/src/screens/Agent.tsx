@@ -217,7 +217,7 @@ export function ProfileScreen({ id }: { id: string }) {
     </button>
   );
   const engineDirty = draft.engine !== a.engine || draft.model !== a.model || draft.sandbox !== a.sandbox;
-  // a managed agent's instructions, model, autonomy, sandbox and budget come from the repository: shown
+  // a managed agent's name, instructions, model, autonomy, sandbox and budget come from the repository: shown
   // as plain text, with one line that says so, never as controls that refuse a change
   const locked = !!a.managed;
   const canSet = isBuilder && !locked;
@@ -274,7 +274,7 @@ export function ProfileScreen({ id }: { id: string }) {
 
           {locked && (
             <p className="small muted from-repo" data-from-repo-note>
-              The repository sets {a.name}'s instructions, how much it does on its own, its model, sandbox and monthly budget.
+              The repository sets this agent's name, instructions, how much it does on its own, its model, sandbox and monthly budget.
             </p>
           )}
           <div className="sect">About</div>
@@ -282,7 +282,13 @@ export function ProfileScreen({ id }: { id: string }) {
             <div className="field-row">
               <div>
                 <label className="label">Name</label>
-                <input className="input sm" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} disabled={!isBuilder} />
+                {locked ? (
+                  <div className="small" data-from-repo>
+                    {a.name}
+                  </div>
+                ) : (
+                  <input className="input sm" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} disabled={!isBuilder} />
+                )}
               </div>
               <div>
                 <label className="label">Job</label>
@@ -291,7 +297,7 @@ export function ProfileScreen({ id }: { id: string }) {
             </div>
             {locked && isBuilder && (
               <div className="row" style={{ marginTop: 10, justifyContent: "flex-end" }}>
-                <button className="btn primary sm" disabled={draft.name === a.name && draft.roleTitle === a.roleTitle} onClick={() => patch({ name: draft.name, roleTitle: draft.roleTitle })}>
+                <button className="btn primary sm" disabled={draft.roleTitle === a.roleTitle} onClick={() => patch({ roleTitle: draft.roleTitle })}>
                   Save
                 </button>
               </div>

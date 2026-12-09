@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // An agent the repository sets up, on its page (web/src/screens/Agent.tsx; the server: server/src/managed.ts):
 // its instructions as Markdown, with the repository's hard line breaks joined into paragraphs; its
-// instructions, autonomy, model and sandbox as plain text, with no box, Save or toggle, under one line
+// name, instructions, autonomy, model and sandbox as plain text, with no box, Save or toggle, under one line
 // that says the repository sets them. And the Chats page's one way to start a chat, "+": a chat with
 // one agent needs no name. Generic names and data only.
 // Run: npm run build && node --test e2e/agent-page.e2e.ts
@@ -45,7 +45,7 @@ after(async () => {
 test("an agent the repository sets: plain text, Markdown paragraphs, one line that says so", async () => {
   await page.goto(`${h.url}/agents/${ids.designer}`, { waitUntil: "networkidle0" });
   await page.waitForSelector("[data-from-repo-note]");
-  assert.equal(await page.$eval("[data-from-repo-note]", (e) => (e as HTMLElement).innerText), "The repository sets Designer's instructions, how much it does on its own, its model, sandbox and monthly budget.");
+  assert.equal(await page.$eval("[data-from-repo-note]", (e) => (e as HTMLElement).innerText), "The repository sets this agent's name, instructions, how much it does on its own, its model, sandbox and monthly budget.");
   const paras = await page.$$eval(".agent-instructions .md p", (l) => l.map((e) => (e as HTMLElement).innerText));
   assert.deepEqual(paras, ["You draft screens for the team. Keep each screen to one task, and name every button with a verb.", "Never invent data."], "hard line breaks joined, paragraphs kept");
   assert.equal(await page.$$("textarea").then((l) => l.length), 0, "no instructions box");
@@ -57,9 +57,10 @@ test("an agent the repository sets: plain text, Markdown paragraphs, one line th
   assert.doesNotMatch(all, /Changes here are refused/, "no control that refuses");
   const buttons = await page.$$eval(".seg button, .seg [role=radio]", (l) => l.map((e) => (e as HTMLElement).innerText));
   for (const b of ["Asks first", "Does it, then tells me", "Fully on its own", "Docker"]) assert.ok(!buttons.includes(b), `no ${b} toggle`);
-  // Save stays for the name and the job, which people may change
+  // Save stays for the job, which people may change; the name is plain text
   const saves = await page.$$eval("button", (l) => l.filter((b) => (b as HTMLElement).innerText.trim() === "Save").map((b) => (b as HTMLButtonElement).disabled));
-  assert.deepEqual(saves, [true], "one Save, for the name and job, off until they change");
+  assert.deepEqual(saves, [true], "one Save, for the job, off until it changes");
+  assert.equal(await page.$$eval(".field-row input", (l) => l.length), 1, "a box for the job only, none for the name");
 });
 
 test("Chats: \"+\" is the one way to start a chat, and a chat with one agent needs no name", async () => {
