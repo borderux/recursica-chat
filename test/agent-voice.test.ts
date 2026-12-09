@@ -130,7 +130,7 @@ test("features, and the agent's own message: shown as the agent, waking no one",
   const h = await startApp();
   try {
     const s = await seed(h);
-    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, questionCards: true, stoppedCards: true, fileAnswers: true });
+    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, statusAnswers: true, questionCards: true, stoppedCards: true, fileAnswers: true });
     assert.equal((await s.a.c.get("/api/state")).json.agentVoice, true);
 
     const before = { deliveries: count(h, "deliveries"), requests: count(h, "service_requests") };
@@ -152,6 +152,58 @@ test("features, and the agent's own message: shown as the agent, waking no one",
     assert.equal((await post("c_none", { agent: "designer", text: "hi" })).status, 404);
     assert.equal((await post(s.chat.id, { agent: "writer", text: "hi" })).status, 403, "an agent it doesn't drive");
     assert.equal((await post(s.chat.id, { agent: "away", text: "hi" })).status, 409, "an agent it drives, not in the chat");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a status message ends as the agent's answer: one message, its text, waking no one", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const events: any[] = [];
+    const listen = (e: any) => events.push(e);
+    h.app.bus.on("event", listen);
+    const before = count(h, "deliveries");
+    const mid = (await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "I'm searching the repos." })).json.messageId;
+    const answer = "Here's what I found.\n\n**2 studies**\n- Example study one\n- Example study two";
+    const r = await s.service("PATCH", `/api/service/status/${mid}`, { line: "Here's what I found.", text: `  ${answer}  `, done: true });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(r.json, { messageId: mid, line: "Here's what I found.", done: true, helpers: [] });
+    const msgs = (await s.a.c.get(`/api/chats/${s.chat.id}/messages`)).json.messages.filter((m: any) => m.authorId === s.designer.id && m.kind !== "plan");
+    assert.deepEqual(
+      msgs.map((m: any) => [m.id, m.kind, m.body]),
+      [[mid, "text", answer]],
+      "one message by the agent: the answer, in the status message's place",
+    );
+    const updated = events.filter((e) => e.type === "message_updated" && e.message.id === mid);
+    assert.equal(updated.length, 1);
+    assert.deepEqual([updated[0].message.kind, updated[0].message.body], ["text", answer]);
+    assert.equal(count(h, "deliveries"), before, "wakes no one");
+    assert.deepEqual((await s.service("GET", `/api/service/status/${mid}`)).json, r.json, "GET gives the same body");
+    assert.equal((await s.service("PATCH", `/api/service/status/${mid}`, { line: "Again" })).status, 409, "an answer is no longer a status message");
+    assert.equal((await s.service("PATCH", `/api/service/status/${mid}`, { text: "Again" })).status, 409);
+    h.app.bus.off("event", listen);
+
+    // text alone ends it too, with its last line kept
+    const m2 = (await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "I'm writing the answer." })).json.messageId;
+    const r2 = await s.service("PATCH", `/api/service/status/${m2}`, { text: "Here's the answer." });
+    assert.deepEqual([r2.status, r2.json.line, r2.json.done], [200, "I'm writing the answer.", true]);
+
+    // limits: text is markdown within the agent message's limit, ends the message, and never a status with helpers or a plan
+    const fresh = async (b: Record<string, unknown> = {}) => (await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "I'm starting", ...b })).json.messageId;
+    const patch = async (b: unknown, id?: string) => (await s.service("PATCH", `/api/service/status/${id ?? (await fresh())}`, b)).status;
+    assert.equal(await patch({ text: "x".repeat(20_000) }), 200, "20000 characters");
+    assert.equal(await patch({ text: "x".repeat(20_001) }), 400);
+    assert.equal(await patch({ text: "  " }), 400);
+    assert.equal(await patch({ text: 7 }), 400);
+    assert.equal(await patch({ text: "Here", done: false }), 400);
+    assert.equal(await patch({ text: "Here", helpers: [helper()] }), 409, "helpers in the patch");
+    assert.equal(await patch({ text: "Here" }, await fresh({ helpers: [helper()] })), 409, "helpers stored");
+    assert.equal(await patch({ text: "Here" }, await fresh({ planId: s.plan.plan.id })), 409, "a plan's status");
+    const kept = await fresh({ helpers: [helper()] });
+    await patch({ text: "Here" }, kept);
+    assert.equal((await s.service("GET", `/api/service/status/${kept}`)).json.done, false, "a refused text changes nothing");
   } finally {
     await h.close();
   }
@@ -341,7 +393,7 @@ test("off: features says so, every other route answers 404, the state says false
     const h = await startApp();
     try {
       const s = await seed(h);
-      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, questionCards: true, stoppedCards: true, fileAnswers: true });
+      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, statusAnswers: false, questionCards: true, stoppedCards: true, fileAnswers: true });
       assert.equal((await s.a.c.get("/api/state")).json.agentVoice, false);
       const before = count(h, "messages");
       for (const [method, path, body] of [

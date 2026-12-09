@@ -14,7 +14,8 @@
 //
 // - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, fileAnswers }. Answers whether
 //   the switch is on or off; quietLines (the quiet note and the hand-off route below) and chatQuestions
-//   (an agent message's question, below) are on exactly when agent voice is. questionCards is always
+//   (an agent message's question, below) are on exactly when agent voice is, and so is statusAnswers
+//   (a status message that ends as the agent's answer, below). questionCards is always
 //   true: a question may carry a title, its choices' descriptions and a recommendation, and take an
 //   answer in the person's own words (taskcomments.ts). stoppedCards is always true: a task its agent
 //   stopped on a failure shows as stopped, with a "Try again" (taskstopped.ts).
@@ -37,6 +38,11 @@
 //   service that posted it, in a chat it still sees (404 otherwise). helpers replaces the list
 //   wholesale; each helper's request (below) is kept by its id across replacements. Sends
 //   `message_updated` when something changed.
+//   With text (markdown, 1 to 20000 characters after trimming), the status message ends as the agent's
+//   answer: it becomes an ordinary text message by the agent, body = text, so a quick answer is one
+//   message, not a status line and then the answer. text needs done true or no done; a status message
+//   with helpers (stored or in the patch) or a planId stays a status message (409), and so does one
+//   that ended as an answer (a later patch is 409). It wakes no one, as an agent message.
 // - GET /api/service/status/:messageId → 200 the status body:
 //   { messageId, line, done, helpers: [{ id, name, line, state, taskId?, url?, request? }] }.
 // - POST /api/service/chats/:id/handoffs { agent, text } → 201 { messageId, to }. A hand-off from the
@@ -262,6 +268,19 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
   app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, body, meta } });
 }
 
+/**
+ * A status message ends as the agent's answer: an ordinary text message by the agent, body = the text,
+ * shown and searched as any agent message, and message_updated sent. Its meta keeps the last line and
+ * done, so GET still answers with the status body.
+ */
+function endAsAnswer(app: App, mid: string, line: string, text: string): void {
+  const m = app.svc.message(mid);
+  if (!m) return;
+  const meta = { line, helpers: [], done: true, answer: true };
+  app.db.prepare("UPDATE messages SET kind = 'text', body = ?, meta = ? WHERE id = ?").run(text, JSON.stringify(meta), mid);
+  app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta } });
+}
+
 const json = async (c: any): Promise<any> => {
   try {
     return await c.req.json();
@@ -295,7 +314,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), questionCards: true, stoppedCards: true, fileAnswers: true }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, fileAnswers: true }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -411,6 +430,17 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
       if (b.done !== undefined) {
         if (typeof b.done !== "boolean") throw new Refusal(400, "done is true or false");
         patch.done = b.done;
+      }
+      const m = svc.message(r.message_id)!;
+      if ((m.kind as string) !== "status") throw new Refusal(409, "this status message ended as the agent's answer");
+      if (b.text !== undefined) {
+        if (typeof b.text !== "string" || !b.text.trim()) throw new Refusal(400, `text is missing: markdown, 1 to ${MAX_AGENT_TEXT} characters`);
+        const text = b.text.trim();
+        if (text.length > MAX_AGENT_TEXT) throw new Refusal(400, `text is longer than ${MAX_AGENT_TEXT} characters`);
+        if (patch.done === false) throw new Refusal(400, "text ends the status message: done is true or left out");
+        if ((patch.helpers ?? m.meta.helpers ?? []).length || m.meta.planId) throw new Refusal(409, "a status message with helpers or a plan stays a status message: post the answer as a message");
+        endAsAnswer(app, r.message_id, patch.line ?? String(m.meta.line ?? m.body), text);
+        return c.json(statusBody(app, r.message_id));
       }
       writeStatus(app, r.message_id, patch);
       return c.json(statusBody(app, r.message_id));
