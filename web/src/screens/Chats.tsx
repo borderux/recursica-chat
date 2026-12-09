@@ -20,6 +20,7 @@ import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
+import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import {
   AgentAv,
@@ -371,7 +372,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const [typing, setTyping] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  // where the list sits: at the newest message, or where the reader scrolled up to (ui/chatscroll.ts)
+  const { stick, settle, onScroll } = useChatScroll(chatId, threadRef);
   const readTimer = useRef<number | undefined>(undefined);
   // the Story panel (ui/storypanel.tsx): beside the chat in place of Info, and its jump to a message
   const [story, setStory] = useState(false);
@@ -397,7 +399,6 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
       setMsgs(m.messages);
       setMore(m.messages.length >= 100);
       setApprovals(Object.fromEntries((ap.approvals as Approval[]).map((a) => [a.id, a])));
-      stick.current = true;
       markRead();
     } catch (e) {
       setErr((e as Error).message);
@@ -431,15 +432,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
     if (e.type === "chat" && e.chat.id === chatId) setChat((c) => ({ ...(c ?? e.chat), ...e.chat }));
   });
 
-  // stay pinned to the bottom unless the reader scrolled up
-  useLayoutEffect(() => {
-    const el = threadRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [msgs, typing]);
-  const onScroll = () => {
-    const el = threadRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  };
+  // stay at the newest message, or at the reader's spot, as the messages change
+  useLayoutEffect(settle, [msgs, typing]);
   const loadEarlier = async () => {
     if (!msgs.length) return;
     try {
@@ -666,7 +660,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
       </div>
     );
   return (
-    <div className={"m" + (mine ? " me" : "") + (first ? " gap" : "")} style={tintVars(a)}>
+    <div data-msg-id={m.id} className={"m" + (mine ? " me" : "") + (first ? " gap" : "")} style={tintVars(a)}>
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
