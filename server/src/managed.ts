@@ -7,6 +7,9 @@
 //   sudo node server/src/cli.ts agent-set <handle> [--check]  sets them from JSON on stdin
 //   sudo node server/src/cli.ts agent-models                  prints each agent's handle and model
 //
+// The name is the one people see in the chat, such as "Research analyst (Ada)"; the handle never
+// changes here. It is checked as the API checks a name, but a name over the limit is refused, not cut.
+//
 // agent-set also takes "starters", the suggestions an empty chat with the agent shows (starters.ts).
 // The API returns them and changes them for no one, so they need no refusal.
 //
@@ -22,10 +25,12 @@ import { now } from "./db.ts";
 import { parseStarters, setStarters, startersOf } from "./starters.ts";
 
 /** The settings a managed agent's repository owns, by their names in the API. */
-export const MANAGED_FIELDS = ["instructions", "model", "autonomy", "sandbox", "budgetCents"] as const;
+export const MANAGED_FIELDS = ["name", "instructions", "model", "autonomy", "sandbox", "budgetCents"] as const;
 type Field = (typeof MANAGED_FIELDS)[number];
-const COLUMN: Record<Field, string> = { instructions: "instructions", model: "model", autonomy: "autonomy", sandbox: "sandbox", budgetCents: "budget_cents" };
+const COLUMN: Record<Field, string> = { name: "name", instructions: "instructions", model: "model", autonomy: "autonomy", sandbox: "sandbox", budgetCents: "budget_cents" };
 export const MAX_INSTRUCTIONS = 20_000;
+/** The longest name the API keeps (api.ts validAgentFields). */
+export const MAX_NAME = 40;
 /** What agent-set takes: the managed fields, and the starters. */
 export type Settings = Partial<Record<Field, string | number>> & { starters?: string[] };
 
@@ -47,7 +52,7 @@ export function managedSince(db: DB, agentId: string): number | null {
 export function managedRefusal(db: DB, agentId: string, body: Record<string, unknown>): string | null {
   if (managedSince(db, agentId) === null) return null;
   const hit = MANAGED_FIELDS.filter((f) => body[f] !== undefined);
-  return hit.length ? `This agent is managed: its ${hit.join(", ")} come from the repository, and can't be changed here.` : null;
+  return hit.length ? `This agent is managed: the repository sets its ${hit.join(", ")}, which can't be changed here.` : null;
 }
 
 function agentRow(db: DB, handle: string): any {
@@ -74,6 +79,7 @@ export function agentGet(db: DB, handle: string): Record<string, unknown> {
   const a = agentRow(db, handle);
   return {
     handle: a.handle,
+    name: a.name,
     managed: managedSince(db, a.id) !== null,
     model: a.model,
     autonomy: a.autonomy,
@@ -102,6 +108,11 @@ export function parseSettings(text: string, providerIds: string[]): Settings {
   const out: Settings = {};
   for (const k of Object.keys(v))
     if (k !== "starters" && !(MANAGED_FIELDS as readonly string[]).includes(k)) throw new Error(`${k} is not a managed setting (${[...MANAGED_FIELDS, "starters"].join(", ")})`);
+  if (v.name !== undefined) {
+    if (typeof v.name !== "string" || !v.name.trim() || /[\r\n]/.test(v.name)) throw new Error("name must be one line of text");
+    if (v.name.trim().length > MAX_NAME) throw new Error(`name is ${v.name.trim().length} characters, over ${MAX_NAME}`);
+    out.name = v.name.trim();
+  }
   if (v.instructions !== undefined) {
     if (typeof v.instructions !== "string") throw new Error("instructions must be text");
     if (v.instructions.length > MAX_INSTRUCTIONS) throw new Error(`instructions are ${v.instructions.length} characters, over ${MAX_INSTRUCTIONS}`);
