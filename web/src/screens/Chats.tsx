@@ -15,9 +15,12 @@ import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
+import { answered } from "../agentvoice.ts";
+import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
+import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import {
   AgentAv,
@@ -369,7 +372,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const [typing, setTyping] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  // where the list sits: at the newest message, or where the reader scrolled up to (ui/chatscroll.ts)
+  const { stick, settle, onScroll } = useChatScroll(chatId, threadRef);
   const readTimer = useRef<number | undefined>(undefined);
   // the Story panel (ui/storypanel.tsx): beside the chat in place of Info, and its jump to a message
   const [story, setStory] = useState(false);
@@ -395,7 +399,6 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
       setMsgs(m.messages);
       setMore(m.messages.length >= 100);
       setApprovals(Object.fromEntries((ap.approvals as Approval[]).map((a) => [a.id, a])));
-      stick.current = true;
       markRead();
     } catch (e) {
       setErr((e as Error).message);
@@ -429,15 +432,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
     if (e.type === "chat" && e.chat.id === chatId) setChat((c) => ({ ...(c ?? e.chat), ...e.chat }));
   });
 
-  // stay pinned to the bottom unless the reader scrolled up
-  useLayoutEffect(() => {
-    const el = threadRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [msgs, typing]);
-  const onScroll = () => {
-    const el = threadRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  };
+  // stay at the newest message, or at the reader's spot, as the messages change
+  useLayoutEffect(settle, [msgs, typing]);
   const loadEarlier = async () => {
     if (!msgs.length) return;
     try {
@@ -610,19 +606,28 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
   const { me } = useStore();
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const out: ReactNode[] = [];
-  const authorKey = (m: Message) => (m.kind === "approval" ? `ap:${approvals[m.meta.approvalId]?.agentId ?? ""}` : `${m.authorType}:${m.authorId}`);
+  // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
+  const divided = (i: number) => !msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString();
+  const voices = msgs.map((m) => voice(m));
+  const runs = bubbleRuns(
+    msgs.map((m, i) => ({
+      shown: voices[i] === null ? "hidden" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
+      author: authorKey(m, approvals[m.meta?.approvalId]?.agentId),
+      ts: m.ts,
+      divider: divided(i),
+      answer: answered(m),
+    })),
+  );
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
-    const prev = msgs[i - 1];
-    const next = msgs[i + 1];
-    if (!prev || m.ts - prev.ts > 30 * 60_000 || new Date(m.ts).toDateString() !== new Date(prev.ts).toDateString())
+    if (divided(i))
       out.push(
         <div key={"w" + m.id} className="when" title={fullTime(m.ts)}>
           {dayLabel(m.ts).replace(/^./, (c) => c.toUpperCase())}
           {m.meta?.originChat && chat.kind === "agents" ? " · hand-off" : ""}
         </div>,
       );
-    const voiced = voice(m);
+    const voiced = voices[i];
     if (voiced !== undefined) {
       if (voiced) out.push(voiced);
       continue;
@@ -631,9 +636,7 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
       out.push(<CentredNote key={m.id} m={m} />);
       continue;
     }
-    const sameAsPrev = !!prev && !CENTRED.has(prev.kind) && authorKey(prev) === authorKey(m) && m.ts - prev.ts < 5 * 60_000;
-    const sameAsNext = !!next && !CENTRED.has(next.kind) && authorKey(next) === authorKey(m) && next.ts - m.ts < 5 * 60_000;
-    out.push(<Bubble key={m.id} m={m} first={!sameAsPrev} last={!sameAsNext} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
+    out.push(<Bubble key={m.id} m={m} first={runs[i].first} last={runs[i].last} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
   }
   return <>{out}</>;
 }
@@ -641,7 +644,7 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
 function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: boolean; last: boolean; mine: boolean; dm: boolean; approvals: Record<string, Approval> }) {
   const { agent, user, go, who } = useStore();
   const ap = m.kind === "approval" ? approvals[m.meta.approvalId] : undefined;
-  const agentId = m.authorType === "agent" ? m.authorId : ap?.agentId;
+  const agentId = bubbleAgent(m, ap?.agentId);
   const a = agentId ? agent(agentId) : undefined;
   const u = m.authorType === "user" ? user(m.authorId) : undefined;
   const name = a ? nameLine(a) : u ? who(u.id) : "RecursicaChat";
@@ -657,7 +660,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
       </div>
     );
   return (
-    <div className={"m" + (mine ? " me" : "") + (first ? " gap" : "")} style={tintVars(a)}>
+    <div data-msg-id={m.id} className={"m" + (mine ? " me" : "") + (first ? " gap" : "")} style={tintVars(a)}>
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}

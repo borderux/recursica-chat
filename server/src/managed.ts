@@ -18,6 +18,8 @@
 // - Only root may run these, like `session` (clisession.ts).
 // - For a managed agent, the API refuses a change to any of MANAGED_FIELDS from every session, the
 //   owner's included, and the web app shows them read-only. The CLI is the one way to change them.
+// - manage, unmanage and an agent-set that changes something each add an agent_settings_changed row
+//   to the audit log (auditlog.ts); --check adds none.
 // - agent-set changes only a managed agent, and only the fields that differ. It refuses a model that
 //   names a provider the server does not have. The server restarts an agent whose engine, model or
 //   sandbox changed before the agent's next turn (runtime.ts).
@@ -25,6 +27,7 @@ import { createHash } from "node:crypto";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import { parseStarters, setStarters, startersOf } from "./starters.ts";
+import { agentSettings, agentWho, cliWho, recordAudit, settingsDetail } from "./auditlog.ts";
 
 /** The settings a managed agent's repository owns, by their names in the API. */
 export const MANAGED_FIELDS = ["name", "roleTitle", "instructions", "model", "autonomy", "sandbox", "budgetCents"] as const;
@@ -72,8 +75,12 @@ function agentRow(db: DB, handle: string): any {
 export function manage(db: DB, handle: string, on: boolean): "managed" | "already managed" | "unmanaged" | "was not managed" {
   managedTables(db);
   const a = agentRow(db, handle);
-  if (on) return db.prepare("INSERT OR IGNORE INTO managed_agents(agent_id, since) VALUES(?, ?)").run(a.id, now()).changes ? "managed" : "already managed";
-  return db.prepare("DELETE FROM managed_agents WHERE agent_id = ?").run(a.id).changes ? "unmanaged" : "was not managed";
+  const changed = on
+    ? db.prepare("INSERT OR IGNORE INTO managed_agents(agent_id, since) VALUES(?, ?)").run(a.id, now()).changes
+    : db.prepare("DELETE FROM managed_agents WHERE agent_id = ?").run(a.id).changes;
+  if (changed) recordAudit(db, cliWho(), "agent_settings_changed", agentWho(db, a.id)!, settingsDetail({ managed: !on }, { managed: on })!);
+  if (on) return changed ? "managed" : "already managed";
+  return changed ? "unmanaged" : "was not managed";
 }
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -156,7 +163,11 @@ export function agentSet(db: DB, handle: string, settings: Settings, { check = f
   if (managedSince(db, a.id) === null) throw new Error(`@${a.handle} is not managed. Mark it first: cli.ts manage ${a.handle}`);
   const { starters, ...fields } = settings;
   const changed = (Object.keys(fields) as Field[]).filter((f) => a[COLUMN[f]] !== fields[f]);
+  const before = { ...agentSettings(db, a.id), starters: startersOf(db, a.id) };
   if (changed.length && !check)
     db.prepare(`UPDATE agents SET ${changed.map((f) => `${COLUMN[f]} = ?`).join(", ")} WHERE id = ?`).run(...changed.map((f) => fields[f]!), a.id);
-  return starters !== undefined && setStarters(db, a.id, starters, { check }) ? [...changed, "starters"] : changed;
+  const done = starters !== undefined && setStarters(db, a.id, starters, { check }) ? [...changed, "starters" as const] : changed;
+  const detail = check ? null : settingsDetail(before, { ...agentSettings(db, a.id), starters: startersOf(db, a.id) });
+  if (detail) recordAudit(db, cliWho(), "agent_settings_changed", agentWho(db, a.id)!, detail);
+  return done;
 }

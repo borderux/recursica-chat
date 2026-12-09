@@ -53,6 +53,8 @@ export class AgentWorker {
   private running = false;
   private stopping = false;
   private idleTimer?: NodeJS.Timeout;
+  // the restart after a crash, cleared when the worker stops, so it never reads a closed database
+  private restartTimer?: NodeJS.Timeout;
   private replyBuf = new Map<string, string>(); // sessionId -> reply text
   private sessionChats = new Map<string, string>(); // sessionId -> its chat, a turn's own fresh session too
   private activeSession?: string;
@@ -290,7 +292,8 @@ export class AgentWorker {
     this.setState("crashed", err.message);
     // restart only when there is work waiting; back off on repeated crashes
     const delay = Math.min(60_000, 1000 * 2 ** this.restarts++);
-    setTimeout(() => {
+    clearTimeout(this.restartTimer);
+    this.restartTimer = setTimeout(() => {
       if (this.svc.queued(this.agentId).length) void this.pump();
     }, delay).unref();
   }
@@ -310,6 +313,7 @@ export class AgentWorker {
 
   async stop(reason: "stopped" | "sleeping" = "stopped"): Promise<void> {
     clearTimeout(this.idleTimer);
+    clearTimeout(this.restartTimer);
     const conn = this.conn;
     const proc = this.proc;
     if (conn && this.activeSession) conn.cancel(this.activeSession);
