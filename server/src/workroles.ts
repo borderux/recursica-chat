@@ -41,6 +41,10 @@
 //   `answer.by`, in their comment routes and their socket's task_comment events (taskcomments.ts,
 //   drivenagents.ts), like verifiedDomain. Present only when the person holds a role and the feature is
 //   on, and never on an agent.
+// - The same goes for a request to an agent a service drives (drivenagents.ts): a person's @mention or
+//   direct message carries their roles as `from.workRoles`, on the socket's service_request and in the
+//   request routes, so the service can check who asked before it acts: the roles they hold when the
+//   service reads the request.
 import { existsSync, readFileSync } from "node:fs";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
@@ -340,6 +344,16 @@ export function rolesForService<C extends { author: Who; answer?: { by: Who } | 
     author: withRoles(db, comment.author),
     ...(comment.answer ? { answer: { ...comment.answer, by: withRoles(db, comment.answer.by) } } : {}),
   };
+}
+
+/**
+ * What a service request's `from` gains (drivenagents.ts): the person's `workRoles`, when the sender is
+ * a person who holds any while the feature is on. Nothing for an agent, a trigger or a service.
+ */
+export function senderRoles(db: DB, fromType: string, fromId: string): { workRoles?: string[] } {
+  if (fromType !== "user" || !workRolesOf(db)) return {};
+  const r = rolesOfPerson(db, fromId);
+  return r.length ? { workRoles: r } : {};
 }
 
 // ---------------------------------------------------------------- the routes
