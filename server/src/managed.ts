@@ -7,8 +7,10 @@
 //   sudo node server/src/cli.ts agent-set <handle> [--check]  sets them from JSON on stdin
 //   sudo node server/src/cli.ts agent-models                  prints each agent's handle and model
 //
-// The name is the one people see in the chat, such as "Research analyst (Ada)"; the handle never
-// changes here. It is checked as the API checks a name, but a name over the limit is refused, not cut.
+// The name is the one people see in the chat, such as "Ada", and roleTitle is the agent's job, such as
+// "Researcher": the chat shows "Ada (Researcher)" over the agent's messages, and the job as the name's
+// tooltip elsewhere (web/src/agentname.ts). The handle never changes here. Each is checked as the API
+// checks it, but one over the limit is refused, not cut.
 //
 // agent-set also takes "starters", the suggestions an empty chat with the agent shows (starters.ts).
 // The API returns them and changes them for no one, so they need no refusal.
@@ -25,12 +27,14 @@ import { now } from "./db.ts";
 import { parseStarters, setStarters, startersOf } from "./starters.ts";
 
 /** The settings a managed agent's repository owns, by their names in the API. */
-export const MANAGED_FIELDS = ["name", "instructions", "model", "autonomy", "sandbox", "budgetCents"] as const;
+export const MANAGED_FIELDS = ["name", "roleTitle", "instructions", "model", "autonomy", "sandbox", "budgetCents"] as const;
 type Field = (typeof MANAGED_FIELDS)[number];
-const COLUMN: Record<Field, string> = { name: "name", instructions: "instructions", model: "model", autonomy: "autonomy", sandbox: "sandbox", budgetCents: "budget_cents" };
+const COLUMN: Record<Field, string> = { name: "name", roleTitle: "role_title", instructions: "instructions", model: "model", autonomy: "autonomy", sandbox: "sandbox", budgetCents: "budget_cents" };
 export const MAX_INSTRUCTIONS = 20_000;
 /** The longest name the API keeps (api.ts validAgentFields). */
 export const MAX_NAME = 40;
+/** The longest job the API keeps (api.ts validAgentFields). */
+export const MAX_ROLE_TITLE = 60;
 /** What agent-set takes: the managed fields, and the starters. */
 export type Settings = Partial<Record<Field, string | number>> & { starters?: string[] };
 
@@ -80,6 +84,7 @@ export function agentGet(db: DB, handle: string): Record<string, unknown> {
   return {
     handle: a.handle,
     name: a.name,
+    roleTitle: a.role_title,
     managed: managedSince(db, a.id) !== null,
     model: a.model,
     autonomy: a.autonomy,
@@ -112,6 +117,11 @@ export function parseSettings(text: string, providerIds: string[]): Settings {
     if (typeof v.name !== "string" || !v.name.trim() || /[\r\n]/.test(v.name)) throw new Error("name must be one line of text");
     if (v.name.trim().length > MAX_NAME) throw new Error(`name is ${v.name.trim().length} characters, over ${MAX_NAME}`);
     out.name = v.name.trim();
+  }
+  if (v.roleTitle !== undefined) {
+    if (typeof v.roleTitle !== "string" || /[\r\n]/.test(v.roleTitle)) throw new Error("roleTitle must be one line of text");
+    if (v.roleTitle.trim().length > MAX_ROLE_TITLE) throw new Error(`roleTitle is ${v.roleTitle.trim().length} characters, over ${MAX_ROLE_TITLE}`);
+    out.roleTitle = v.roleTitle.trim();
   }
   if (v.instructions !== undefined) {
     if (typeof v.instructions !== "string") throw new Error("instructions must be text");

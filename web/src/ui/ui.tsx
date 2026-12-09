@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Agent, AgentStatus, Member, User } from "../api.ts";
 import { useStore } from "../store.tsx";
+import { Mention } from "./mention.tsx";
 import { friendlyTime } from "../localtime.ts";
 
 // ---------------------------------------------------------------- icons (sprite lives in Sprite.tsx)
@@ -374,8 +375,8 @@ export function EngIcon({ id, size = 44 }: { id: string; size?: number }) {
     </span>
   );
 }
-/** Render @mentions in bold. */
+/** Render @mentions in bold, an agent's with its job as the tooltip. */
 export function withMentions(text: string): ReactNode[] {
   const parts = text.split(/((?:^|(?<=[^\w@]))@[a-z][a-z0-9_-]{1,30})/gi);
-  return parts.map((p, i) => (/^@[a-z]/i.test(p) ? <span key={i} className="mention">{p}</span> : p));
+  return parts.map((p, i) => (/^@[a-z]/i.test(p) ? <Mention key={i} handle={p}>{p}</Mention> : p));
 }

@@ -5,6 +5,7 @@ import { memo } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { markTimes, timeLink } from "./localtime.tsx";
+import { Mention } from "./mention.tsx";
 
 const MENTION = /(^|[^\w@/])@([a-z][a-z0-9_-]{1,30})/gi;
 
@@ -21,7 +22,7 @@ const components: Components = {
     href?.startsWith("time:") ? (
       timeLink(href) ?? <span>{children}</span>
     ) : href?.startsWith("mention:") ? (
-      <span className="mention">{children}</span>
+      <Mention handle={href.slice("mention:".length)}>{children}</Mention>
     ) : (
       <a href={href} target="_blank" rel="noopener noreferrer nofollow">
         {children}
