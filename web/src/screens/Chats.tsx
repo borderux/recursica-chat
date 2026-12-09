@@ -15,6 +15,8 @@ import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
+import { answered } from "../agentvoice.ts";
+import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
@@ -610,19 +612,28 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
   const { me } = useStore();
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const out: ReactNode[] = [];
-  const authorKey = (m: Message) => (m.kind === "approval" ? `ap:${approvals[m.meta.approvalId]?.agentId ?? ""}` : `${m.authorType}:${m.authorId}`);
+  // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
+  const divided = (i: number) => !msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString();
+  const voices = msgs.map((m) => voice(m));
+  const runs = bubbleRuns(
+    msgs.map((m, i) => ({
+      shown: voices[i] === null ? "hidden" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
+      author: authorKey(m, approvals[m.meta?.approvalId]?.agentId),
+      ts: m.ts,
+      divider: divided(i),
+      answer: answered(m),
+    })),
+  );
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
-    const prev = msgs[i - 1];
-    const next = msgs[i + 1];
-    if (!prev || m.ts - prev.ts > 30 * 60_000 || new Date(m.ts).toDateString() !== new Date(prev.ts).toDateString())
+    if (divided(i))
       out.push(
         <div key={"w" + m.id} className="when" title={fullTime(m.ts)}>
           {dayLabel(m.ts).replace(/^./, (c) => c.toUpperCase())}
           {m.meta?.originChat && chat.kind === "agents" ? " · hand-off" : ""}
         </div>,
       );
-    const voiced = voice(m);
+    const voiced = voices[i];
     if (voiced !== undefined) {
       if (voiced) out.push(voiced);
       continue;
@@ -631,9 +642,7 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
       out.push(<CentredNote key={m.id} m={m} />);
       continue;
     }
-    const sameAsPrev = !!prev && !CENTRED.has(prev.kind) && authorKey(prev) === authorKey(m) && m.ts - prev.ts < 5 * 60_000;
-    const sameAsNext = !!next && !CENTRED.has(next.kind) && authorKey(next) === authorKey(m) && next.ts - m.ts < 5 * 60_000;
-    out.push(<Bubble key={m.id} m={m} first={!sameAsPrev} last={!sameAsNext} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
+    out.push(<Bubble key={m.id} m={m} first={runs[i].first} last={runs[i].last} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
   }
   return <>{out}</>;
 }
@@ -641,7 +650,7 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
 function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: boolean; last: boolean; mine: boolean; dm: boolean; approvals: Record<string, Approval> }) {
   const { agent, user, go, who } = useStore();
   const ap = m.kind === "approval" ? approvals[m.meta.approvalId] : undefined;
-  const agentId = m.authorType === "agent" ? m.authorId : ap?.agentId;
+  const agentId = bubbleAgent(m, ap?.agentId);
   const a = agentId ? agent(agentId) : undefined;
   const u = m.authorType === "user" ? user(m.authorId) : undefined;
   const name = a ? nameLine(a) : u ? who(u.id) : "RecursicaChat";
