@@ -6,6 +6,7 @@
 //   node server/src/cli.ts set-password-hash <email>   new scrypt hash on stdin; signs that person out everywhere
 //   node server/src/cli.ts session <email> [--minutes N]   root only: a session of at most an hour for a member (clisession.ts)
 //   node server/src/cli.ts end-sessions <email>           root only: signs that member out everywhere
+//   node server/src/cli.ts password-key <email> [--hours N]   root only: a one-time key that lets that member choose a password (passwordkeys.ts)
 //   node server/src/cli.ts delete-person <email>          root only: a deactivated account with no work (deleteperson.ts)
 //   node server/src/cli.ts set-provider <id> --base-url <url> --models <a,b>   root only: key on stdin (cliprovider.ts)
 //   node server/src/cli.ts provider-key-hash <id>         root only: the SHA-256 of the provider's stored key
@@ -30,10 +31,11 @@ import { providerArgs, setProvider, providerKeyHash } from "./cliprovider.ts";
 import { agentGet, agentModels, agentSet, manage, parseSettings } from "./managed.ts";
 import { SERVICE_COMMANDS, serviceCommand } from "./serviceaccounts.ts";
 import { deletePerson } from "./deleteperson.ts";
+import { keyArgs, makePasswordKey } from "./passwordkeys.ts";
 import { postOpenQuestionsNow } from "./questionsinchat.ts";
 
 const dataDir = resolve(process.env.CIRCLECHAT_DATA ?? join(REPO_ROOT, "data"));
-const ROOT_ONLY = new Set(["session", "end-sessions", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "post-open-questions", ...SERVICE_COMMANDS]);
+const ROOT_ONLY = new Set(["session", "end-sessions", "password-key", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "post-open-questions", ...SERVICE_COMMANDS]);
 if (ROOT_ONLY.has(process.argv[2])) {
   const refused = asDataOwner(dataDir);
   if (refused) {
@@ -111,6 +113,16 @@ if (cmd === "export") {
     console.error((e as Error).message);
     process.exit(3);
   }
+} else if (cmd === "password-key") {
+  try {
+    const { email, hours } = keyArgs(process.argv.slice(3));
+    const k = makePasswordKey(app.db, email, hours);
+    console.error(`A one-time password key for ${email.toLowerCase()}, until ${new Date(k.expiresAt).toISOString()}.`);
+    process.stdout.write(k.key + "\n");
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(3);
+  }
 } else if (cmd === "delete-person") {
   try {
     if (process.argv.length !== 4) throw new Error("usage: cli.ts delete-person <email>");
@@ -180,7 +192,7 @@ if (cmd === "export") {
     process.exit(3);
   }
 } else {
-  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <handle> | agent-set <handle> [--check] | agent-models | service-create|service-token|service-revoke <name> | service-list | post-open-questions");
+  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | password-key <email> [--hours N] | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <handle> | agent-set <handle> [--check] | agent-models | service-create|service-token|service-revoke <name> | service-list | post-open-questions");
   process.exit(2);
 }
 app.db.close();

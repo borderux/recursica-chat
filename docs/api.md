@@ -24,6 +24,7 @@ These need no session.
 | GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages, agentVoice }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. `agentVoice` is false when `CIRCLECHAT_AGENT_VOICE=off` (see [Agent voice](#agent-voice)). `appLinks` appears only for a signed-in person who holds a work role while [internal apps](#internal-apps) are on. |
 | POST | `/api/setup` | `{ workspace, name, email, password }` | Creates the owner. Only while there are no users, else 409. Password at least 8 characters. Signs in. |
 | POST | `/api/login` | `{ email, password }` | Signs in. 401 on a wrong password, 429 when the limit is reached. |
+| POST | `/api/password-key` | `{ key, password }` | Uses a one-time key from `cli.ts password-key`: sets that account's password (at least 8 characters), ends its other sessions and signs it in. 400 when the key doesn't work (expired, used, replaced or never made: one answer for all), 403 when that account may not sign in with a password, 429 after 20 wrong keys from one address in 15 minutes. |
 | POST | `/api/logout` | | Ends the session. |
 | GET | `/sso?token=...` | | Hosted installs: one-time sign-in from the control plane. Redirects to `/`. |
 | GET | `/healthz` | | `200 ok`. |

@@ -20,6 +20,7 @@ import { registerServiceAccounts } from "./serviceaccounts.ts";
 import { managedRefusal, managedSince } from "./managed.ts";
 import { startersOf } from "./starters.ts";
 import { DEACTIVATED, deactivatedIds, isDeactivated, registerDeactivation } from "./deactivate.ts";
+import { registerPasswordKeys } from "./passwordkeys.ts";
 import { inspectAgentFolder, copySkills } from "./importer.ts";
 import { slug } from "./gateway.ts";
 import { MENTION_ALL } from "./services.ts";
@@ -229,6 +230,16 @@ export function buildApi(app: App): Hono<Env> {
     if (refused) throw new HttpError(403, refused);
     login(c, r.id);
     return c.json({ user: userById(r.id) });
+  });
+  // a one-time key someone was given, to choose their own password; they have no session yet (passwordkeys.ts)
+  registerPasswordKeys(api, {
+    db,
+    limiter: new FailureLimiter({ ip: 20 }),
+    clientIp,
+    may: (role) => passwordRefusal(role),
+    login,
+    userById,
+    error: (status, msg) => new HttpError(status, msg),
   });
   api.post("/api/logout", (c) => {
     const t = getCookie(c, "cc_session");
