@@ -310,6 +310,14 @@ A separate listener, only with `CIRCLECHAT_GATEWAY_PORT` set (see [Configuration
 | GET | `/gateway/agents/:handle/tasks/:id` | | `{ on }`: true when the agent created the task or is assigned to it. |
 | POST | `/gateway/tasks/:id/cloud-switch` | `{ n, reason }` | The only write. `n`: a whole number from 1, the gateway's count of moves for the task; `reason`: `stalled` or `cloud_from_start`; no other fields. 201 when recorded: a system line in the task's chat, with the server's text, and the `task` event. 200 `{ duplicate: true }` when that `n` is already recorded, and nothing changes. 400 for a bad body, 404 for no such task, 409 for a done, cancelled or archived task. |
 
+### Model metrics
+
+How each model performed, for the **Metrics** page. Every signed-in person may read it. The server asks the model gateway named by `CIRCLECHAT_METRICS_URL` (see [Configuration](configuration.md)) for `GET /metrics/v1/summary?range=&bucket=[&agent=]` with `Authorization: Bearer <key>`, and passes on only the fields below. The key never reaches the browser.
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/metrics/models?range=24h\|7d\|30d&bucket=hour\|day&agent=<name>` | | `range` defaults to `24h`; `bucket` to `hour` for `24h` and `day` otherwise; `agent` is optional, 1 to 64 of letters, digits, `.`, `-` and `_`. `{ configured: false }` when the settings are unset or the gateway has no metrics key. Otherwise `{ configured: true, range, bucket, generatedAt, agents, rows, totals }`: `rows` per bucket `start`, `route` and `model`; `totals` per `route` and `model` over the range; each with `calls`, `failed`, `tokensIn`, `tokensOut`, `tpsMedian` and `tpsP10` (output tokens per second, the median and the slowest 10%), `ttftMedianMs` and `ttftP90Ms` (time to first token). Any number may be `null`. 400 for another range, bucket or agent, without asking the gateway. 502 with a plain sentence when the gateway fails, refuses the key or doesn't answer within 8 seconds. |
+
 ## Integrations
 
 | Method | Path | Role | Body or query | Notes |

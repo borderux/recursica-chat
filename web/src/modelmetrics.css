@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The Metrics page (screens/Metrics.tsx). */
+.metrics .metrics-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0; }
+.metrics .metrics-agent { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; color: var(--ink-2); }
+.metrics .metrics-agent select { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+.metrics .metrics-note { padding: 20px; margin: 12px 0; }
+.metrics .metrics-table-wrap { overflow-x: auto; margin: 12px 0 24px; }
+.metrics .metrics-table caption { text-align: left; font-weight: 600; font-size: 14px; padding: 4px 10px 8px; }
+.metrics .metrics-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.metrics .metrics-failed { color: var(--blocked); }
