@@ -11,6 +11,7 @@ import { progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
 import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../starters.ts";
+import { addFiles, leftOutNotice } from "../attachlimit.ts";
 import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
@@ -255,6 +256,7 @@ function StarterDialog({ chatId, starter, prefix, agentName, onClose }: { chatId
   const labels = useMemo(() => placeholdersIn(starter), [starter]);
   const [values, setValues] = useDraft<Record<string, string>>(draftKey(me.id, chatId, `starter:${starter}`), {});
   const [files, setFiles] = useState<File[]>([]);
+  const [leftOut, setLeftOut] = useState("");
   const [busy, setBusy] = useState(false);
   const fields = useRef<(HTMLInputElement | null)[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -298,8 +300,9 @@ function StarterDialog({ chatId, starter, prefix, agentName, onClose }: { chatId
                 hidden
                 data-testid="starter-files"
                 onChange={(e) => {
-                  const picked = Array.from(e.target.files ?? []);
-                  setFiles((l) => [...l, ...picked].slice(0, 10));
+                  const added = addFiles(files, Array.from(e.target.files ?? []));
+                  setFiles(added.files);
+                  setLeftOut(leftOutNotice(added.left));
                   e.target.value = "";
                 }}
               />
@@ -338,6 +341,11 @@ function StarterDialog({ chatId, starter, prefix, agentName, onClose }: { chatId
             />
           </div>
         ))}
+        {attach && leftOut && (
+          <div className="small muted" role="status" data-testid="files-left-out">
+            {leftOut}
+          </div>
+        )}
         {attach && files.length > 0 && (
           <div className="file-chips">
             {files.map((f, k) => (
@@ -905,6 +913,8 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
   const [sending, setSending] = useState(false);
   // files to send with the message: PDF, .txt and .md (server/src/uploads.ts)
   const [files, setFiles] = useState<File[]>([]);
+  // the files a pick left out over the message's limit, said in the box (attachlimit.ts)
+  const [leftOut, setLeftOut] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<{ q: string; start: number } | null>(null);
   const [sel, setSel] = useState(0);
@@ -975,6 +985,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
       else await api.post(`/api/chats/${chat.id}/messages`, { body });
       setText("");
       setFiles([]);
+      setLeftOut("");
       setMention(null);
     } catch (e) {
       fail(e);
@@ -1104,6 +1115,11 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
         </div>
       )}
       <div className="composer">
+        {leftOut && (
+          <div className="small muted" role="status" data-testid="files-left-out" style={{ marginBottom: 6 }}>
+            {leftOut}
+          </div>
+        )}
         {files.length > 0 && (
           <div className="file-chips" style={{ marginBottom: 6 }}>
             {files.map((f, k) => (
@@ -1123,8 +1139,9 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
           accept={UPLOAD_ACCEPT}
           hidden
           onChange={(e) => {
-            const picked = Array.from(e.target.files ?? []);
-            setFiles((l) => [...l, ...picked].slice(0, 10));
+            const added = addFiles(files, Array.from(e.target.files ?? []));
+            setFiles(added.files);
+            setLeftOut(leftOutNotice(added.left));
             e.target.value = "";
           }}
         />
