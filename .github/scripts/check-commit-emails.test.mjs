@@ -106,3 +106,12 @@ test("the script exits 1 on a range git cannot read, or on bad arguments", () =>
   assert.equal(r.run().status, 1);
   assert.equal(r.run(head, head, "--skip-reachable-from").status, 1);
 });
+
+test("the script runs when started through a link to it", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "commit-emails-link-"));
+  const link = path.join(dir, "check-commit-emails.mjs");
+  fs.symlinkSync(SCRIPT, link);
+  const r = spawnSync(process.execPath, [link], { cwd: dir, encoding: "utf8" });
+  assert.equal(r.status, 1, "bad arguments must stop the script, not end it silently");
+  assert.match(r.stderr, /usage: check-commit-emails\.mjs/);
+});

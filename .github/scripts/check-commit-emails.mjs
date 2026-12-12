@@ -27,6 +27,7 @@
 // Exit: 0 clean, 2 an address that is not allowed, 1 usage or git failure.
 
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ALLOWED = [
@@ -81,7 +82,8 @@ export function commits(base, head, skip = [], cwd = process.cwd()) {
     });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Both paths after every link: node gives argv[1] as typed, and import.meta.url after every link.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2);
   const skip = [];
   const plain = [];
