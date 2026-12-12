@@ -46,6 +46,7 @@ import { registerChatStory } from "./chatstory.ts";
 import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 import { registerAudit } from "./auditlog.ts";
+import { registerModelMetrics } from "./modelmetrics.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
 interface User {
@@ -280,6 +281,7 @@ export function buildApi(app: App): Hono<Env> {
   registerTaskStatusBy(api, app); // before the PATCH /api/tasks/:id route: records who set a status
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)
   registerAgentVoicePeople(api, app, { seesChat }); // stop or background a helper on a status message (agentvoice.ts)
+  registerModelMetrics(api); // how each model performed, from the model gateway's summaries (modelmetrics.ts)
   api.patch("/api/me", async (c) => {
     const u = c.get("user");
     const b = await c.req.json();

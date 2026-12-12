@@ -14,6 +14,7 @@ import { PeopleScreen } from "./screens/People.tsx";
 import { ProfileScreen, WatchScreen, AddAgentScreen } from "./screens/Agent.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SearchScreen } from "./screens/Search.tsx";
+import { MetricsScreen } from "./screens/Metrics.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
 import { PlanGroupNaming } from "./ui/plangroupnaming.tsx";
 import { NeedsRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
@@ -157,6 +158,10 @@ function Routes() {
     case "search":
       body = <SearchScreen q={params.get("q") ?? ""} />;
       break;
+    case "metrics": // how each model performed (screens/Metrics.tsx)
+      rail = "metrics";
+      body = <MetricsScreen />;
+      break;
     default:
       body = <ChatsScreen />;
   }
@@ -204,6 +209,7 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
         {item("board", "layers", "Board", "/board")}
         {item("memory", "memory", "Memory", "/memory")}
         {item("people", "users", "People and agents", "/people")}
+        {item("metrics", "signal", "Metrics", "/metrics")}
         <AppLinks />
         <div className="bottom">
           {item("settings", "gear", "Settings", lowCredits ? "/settings/credits" : "/settings/server", lowCredits ? 1 : 0)}
