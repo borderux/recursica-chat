@@ -12,8 +12,6 @@ import {
   FIRST_VIEW,
   NOT_SET_UP,
   RANGE_CHOICES,
-  bucketCaption,
-  bucketHeading,
   bucketLabel,
   count,
   emptyNote,
@@ -22,6 +20,7 @@ import {
   nextView,
   rate,
   seconds,
+  viewerTimeZone,
   type MetricsAnswer,
   type MetricsLine,
   type View,
@@ -38,7 +37,7 @@ export function MetricsScreen() {
     let live = true;
     setState({ kind: "loading" });
     api
-      .get<MetricsAnswer>(metricsPath(view))
+      .get<MetricsAnswer>(metricsPath(view, viewerTimeZone()))
       .then((answer) => {
         if (!live) return;
         setState({ kind: "ready", answer });
@@ -97,7 +96,7 @@ export function MetricsScreen() {
               ) : (
                 <>
                   <MetricsTable caption="Totals for each route and model" lines={answer.totals} />
-                  <MetricsTable caption={bucketCaption(view.bucket)} lines={answer.rows} bucket={view.bucket} />
+                  <MetricsTable caption={view.bucket === "hour" ? "Each hour" : "Each day"} lines={answer.rows} bucket={view.bucket} />
                   <p className="muted metrics-note">{DASH_NOTE}</p>
                 </>
               ))}
@@ -116,7 +115,7 @@ function MetricsTable({ caption, lines, bucket }: { caption: string; lines: (Met
         <caption>{caption}</caption>
         <thead>
           <tr>
-            {bucket && <th scope="col">{bucketHeading(bucket)}</th>}
+            {bucket && <th scope="col">{bucket === "hour" ? "Hour" : "Day"}</th>}
             <th scope="col">Route</th>
             <th scope="col">Model</th>
             <th scope="col" className="num">Calls</th>

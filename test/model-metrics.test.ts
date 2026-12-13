@@ -88,6 +88,9 @@ test("a member gets the gateway's summary, asked with the key; only the named fi
     // The default bucket follows the range: by hour for 24 hours, by day for longer.
     await m.get("/api/metrics/models?range=30d");
     assert.deepEqual(Object.fromEntries(new URL(gw.calls[1].url, "http://gateway").searchParams), { range: "30d", bucket: "day" });
+    // The viewer's time zone goes to the gateway as it came.
+    await m.get("/api/metrics/models?range=7d&bucket=day&tz=" + encodeURIComponent("America/Los_Angeles"));
+    assert.deepEqual(Object.fromEntries(new URL(gw.calls[2].url, "http://gateway").searchParams), { range: "7d", bucket: "day", tz: "America/Los_Angeles" });
   } finally {
     await h.close();
     await gw.close();
@@ -95,13 +98,13 @@ test("a member gets the gateway's summary, asked with the key; only the named fi
   }
 });
 
-test("a range, bucket or agent the route doesn't take is refused, and the gateway isn't asked", async () => {
+test("a range, bucket, agent or time zone the route doesn't take is refused, and the gateway isn't asked", async () => {
   const gw = await fakeServer(() => ({ body: SUMMARY }));
   const restore = withSettings({ CIRCLECHAT_METRICS_URL: gw.url, CIRCLECHAT_METRICS_KEY: KEY });
   const h = await startApp();
   try {
     const owner = await setupOwner(h);
-    for (const q of ["range=1y", "bucket=minute", "agent=" + encodeURIComponent("../x"), "agent=" + encodeURIComponent("a b"), "agent=" + "a".repeat(65)]) {
+    for (const q of ["range=1y", "bucket=minute", "agent=" + encodeURIComponent("../x"), "agent=" + encodeURIComponent("a b"), "agent=" + "a".repeat(65), "tz=" + encodeURIComponent("Not/AZone"), "tz=" + encodeURIComponent("../etc"), "tz=" + encodeURIComponent("America/Los Angeles"), "tz=" + "a".repeat(65)]) {
       const r = await owner.get(`/api/metrics/models?${q}`);
       assert.equal(r.status, 400, q);
     }

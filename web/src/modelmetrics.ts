@@ -57,10 +57,20 @@ export function nextView(v: View, change: { range?: Range; bucket?: Bucket; agen
   return v;
 }
 
-/** The server's address for a view. */
-export function metricsPath(v: View): string {
+/** The viewer's own IANA time zone, such as America/Los_Angeles; "" when the browser doesn't say. */
+export function viewerTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** The server's address for a view, with the viewer's time zone, so a day is the viewer's own day. */
+export function metricsPath(v: View, timeZone = ""): string {
   const q = new URLSearchParams({ range: v.range, bucket: v.bucket });
   if (v.agent) q.set("agent", v.agent);
+  if (timeZone) q.set("tz", timeZone);
   return `/api/metrics/models?${q}`;
 }
 
@@ -91,26 +101,16 @@ export function failedNote(failed: number | null): string {
   return failed ? `${count(failed)} failed` : "";
 }
 
-/** The bucket column's heading. The gateway's days run from midnight to midnight UTC, so a day
- * says so: shown in the viewer's own zone, its date would be off by one for part of each day. */
-export function bucketHeading(bucket: Bucket): string {
-  return bucket === "hour" ? "Hour" : "Day (UTC)";
-}
-
-/** The table's caption for each bucket. */
-export function bucketCaption(bucket: Bucket): string {
-  return bucket === "hour" ? "Each hour" : "Each day, midnight to midnight UTC";
-}
-
 /** Under the tables: what a dash means, and why an answer can have no output speed. */
 export const DASH_NOTE =
   "A dash means no data. Output speed needs a streamed answer, or a model server that reports its own speed: an answer that wasn't streamed shows a dash, and its first-token time is the whole call's time.";
 
-/** A bucket's start: "Dec 11, 3 PM" by hour, in the viewer's own time; "Dec 11" by day, in UTC. */
+/** A bucket's start in the viewer's own time: "Dec 11, 3 PM" by hour, "Dec 11" by day. The gateway
+ * starts each day at the viewer's midnight, from the time zone the page sends. */
 export function bucketLabel(startIso: string, bucket: Bucket, timeZone?: string): string {
   const d = new Date(startIso);
   if (Number.isNaN(d.getTime())) return startIso;
-  const opts: Intl.DateTimeFormatOptions = bucket === "hour" ? { month: "short", day: "numeric", hour: "numeric", timeZone } : { month: "short", day: "numeric", timeZone: timeZone ?? "UTC" };
+  const opts: Intl.DateTimeFormatOptions = bucket === "hour" ? { month: "short", day: "numeric", hour: "numeric", timeZone } : { month: "short", day: "numeric", timeZone };
   return d.toLocaleString("en-US", opts);
 }
 
