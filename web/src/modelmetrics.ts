@@ -114,6 +114,40 @@ export function bucketLabel(startIso: string, bucket: Bucket, timeZone?: string)
   return d.toLocaleString("en-US", opts);
 }
 
+/**
+ * The hour and day rows, newest first. Within one hour or day, the rows keep the server's order. A row
+ * whose start isn't a time goes last.
+ */
+export function newestFirst<T extends { start: string }>(rows: readonly T[]): T[] {
+  const when = (r: T) => {
+    const t = Date.parse(r.start);
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  return rows
+    .map((r, i) => ({ r, i, t: when(r) }))
+    .sort((a, b) => b.t - a.t || a.i - b.i)
+    .map((x) => x.r);
+}
+
+/** How many hour or day rows show at first, and how many more each "Show more" adds. */
+export const PAGE_ROWS = 30;
+
+/** How many rows to show after the person has asked for `more` more pages. Never more than there are. */
+export function rowsShown(total: number, more = 0): number {
+  return Math.min(total, PAGE_ROWS * (1 + Math.max(0, more)));
+}
+
+/** The "Show more" button's words, such as "Show 30 more"; "" when every row shows. */
+export function showMoreLabel(total: number, shown: number): string {
+  const left = total - shown;
+  return left > 0 ? `Show ${Math.min(PAGE_ROWS, left).toLocaleString("en-US")} more` : "";
+}
+
+/** Under a table cut short: "Showing 30 of 120 rows"; "" when every row shows. */
+export function shownNote(total: number, shown: number): string {
+  return shown < total ? `Showing ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows` : "";
+}
+
 /** The sentence when there were no calls in the view. */
 export function emptyNote(v: View): string {
   const phrase = RANGE_CHOICES.find((r) => r.value === v.range)?.phrase ?? "this range";

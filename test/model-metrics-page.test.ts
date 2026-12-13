@@ -16,10 +16,15 @@ import {
   defaultBucket,
   emptyNote,
   failedNote,
+  PAGE_ROWS,
   metricsPath,
+  newestFirst,
   nextView,
   rate,
+  rowsShown,
   seconds,
+  showMoreLabel,
+  shownNote,
   viewerTimeZone,
 } from "../web/src/modelmetrics.ts";
 import { RANGES, BUCKETS } from "../server/src/modelmetrics.ts";
@@ -85,6 +90,42 @@ test("bucket labels: an hour and a day, both in the viewer's time", () => {
   assert.match(DASH_NOTE, /streamed/);
 });
 
+test("the hour and day rows: newest first, each hour's routes and models kept in the server's order", () => {
+  const row = (start: string, route: string) => ({ start, route });
+  const rows = [row("2026-12-12T08:00:00Z", "example-route"), row("2026-12-12T08:00:00Z", "other-route"), row("2026-12-12T10:00:00Z", "example-route"), row("2026-12-12T09:00:00Z", "example-route"), row("not a time", "example-route"), row("2026-12-12T10:00:00Z", "other-route")];
+  assert.deepEqual(newestFirst(rows).map((r) => `${r.start} ${r.route}`), [
+    "2026-12-12T10:00:00Z example-route",
+    "2026-12-12T10:00:00Z other-route",
+    "2026-12-12T09:00:00Z example-route",
+    "2026-12-12T08:00:00Z example-route",
+    "2026-12-12T08:00:00Z other-route",
+    "not a time example-route",
+  ]);
+  assert.equal(rows[0].start, "2026-12-12T08:00:00Z", "the server's rows are left as they came");
+  // a day whose start carries an offset sorts by the moment, not the text
+  assert.deepEqual(newestFirst([row("2026-12-12T00:00:00-08:00", "a"), row("2026-12-12T05:00:00Z", "b")]).map((r) => r.route), ["a", "b"]);
+  assert.deepEqual(newestFirst([]), []);
+});
+
+test("30 hour or day rows at first, then 30 more each time the person asks; never more than there are", () => {
+  assert.equal(PAGE_ROWS, 30);
+  assert.equal(rowsShown(0), 0);
+  assert.equal(rowsShown(12), 12);
+  assert.equal(rowsShown(30), 30);
+  assert.equal(rowsShown(31), 30);
+  assert.equal(rowsShown(720), 30, "30 days by hour opens at 30 rows");
+  assert.equal(rowsShown(720, 1), 60);
+  assert.equal(rowsShown(75, 2), 75);
+  assert.equal(rowsShown(75, 9), 75);
+  assert.equal(rowsShown(75, -1), 30);
+  assert.equal(showMoreLabel(720, 30), "Show 30 more");
+  assert.equal(showMoreLabel(75, 60), "Show 15 more", "the last page says how many are left");
+  assert.equal(showMoreLabel(30, 30), "", "no button once every row shows");
+  assert.equal(shownNote(720, 30), "Showing 30 of 720 rows");
+  assert.equal(shownNote(1500, 1200), "Showing 1,200 of 1,500 rows");
+  assert.equal(shownNote(30, 30), "");
+});
+
 test("the notes: not set up, and no calls in the view", () => {
   assert.equal(NOT_SET_UP, "Metrics aren't set up for this workspace.");
   assert.equal(emptyNote(FIRST_VIEW), "No model calls in the last 24 hours.");
@@ -111,4 +152,13 @@ test("the page shows totals and per-bucket tables with captions and headers, a l
     assert.ok(page.includes(s), s);
   }
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
+  // The hour or day table: newest first, cut to the rows shown, a "Show more" button while rows are left,
+  // and back to the first 30 whenever the view changes. The totals table is never cut.
+  assert.ok(page.includes("newestFirst(answer.rows)"));
+  assert.ok(page.includes("lines={rows.slice(0, shown)}"));
+  assert.ok(page.includes("rowsShown(rows.length, more)"));
+  assert.match(page, /\{shown < rows\.length && \([\s\S]*?<button type="button"[\s\S]*?showMoreLabel\(rows\.length, shown\)/);
+  assert.match(page, /setState\(\{ kind: "loading" \}\);\s*setMore\(0\);[\s\S]*?\}, \[view\]\);/);
+  assert.ok(page.includes('<MetricsTable caption="Totals for each route and model" lines={answer.totals} />'));
+  assert.ok(page.includes("Each hour, newest first") && page.includes("Each day, newest first"));
 });
