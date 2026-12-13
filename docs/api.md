@@ -299,6 +299,16 @@ A service attaches a file to a task for the agent it drives: `POST /api/service/
 
 People see such a picture with `GET /api/files/:id/image`, with the download's access rule: anyone who can see the file's chat, else 404. It serves only a file named `.png` or `.jpg` whose bytes are a PNG or a JPEG, inline: `content-type` `image/png` or `image/jpeg` from its bytes, `content-disposition: inline`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`, `cross-origin-resource-policy: same-origin` and `cache-control: private, max-age=300`. Anything else is 404 there. `GET /api/files/:id` is unchanged: every file, a picture included, downloads as an attachment, `application/octet-stream`. The web app shows each PNG or JPEG on a message or a task as a picture above its download link, and opens it full size on a click.
 
+### A PDF's pages
+
+A service gets one page of a PDF in its chats as a PNG: `GET /api/service/files/:id/pages/:n?dpi=100`, with the same access rule as `GET /api/service/files/:id`. The page is drawn by poppler's `pdftoppm` in the PDF reader's container (no network), then kept with the file, so it is drawn once.
+
+- `n` is 1 to 300, and never past the PDF's last page when its page count is known; `dpi` is 50 to 200, 100 by default.
+- 200 is the PNG: `content-type: image/png`, `content-disposition: inline; filename="<name>-page-<n>.png"`, `x-content-type-options: nosniff`, and `x-page-count` with the PDF's page count when it is known (from its text reader, even for a scan).
+- 400 `{ error }` for a page or dpi out of range, or a file that isn't a PDF; 404 for no such file in the service's chats, or a page past the last (`"the PDF has 3 pages"`); 422 with the reason the page couldn't be drawn (damaged or encrypted, too slow, over 5 MB or 4,096 pixels a side at that dpi: ask for a lower one, or the reader isn't available).
+
+A person's picture on a message (`.png`, `.jpg`) is listed in the request's `files` with no `text`, as an agent's file is. Its bytes are at `GET /api/service/files/:id`, and its text route says `{ state: "none", reason: "it's a picture: look at it with view_file" }`.
+
 ### The gateway route
 
 A separate listener, only with `CIRCLECHAT_GATEWAY_PORT` set (see [Configuration](configuration.md)), for one program: a model gateway in front of the agents. Every request needs `Authorization: Bearer <key>` with the key in `CIRCLECHAT_GATEWAY_KEY_FILE`; anything else gets 401 with no detail. The main port answers 404 for all of these.

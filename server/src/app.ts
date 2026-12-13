@@ -13,6 +13,7 @@ import { ENGINES, agentDirs, dockerfileFor, REPO_ROOT, type ModelProvider } from
 import { attachFilesTool } from "./files.ts";
 import { taskCommentTools } from "./taskcomments.ts";
 import { readFileTool, Uploads } from "./uploads.ts";
+import { viewFileTool } from "./viewfile.ts";
 import { Triggers } from "./triggers.ts";
 import { SlackBridge } from "./bridges/slack.ts";
 import { DrivenAgents } from "./drivenagents.ts";
@@ -74,6 +75,7 @@ export class App {
     this.driven = new DrivenAgents(this); // agents a service drives (drivenagents.ts)
     this.uploads = new Uploads({ db: this.db, svc: this.svc, dataDir: cfg.dataDir }); // people's files (uploads.ts)
     this.gateway.addCoreTool(readFileTool(this.uploads));
+    this.gateway.addCoreTool(viewFileTool(this)); // pictures and PDF pages, through the vision route (viewfile.ts)
     for (const t of taskCommentTools(this)) this.gateway.addCoreTool(t); // task_comments, task_comment (taskcomments.ts)
   }
 

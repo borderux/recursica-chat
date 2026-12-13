@@ -30,6 +30,7 @@ The server reads these in `server/src/index.ts`. The operator commands in `serve
 | `CIRCLECHAT_AGENT_PORT` | same as `CIRCLECHAT_PORT` | Port for the `CIRCLECHAT_AGENT_LISTEN` listener, and the port in the default `CIRCLECHAT_AGENT_URL`. |
 | `CIRCLECHAT_AGENT_URL` | `http://host.docker.internal:<agent port>` | The base URL agent containers use to reach the tool gateway. Containers start with `--add-host host.docker.internal:host-gateway`. |
 | `CIRCLECHAT_PDF_IMAGE` | `circlechat/pdftext:latest` | The image that reads a PDF's text for people's uploads, built from `images/pdftext`. Best set to the image ID recorded when it was built, so the server runs exactly that image. See [People's uploads](agents.md#peoples-uploads). |
+| `CIRCLECHAT_VISION_ROUTE` | `vision` | The model name `view_file` asks for when an agent looks at a picture or a PDF's page: the vision route on the model gateway in front of the agents. The request goes to the agent's own model provider, with its key, so the gateway decides which agents may use the route. See [People's uploads](agents.md#peoples-uploads). |
 | `CIRCLECHAT_WARM_ON_BOOT` | on | Set to `0` to stop the server from starting the most recently used agents at boot. |
 | `CIRCLECHAT_SEED` | none | Path to a seed file applied once on first boot, while there are no users. The file is deleted afterwards. See [Deployment](deployment.md#seed-file). |
 | `CIRCLECHAT_LOCAL_MODEL_URL` | none | Registers an OpenAI-compatible provider with the id `local` on first run, while no providers are saved yet. |
