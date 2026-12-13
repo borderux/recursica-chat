@@ -91,7 +91,22 @@ export function failedNote(failed: number | null): string {
   return failed ? `${count(failed)} failed` : "";
 }
 
-/** A bucket's start in the viewer's own time: "Dec 11, 3 PM" by hour, "Dec 11" by day. */
+/** The bucket column's heading. The gateway's days run from midnight to midnight UTC, so a day
+ * says so: shown in the viewer's own zone, its date would be off by one for part of each day. */
+export function bucketHeading(bucket: Bucket): string {
+  return bucket === "hour" ? "Hour" : "Day (UTC)";
+}
+
+/** The table's caption for each bucket. */
+export function bucketCaption(bucket: Bucket): string {
+  return bucket === "hour" ? "Each hour" : "Each day, midnight to midnight UTC";
+}
+
+/** Under the tables: what a dash means, and why an answer can have no output speed. */
+export const DASH_NOTE =
+  "A dash means no data. Output speed needs a streamed answer, or a model server that reports its own speed: an answer that wasn't streamed shows a dash, and its first-token time is the whole call's time.";
+
+/** A bucket's start: "Dec 11, 3 PM" by hour, in the viewer's own time; "Dec 11" by day, in UTC. */
 export function bucketLabel(startIso: string, bucket: Bucket, timeZone?: string): string {
   const d = new Date(startIso);
   if (Number.isNaN(d.getTime())) return startIso;

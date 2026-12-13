@@ -7,9 +7,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ALL_AGENTS,
+  DASH_NOTE,
   FIRST_VIEW,
   NOT_SET_UP,
   RANGE_CHOICES,
+  bucketCaption,
+  bucketHeading,
   bucketLabel,
   count,
   defaultBucket,
@@ -72,6 +75,15 @@ test("bucket labels: an hour in the viewer's time, a day as the gateway's day", 
   assert.equal(bucketLabel("2026-01-02T15:00:00Z", "hour", "UTC"), "Jan 2, 3 PM");
   assert.equal(bucketLabel("2026-01-02T00:00:00Z", "day"), "Jan 2");
   assert.equal(bucketLabel("not a time", "day"), "not a time");
+  // A day is the gateway's UTC day, and the heading and caption say so; an hour is the viewer's own.
+  assert.equal(bucketHeading("day"), "Day (UTC)");
+  assert.equal(bucketHeading("hour"), "Hour");
+  assert.match(bucketCaption("day"), /UTC/);
+  assert.doesNotMatch(bucketCaption("hour"), /UTC/);
+  assert.equal(bucketLabel("2026-01-03T00:00:00Z", "day"), "Jan 3", "a UTC day keeps its UTC date");
+  // The dash under the tables is explained, with why an answer may have no output speed.
+  assert.match(DASH_NOTE, /dash/);
+  assert.match(DASH_NOTE, /streamed/);
 });
 
 test("the notes: not set up, and no calls in the view", () => {
@@ -96,7 +108,7 @@ test("the page is in the main navigation and its route, for everyone signed in",
 
 test("the page shows totals and per-bucket tables with captions and headers, a loading state, the empty and not-set-up notes, and failed calls", () => {
   const page = read("web/src/screens/Metrics.tsx");
-  for (const s of ["<caption>", 'scope="col"', "Totals for each route and model", "Output speed, median", "Output speed, slowest 10%", "First token, median", "First token, slowest 10%", "Tokens in", "Tokens out", "Loading metrics", "NOT_SET_UP", "emptyNote(view)", "failedNote(l.failed)", "ALL_AGENTS", 'role="alert"']) {
+  for (const s of ["<caption>", 'scope="col"', "Totals for each route and model", "Output speed, median", "Output speed, slowest 10%", "First token, median", "First token, slowest 10%", "Tokens in", "Tokens out", "Loading metrics", "NOT_SET_UP", "emptyNote(view)", "failedNote(l.failed)", "ALL_AGENTS", "DASH_NOTE", "bucketHeading(bucket)", 'role="alert"']) {
     assert.ok(page.includes(s), s);
   }
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
