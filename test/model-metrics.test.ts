@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -156,7 +156,7 @@ test("the gateway failing, refusing the key, having no metrics, or not answering
   }
 });
 
-test("the settings: an http(s) URL and a key, from a private file or the setting; anything else is not set up", () => {
+test("the settings: an http(s) URL and a key, from a file others can't read or anyone but its owner change, or the setting; anything else is not set up", () => {
   const dir = mkdtempSync(join(tmpdir(), "cc-metrics-"));
   try {
     const file = join(dir, "metrics.key");
@@ -166,6 +166,16 @@ test("the settings: an http(s) URL and a key, from a private file or the setting
     const open = join(dir, "open.key");
     writeFileSync(open, KEY, { mode: 0o644 });
     assert.equal(metricsSettings({ CIRCLECHAT_METRICS_URL: "http://gateway.example", CIRCLECHAT_METRICS_KEY_FILE: open }), null, "a key file others can read");
+    // A key file the server's group may read, as when root owns it and the server reads it through
+    // its group: read. One the group or others could change: refused.
+    const shared = join(dir, "shared.key");
+    writeFileSync(shared, KEY + "\n");
+    chmodSync(shared, 0o440);
+    assert.deepEqual(metricsSettings({ CIRCLECHAT_METRICS_URL: "http://gateway.example", CIRCLECHAT_METRICS_KEY_FILE: shared }), { url: "http://gateway.example", key: KEY }, "a key file the group can read");
+    for (const mode of [0o460, 0o402, 0o404]) {
+      chmodSync(shared, mode);
+      assert.equal(metricsSettings({ CIRCLECHAT_METRICS_URL: "http://gateway.example", CIRCLECHAT_METRICS_KEY_FILE: shared }), null, `a key file with mode ${mode.toString(8)}`);
+    }
     assert.equal(metricsSettings({ CIRCLECHAT_METRICS_URL: "http://gateway.example", CIRCLECHAT_METRICS_KEY_FILE: join(dir, "missing") }), null);
     assert.equal(metricsSettings({ CIRCLECHAT_METRICS_URL: "file:///etc/passwd", CIRCLECHAT_METRICS_KEY: KEY }), null);
     assert.equal(metricsSettings({ CIRCLECHAT_METRICS_URL: "not a url", CIRCLECHAT_METRICS_KEY: KEY }), null);

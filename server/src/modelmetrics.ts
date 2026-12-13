@@ -15,8 +15,9 @@
 //   400 for a range, bucket or agent this route doesn't take; the gateway is not asked.
 //   502 with a plain sentence when the gateway refuses, fails or doesn't answer in time.
 // Settings, read at each request: CIRCLECHAT_METRICS_URL, the gateway's base URL (http or https),
-// and the key, from the file CIRCLECHAT_METRICS_KEY_FILE names (a plain file others can't read or
-// write) or else CIRCLECHAT_METRICS_KEY. Only the fields above reach the browser, never the key.
+// and the key, from the file CIRCLECHAT_METRICS_KEY_FILE names (a plain file others can't read, and
+// the group and others can't write: owner root, the server's group, mode 440 is fine) or else
+// CIRCLECHAT_METRICS_KEY. Only the fields above reach the browser, never the key.
 import type { Hono } from "hono";
 import { readFileSync, statSync } from "node:fs";
 
@@ -60,7 +61,7 @@ export function metricsSettings(env: Env = process.env): { url: string; key: str
   if (file) {
     try {
       const st = statSync(file);
-      if (!st.isFile() || (st.mode & 0o077) !== 0) return null; // others could read or change it
+      if (!st.isFile() || (st.mode & 0o026) !== 0) return null; // others could read it, or the group or others change it
       key = readFileSync(file, "utf8").trim();
     } catch {
       return null;
