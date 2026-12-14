@@ -16,6 +16,7 @@ import { readFileTool, Uploads } from "./uploads.ts";
 import { viewFileTool } from "./viewfile.ts";
 import { Triggers } from "./triggers.ts";
 import { SlackBridge } from "./bridges/slack.ts";
+import { slackOff, SLACK_OFF } from "./slack.ts";
 import { DrivenAgents } from "./drivenagents.ts";
 
 const execFileP = promisify(execFile);
@@ -178,10 +179,12 @@ export class App {
 
   // ---------------------------------------------------------------- bridges
   async startBridges(): Promise<void> {
+    if (slackOff()) return; // CIRCLECHAT_SLACK=off: no bridge starts (slack.ts)
     const rows = this.db.prepare("SELECT * FROM bridges WHERE enabled = 1 AND kind = 'slack'").all() as any[];
     for (const r of rows) await this.startBridge(r.id).catch(() => {});
   }
   async startBridge(bid: string): Promise<void> {
+    if (slackOff()) throw new Error(SLACK_OFF);
     const r = this.db.prepare("SELECT * FROM bridges WHERE id = ?").get(bid) as any;
     if (!r) throw new Error("no such bridge");
     this.bridges.get(bid)?.stop();

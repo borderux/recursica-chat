@@ -13,6 +13,7 @@ import { MemoryScreen } from "./screens/Memory.tsx";
 import { PeopleScreen } from "./screens/People.tsx";
 import { ProfileScreen, WatchScreen, AddAgentScreen } from "./screens/Agent.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
+import { setSlack } from "./slack.ts";
 import { SearchScreen } from "./screens/Search.tsx";
 import { MetricsScreen } from "./screens/Metrics.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
@@ -37,6 +38,8 @@ interface Boot {
   agentDirectMessages?: boolean;
   /** the agents a service drives speak as themselves (server/src/agentvoice.ts) */
   agentVoice?: boolean;
+  /** Slack, on or off for the server (server/src/slack.ts) */
+  slack?: "on" | "off";
   /** internal apps this person may open, with a work role (server/src/apptickets.ts) */
   appLinks?: { name: string; label: string }[];
 }
@@ -56,6 +59,7 @@ export function App() {
         setErr("");
         setAgentDirectMessages(b.agentDirectMessages);
         setAgentVoice(b.agentVoice);
+        setSlack(b.slack);
         setAppLinks(b.appLinks);
         setBoot(b);
       })

@@ -34,6 +34,7 @@ import { allowedSandboxes } from "./agents/sandboxes.ts";
 import { allowedOrigins } from "./origin.ts";
 import { toolDefault } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, readClientSecret } from "./google.ts";
+import { slackOff } from "./slack.ts";
 import { taskSettingsOf } from "./tasksettings.ts";
 import { workRolesOf } from "./workroles.ts";
 import { startGatewayRoute } from "./gatewayroute.ts";
@@ -57,6 +58,8 @@ const origins = allowedOrigins();
 const google = googleConfig();
 if (google) readClientSecret(google.secretFile);
 const passwords = passwordSignIn();
+// and on a Slack setting it doesn't know
+if (slackOff()) console.log("Slack: off. No bridge starts, and no app reaches Slack (CIRCLECHAT_SLACK=off).");
 console.log(google ? `Sign-in with Google: on for ${google.domain ? `everyone at ${google.domain}` : "owners and admins"}. Passwords: ${passwords}.` : "Sign-in with Google: off.");
 console.log(
   origins
