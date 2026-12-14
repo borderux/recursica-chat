@@ -22,7 +22,8 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import { id } from "./crypto.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
-import { checkGroupRequest, joinGroup, parseGroupRequest, planGroupTables, registerServicePlanGroups } from "./plangroups.ts";
+import { checkGroupRequest, groupByKey, joinGroup, parseGroupRequest, planGroupTables, registerServicePlanGroups } from "./plangroups.ts";
+import { followGroupName, withGroupName } from "./plangrouptitles.ts";
 import { ownPlanName, parseSubject } from "./planrenames.ts";
 
 export const MAX_PLAN_STEPS = 20;
@@ -86,13 +87,17 @@ export function registerServicePlans(api: Hono<any>, app: App, scope: ServiceSco
         if (typeof subject !== "string") return c.json({ error: subject.error }, 400);
         title = checked?.start ? subject : ownPlanName(app.db, agent.name, subject);
       }
-      const plan = parsePlan({ ...b, title });
-      if ("error" in plan) return c.json({ error: plan.error }, 400);
+      const parsed = parsePlan({ ...b, title });
+      if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+      // a group named otherwise since: its name in place of the one sent (plangrouptitles.ts)
+      const had = checked ? groupByKey(app.db, checked.req.key) : undefined;
+      const plan = had ? withGroupName(parsed, checked!.req.name, had.name) : parsed;
       // as propose_plan (gateway.ts) does it, as the agent
       const planId = id("plan_");
       const steps = plan.steps.map((title) => svc.createTask({ chatId: chat.id, title, assigneeType: "agent", assigneeId: agent.id, planId, createdBy: agent.id }));
       const message = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "plan", body: plan.title, meta: { planId, steps } });
       const group = checked ? joinGroup(app, checked, s, { id: planId, chatId: chat.id }).group : undefined;
+      if (group && checked!.req.name) followGroupName(app.db, group.id, planId, group.name);
       return c.json({ plan: { id: planId, messageId: message.id, title: plan.title }, tasks: steps.map((t: any) => svc.task(t.id)), ...(group ? { planGroup: group } : {}) }, 201);
     }),
   );
