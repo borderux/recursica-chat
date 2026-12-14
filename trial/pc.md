@@ -6,7 +6,7 @@ Follow the steps in order. Each step says what the screen shows after the step. 
 
 1. **Open the Send link on the PC, then click to show the text.** The page shows the text hidden behind dots. Click the eye button beside the text.
    - The text shows five labeled items. The second item is the line under "PC, paste into PowerShell".
-   - The link opens only once. Keep the page open until step 8.
+   - The link opens only a few times. Keep the page open until step 8.
 
 2. **Install Tailscale from the official download page: [tailscale.com/download/windows](https://tailscale.com/download/windows).** Open the downloaded file and follow the installer. Click Yes when Windows asks to allow changes.
    - The Tailscale icon appears in the system tray, at the bottom right of the screen. The icon may be under the ^ arrow.
@@ -30,7 +30,7 @@ Follow the steps in order. Each step says what the screen shows after the step. 
 7. **Click "I have a one-time key", then paste the one-time key from the Send.**
    - The page asks for a new password.
 
-8. **Choose a password, and save the sign-in name and the password in a password manager.** The Send link no longer opens after the Send page closes.
+8. **Choose a password, and save the sign-in name and the password in a password manager.** The Send link may not open again after the Send page closes.
    - The RecursicaChat chat opens.
    - From then on, sign in with the sign-in name from the Send and the new password. Nobody else knows the password.
 
@@ -52,5 +52,6 @@ The trial's account stops working at the trial's end.
    ```
 
    - PowerShell shows a new line starting with PS, and no red error text.
+   - Tailscale versions before 1.90 don't have this command, and show an error. Update Tailscale, then paste the line again.
 
 A PC with no other Tailscale account skips both steps. Exit Tailscale from the system tray icon, or uninstall Tailscale.

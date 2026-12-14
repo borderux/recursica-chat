@@ -15,7 +15,7 @@ Allow about 10 minutes.
 
 ## Steps, in order
 
-1. Open the Send link on the computer that joins the trial, then click to show the text. The link opens only once, so keep the page open until the last step.
+1. Open the Send link on the computer that joins the trial, then click to show the text. The link opens only a few times, so keep the page open until the last step.
 2. Install Tailscale, then open the Tailscale app.
 3. Copy the Send's command for the computer. Paste the command into Terminal on a Mac or PowerShell on a PC.
 4. Open the chat address from the Send in a web browser, on the same computer.
@@ -36,7 +36,7 @@ The Send holds five labeled items:
 - the one-time key for the chat
 - the sign-in name
 
-Each key works once, within a day. Copy each item from the Send. Never type a key by hand.
+Each key works once. Use each key right away, because each key stops working soon. Copy each item from the Send. Never type a key by hand.
 
 ## When a step fails
 
