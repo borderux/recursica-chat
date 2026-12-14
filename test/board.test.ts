@@ -211,7 +211,7 @@ test("the plan menu: newest plan first, each with its agent and start, so two pl
     assert.deepEqual(labels[0], ["plan_launch_2", `Launch plan · designer · at ${later}`]);
     assert.equal(new Set(labels.map(([, l]) => l)).size, labels.length, "every label differs");
     // a plan with no card info still has a label
-    assert.deepEqual(planOptions(["p"], {}, {}, () => "x", () => "y"), [["p", "A plan"]]);
+    assert.deepEqual(planOptions(["p"], {}, {}, () => "x", () => "y"), [["p", "A task list"]]);
   } finally {
     await h.close();
   }

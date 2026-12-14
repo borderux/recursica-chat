@@ -2,6 +2,7 @@
 // The Board's columns, its address and its moves (screens/Board.tsx; the data: server/src/board.ts).
 import type { Task } from "./api.ts";
 import { PLAN_GROUP_WORD, PLAN_GROUP_WORDS, planGroupWord, planGroupWords } from "./plangroupword.ts";
+import { PLAN_WORDS, planWord, planWords } from "./planword.ts";
 
 export type Status = Task["status"];
 export type ColumnKey = "needs_you" | "todo" | "progress" | "done";
@@ -118,7 +119,7 @@ export interface PlanInfo {
 export function planOptions(ids: string[], titles: Record<string, string>, info: Record<string, PlanInfo>, agentName: (id: string) => string, when: (ts: number) => string): [string, string][] {
   return ids.map((id) => {
     const i = info[id];
-    const parts = [titles[id] || "A plan", i?.agentId ? agentName(i.agentId) : "", i?.startedAt ? when(i.startedAt) : ""].filter(Boolean);
+    const parts = [titles[id] || `A ${planWord}`, i?.agentId ? agentName(i.agentId) : "", i?.startedAt ? when(i.startedAt) : ""].filter(Boolean);
     return [id, parts.join(" · ")];
   });
 }
@@ -161,13 +162,13 @@ export function openGroups(q: Pick<BoardQuery, "group" | "plan">, menu: PlanMenu
   return open;
 }
 
-/** The menu's text, every word of it about plan groups from plangroupword.ts. */
+/** The menu's text, every word of it about plan groups from plangroupword.ts, about plans from planword.ts. */
 export const PLAN_MENU_TEXT = {
-  label: `${PLAN_GROUP_WORD} or plan`,
-  all: `All ${planGroupWords} and plans`,
+  label: `${PLAN_GROUP_WORD} or ${planWord}`,
+  all: `All ${planGroupWords} and ${planWords}`,
   groups: PLAN_GROUP_WORDS,
-  loose: `Plans in no ${planGroupWord}`,
-  plans: "Plans",
+  loose: `${PLAN_WORDS} in no ${planGroupWord}`,
+  plans: PLAN_WORDS,
   missing: "Not on the board",
 };
 

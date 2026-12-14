@@ -30,6 +30,7 @@ import { ProviderModal } from "./Settings.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
 import { engineLabel, engineVersion } from "../engineversion.ts";
 import { agentProblems, noProblems, problemsSummary, saveError } from "../agentformcheck.ts";
+import { planWord } from "../planword.ts";
 import "../agentrepo.css";
 
 interface EngineInfo {
@@ -613,7 +614,7 @@ function TermLine({ l }: { l: Line }) {
       body = <span className="tc">● {l.text}</span>;
       break;
     case "plan":
-      body = <span className="tc">plan {l.text}</span>;
+      body = <span className="tc">{planWord} {l.text}</span>;
       break;
     case "error":
       body = <span className="tr">✕ {l.text}</span>;

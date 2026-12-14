@@ -24,6 +24,7 @@ import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { WithTimes } from "../ui/localtime.tsx";
 import { ADD_TASK, NewTaskModal } from "./NewTask.tsx";
+import { planWord } from "../planword.ts";
 import "../board.css";
 
 interface BoardData {
@@ -151,7 +152,7 @@ export function BoardScreen({ search }: { search: string }) {
       </div>
       {data && !data.tasks.length && !n && !data.doneHidden ? (
         <div className="big-empty board-empty">
-          <Empty icon="board">No tasks yet. Agents add them when they post a plan, and you can add one yourself.</Empty>
+          <Empty icon="board">No tasks yet. Agents add them when they post a {planWord}, and you can add one yourself.</Empty>
           <button type="button" ref={addButton} className="btn" onClick={() => setAdding(true)}>
             <Icon n="plus" size="sm" />
             {ADD_TASK}
