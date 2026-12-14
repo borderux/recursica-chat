@@ -23,6 +23,7 @@ import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
+import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
   Cluster,
@@ -103,7 +104,7 @@ export function ChatList({ active }: { active?: string }) {
     if (m.authorType === "user") who = m.authorId === me.id ? "You" : whoIs(m.authorId);
     if (m.authorType === "agent" && c.kind !== "dm") who = agent(m.authorId)?.name ?? "";
     const text =
-      m.kind === "plan" ? `Plan: ${m.body}` : m.kind === "memory" ? `Saved to memory: ${m.body}` : m.kind === "approval" ? m.body : (m.authorType === "agent" ? plainMd(m.body) : plainTimes(m.body)).replace(/\s+/g, " ");
+      m.kind === "plan" ? `${PLAN_WORD}: ${m.body}` : m.kind === "memory" ? `Saved to memory: ${m.body}` : m.kind === "approval" ? m.body : (m.authorType === "agent" ? plainMd(m.body) : plainTimes(m.body)).replace(/\s+/g, " ");
     return who ? `${who}: ${text}` : text;
   };
   return (
@@ -773,7 +774,7 @@ function PlanCard({ m }: { m: Message }) {
   return (
     <div className="card">
       <div className="card-h">
-        {m.body || "Plan"}
+        {m.body || PLAN_WORD}
         <span className="muted">
           {done} of {steps.length} done
         </span>
@@ -809,9 +810,9 @@ function PlanCard({ m }: { m: Message }) {
           <Icon n="right" size="sm" />
         </button>
         {planId && (
-          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? "Bring the plan's tasks back to the lists" : "Put the plan's tasks away: they stay, under Archived"}>
+          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? `Bring the ${planWord}'s tasks back to the lists` : `Put the ${planWord}'s tasks away: they stay, under Archived`}>
             <Icon n={archived ? "refresh" : "box"} size="sm" />
-            {archived ? "Restore plan" : "Archive plan"}
+            {archived ? `Restore ${planWord}` : `Archive ${planWord}`}
           </button>
         )}
       </div>

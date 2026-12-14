@@ -44,6 +44,7 @@ import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { Renamable } from "../ui/planrename.tsx";
 import { RENAME_TEXT } from "../planrename.ts";
 import { PLAN_GROUP_WORD } from "../plangroupword.ts";
+import { PLAN_WORD } from "../planword.ts";
 
 /** The status menu in the window of a person's task. A task an agent runs has none: only "Cancel task". */
 export function StatusMenu({ t, label, className, onMove }: { t: Task; label: string; className: string; onMove: (s: Status) => void }) {
@@ -413,7 +414,7 @@ export function TaskModal(props: TaskModalProps) {
               <span>{c ? chatTitle(c, agent) : "A chat"}</span>
             </span>
           </dd>
-          <dt>Plan</dt>
+          <dt>{PLAN_WORD}</dt>
           <dd>
             {plan ? (
               <Renamable name={plan} text={RENAME_TEXT.plan} save={(title) => api.patch(`/api/plans/${t.planId}`, { title })} />
