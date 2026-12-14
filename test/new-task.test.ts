@@ -161,7 +161,7 @@ test("the server's checks: title, description, the person and the assignee in th
     await refused(s.a.c, { assignee: { type: "user", id: s.outsider.id } }, 400, /person isn't in this chat/);
     await refused(s.a.c, { assignee: { type: "robot", id: s.designer.id } }, 400, /"user" or "agent"/);
     await refused(s.a.c, { planId: s.planId, planGroupId: s.goalId }, 400, /not both/);
-    await refused(s.a.c, { planId: "plan-elsewhere" }, 400, /plan isn't in this chat/);
+    await refused(s.a.c, { planId: "plan-elsewhere" }, 400, /task list isn't in this chat/);
     await refused(s.a.c, { planGroupId: "goal-elsewhere" }, 400, /plan group has no task list in this chat/);
     // a deactivated person isn't offered, and can't be picked
     assert.equal((await s.owner.post(`/api/users/${s.b.id}/deactivate`, {})).status, 200);
