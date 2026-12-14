@@ -912,7 +912,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
   // kept per person and chat until it's sent (drafts.ts): a reload or a lost connection keeps it
   const [text, setText] = useDraft(draftKey(me.id, chat.id), "");
   const [sending, setSending] = useState(false);
-  // files to send with the message: PDF, .txt and .md (server/src/uploads.ts)
+  // files to send with the message: PDF, pictures, .txt and .md, and design files (server/src/uploads.ts)
   const [files, setFiles] = useState<File[]>([]);
   // the files a pick left out over the message's limit, said in the box (attachlimit.ts)
   const [leftOut, setLeftOut] = useState("");
@@ -1175,7 +1175,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
           >
             <Icon n="at" />
           </button>
-          <button className="round" aria-label="Attach files" title="Attach a PDF, .txt, .md, .zip, .json or .css file" onClick={() => picker.current?.click()}>
+          <button className="round" aria-label="Attach files" title="Attach a PDF, PNG, JPEG, .txt, .md, .zip, .json or .css file" onClick={() => picker.current?.click()}>
             <Icon n="file" />
           </button>
           <button className="round send" aria-label="Send" onClick={send} disabled={sending || (!text.trim() && !files.length)}>

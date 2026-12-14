@@ -28,7 +28,7 @@ export interface FileRef {
   reason?: string;
 }
 /** The accept list for the upload pickers. The server checks each file's bytes, whatever this says. */
-export const UPLOAD_ACCEPT = ".pdf,.txt,.md,.zip,.json,.css,application/pdf,text/plain,text/markdown";
+export const UPLOAD_ACCEPT = ".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.json,.css,application/pdf,image/png,image/jpeg,text/plain,text/markdown";
 /** The design files a question's file choice takes: one zip, or .json and .css files. */
 export const DESIGN_ACCEPT = ".zip,.json,.css";
 const isZip = (name: string) => /\.zip$/i.test(name);
@@ -107,13 +107,13 @@ export function useTaskFiles(): Record<string, FileRef[]> {
   return byTask;
 }
 
-/** "Attach": a person uploads PDF, .txt, .md, .zip, .json or .css files to a task (POST /api/tasks/:id/files). */
+/** "Attach": a person uploads PDF, PNG, JPEG, .txt, .md, .zip, .json or .css files to a task (POST /api/tasks/:id/files). */
 export function TaskAttach({ taskId }: { taskId: string }) {
   const { fail } = useStore();
   const pick = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="btn sm ghost" title="Attach a PDF, .txt, .md, .zip, .json or .css file to this task" onClick={() => pick.current?.click()}>
+      <button type="button" className="btn sm ghost" title="Attach a PDF, PNG, JPEG, .txt, .md, .zip, .json or .css file to this task" onClick={() => pick.current?.click()}>
         <Icon n="file" size="sm" />
         Attach
       </button>

@@ -47,7 +47,7 @@ test("a design file is what its bytes say: JSON that parses, CSS text, a zip of 
     ["example.json", Buffer.alloc(DESIGN.fileBytes + 1, 0x20), /Can't use example\.json: it's over 5 MB/],
   ] as const)
     assert.throws(() => sniffDesign(name, data, refuse), why, name);
-  assert.throws(() => sniff("example.html", Buffer.from("<script>")), /people upload PDF, \.txt, \.md, \.zip, \.json and \.css files only/);
+  assert.throws(() => sniff("example.html", Buffer.from("<script>")), /people upload PDF, PNG, JPEG, \.txt, \.md, \.zip, \.json and \.css files only/);
 });
 
 test("a design zip: read by its table of contents alone; paths, folders, other types, links, encryption and bombs refused", () => {

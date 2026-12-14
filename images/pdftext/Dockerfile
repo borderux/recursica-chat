@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # The PDF text reader for people's uploads (server/src/uploads.ts): poppler's pdfinfo and pdftotext,
-# from Alpine's own packages, on the official Alpine image pinned by digest. Nothing else is added.
+# and pdftoppm, which draws a page as a PNG (server/src/pdfpages.ts), all from Alpine's own
+# poppler-utils, on the official Alpine image pinned by digest. Nothing else is added.
 # The server runs it with no network, 256 MB, one CPU, a read-only file system and no capabilities.
 # Build it, and record its image ID, as for the Hermes image:
 #   docker build -t circlechat/pdftext:latest images/pdftext

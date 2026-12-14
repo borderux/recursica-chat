@@ -27,7 +27,7 @@
 // - The service reads a task's comments, and comments as the agent the task belongs to (taskcomments.ts).
 // - The service posts a plan as one of its agents, its steps given, as propose_plan would (serviceplans.ts).
 // - The service reads the text of a file in its chats, such as a PDF a person attached (uploads.ts),
-//   and each request lists the files on its message.
+//   and each request lists the files on its message. It gets a PDF's page as a PNG (pdfpages.ts).
 // - A request nobody has picked up after two minutes gets one note in its chat, so people know the
 //   agent isn't ignoring them.
 //
@@ -61,6 +61,7 @@ import { registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
+import { registerServicePages } from "./pdfpages.ts";
 import { forService } from "./verifieddomain.ts";
 import { registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
 import { QuestionsInChat } from "./questionsinchat.ts";
@@ -413,6 +414,8 @@ export class DrivenAgents {
       if (!r || !this.chatIds(me(c).id).has(r.chat_id)) return c.json({ error: "no such file" }, 404);
       return c.json(this.app.uploads.text(r.id));
     });
+    // a PDF's page as a PNG, drawn in the PDF reader's container (pdfpages.ts)
+    registerServicePages(api, db, this.app.uploads.pages, (sid) => this.chatIds(sid));
     api.get("/api/service/files/:id", (c) => {
       const r = db.prepare("SELECT * FROM files WHERE id = ?").get(c.req.param("id")) as any;
       if (!r || !this.chatIds(me(c).id).has(r.chat_id)) return c.json({ error: "no such file" }, 404);

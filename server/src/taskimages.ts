@@ -52,6 +52,35 @@ export function pictureType(b: Uint8Array): "image/png" | "image/jpeg" | null {
   return null;
 }
 
+/**
+ * A PNG's or a JPEG's width and height in pixels, from its header (the PNG's IHDR chunk, the JPEG's
+ * start-of-frame marker), or null when the header can't be found. Nothing is decoded.
+ */
+export function pictureSize(b: Uint8Array): { width: number; height: number } | null {
+  const buf = Buffer.from(b.buffer, b.byteOffset, b.byteLength);
+  const type = pictureType(buf);
+  if (type === "image/png") return buf.length >= 24 ? { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) } : null;
+  if (type !== "image/jpeg") return null;
+  let i = 2;
+  while (i + 4 <= buf.length) {
+    if (buf[i] !== 0xff) return null;
+    const m = buf[i + 1];
+    if (m === 0xff) {
+      i++; // fill byte
+      continue;
+    }
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd9)) {
+      i += 2; // a marker with no length
+      continue;
+    }
+    // a start of frame: SOF0 to SOF15, but for DHT (C4), JPG (C8) and DAC (CC)
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc)
+      return i + 9 <= buf.length ? { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) } : null;
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
 /** Base64 to bytes, strictly: padding where it belongs, no other characters, at most `max` bytes. */
 export function decodeBase64(raw: unknown, max: number): Buffer {
   if (typeof raw !== "string") fail("data is missing: the file's bytes, in base64");
