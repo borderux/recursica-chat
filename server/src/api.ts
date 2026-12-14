@@ -26,6 +26,7 @@ import { slug } from "./gateway.ts";
 import { MENTION_ALL } from "./services.ts";
 import { statusSeenBy } from "./eventfilter.ts";
 import { APP_CATALOG, preset, presetConfig, checkPreset } from "./apps.ts";
+import { isSlackUrl, slackOff, slackSetting, SLACK_OFF } from "./slack.ts";
 import { registerArchive, TASK_STATUSES } from "./archive.ts";
 import { registerBoard } from "./board.ts";
 import { assigneeRefusal, registerNewTask } from "./newtask.ts";
@@ -169,6 +170,8 @@ export function buildApi(app: App): Hono<Env> {
       agentDirectMessages: agentDirectMessages(),
       // the agents a service drives speak as themselves (agentvoice.ts)
       agentVoice: agentVoice(),
+      // Slack, on or off for the server (slack.ts)
+      slack: slackSetting(),
       // internal apps a signed-in person with a work role may open (apptickets.ts)
       ...appLinksField(db, u?.id),
     });
@@ -767,7 +770,7 @@ export function buildApi(app: App): Hono<Env> {
   // The app catalog for Settings > Apps (no secrets, no code: just what the form needs)
   api.get("/api/apps/catalog", (c) =>
     c.json({
-      apps: APP_CATALOG.map((p) => ({
+      apps: APP_CATALOG.filter((p) => !(slackOff() && (p.id === "slack" || isSlackUrl(p.baseUrl)))).map((p) => ({
         id: p.id,
         name: p.name,
         category: p.category,
@@ -815,6 +818,7 @@ export function buildApi(app: App): Hono<Env> {
       if (b.authHeader) cfg.authHeader = String(b.authHeader);
       if (b.authScheme !== undefined) cfg.authScheme = String(b.authScheme);
     }
+    if (slackOff() && (p?.id === "slack" || (cfg.baseUrl && isSlackUrl(cfg.baseUrl)))) throw new HttpError(403, SLACK_OFF);
     const cid = id("conn_");
     const secretId = b.secret ? gateway.putSecret(`connection:${cid}`, String(b.secret)) : "";
     db.prepare("INSERT INTO connections(id, app, name, identity, owner_user_id, secret_id, config, created_at) VALUES(?,?,?,?,?,?,?,?)").run(
@@ -878,6 +882,7 @@ export function buildApi(app: App): Hono<Env> {
       if (!["https:", "http:"].includes(url.protocol)) throw bad("only http and https");
       // moving a stored token to another host needs the token typed again
       const oldHost = (() => { try { return new URL(cfg.baseUrl).host; } catch { return ""; } })();
+      if (slackOff() && isSlackUrl(url)) throw new HttpError(403, SLACK_OFF);
       if (url.host !== oldHost && r.secret_id && !(typeof b.secret === "string" && b.secret)) throw bad("Enter the token again when you change the address to another host.");
       cfg.baseUrl = String(b.baseUrl).replace(/\/+$/, "");
     }
@@ -903,6 +908,7 @@ export function buildApi(app: App): Hono<Env> {
         });
         return c.json({ ok: res.ok, detail: res.ok ? `Signed in as ${(await res.json()).login}` : `GitHub said ${res.status}` });
       }
+      if (slackOff() && cfg.baseUrl && isSlackUrl(cfg.baseUrl)) return c.json({ ok: false, detail: SLACK_OFF });
       const p = cfg.preset ? preset(cfg.preset) : undefined;
       if (p) return c.json(await checkPreset(p, cfg, r.secret_id ? gateway.getSecret(r.secret_id) : ""));
       const res = await fetch(cfg.baseUrl, {
@@ -1191,6 +1197,7 @@ export function buildApi(app: App): Hono<Env> {
   });
   api.post("/api/bridges", async (c) => {
     requireRole(c.get("user"), "admin");
+    if (slackOff()) throw new HttpError(403, SLACK_OFF);
     const b = await c.req.json();
     canSee(c.get("user"), String(need(b.chatId, "chatId")));
     const bid = id("br_");
@@ -1226,6 +1233,7 @@ export function buildApi(app: App): Hono<Env> {
     const r = db.prepare("SELECT * FROM bridges WHERE id = ?").get(c.req.param("id")) as any;
     if (!r) throw new HttpError(404, "not found");
     const on = !!(await c.req.json()).enabled;
+    if (on && slackOff()) throw new HttpError(403, SLACK_OFF);
     db.prepare("UPDATE bridges SET enabled = ? WHERE id = ?").run(on ? 1 : 0, r.id);
     if (on) await app.startBridge(r.id).catch(() => {});
     else app.bridges.get(r.id)?.stop();

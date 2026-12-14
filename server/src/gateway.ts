@@ -23,6 +23,7 @@ import { serviceById } from "./serviceaccounts.ts";
 import { TASK_STATUSES } from "./archive.ts";
 import { previewText, withPreviews } from "./toolpreview.ts";
 import { heldStatus } from "./taskwaiting.ts";
+import { isSlackUrl, slackOff, SLACK_OFF } from "./slack.ts";
 
 export type Decision = "allow" | "ask" | "block" | "off";
 type Category = "core" | "read" | "write" | "danger";
@@ -781,6 +782,7 @@ function connectionTools(c: any, gw: Gateway): ToolDef[] {
         if (url.host !== host) throw new Error("requests must stay on " + host);
         const never = neverHttp(verb, url, a.body); // checked in call() too; this is the last line
         if (never) throw new Error(`Blocked: ${never}`);
+        if (slackOff() && isSlackUrl(url)) throw new Error(`Blocked: ${SLACK_OFF}`); // a connection saved before the switch
         const r = await fetch(url, {
           method: verb,
           headers: {

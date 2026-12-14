@@ -8,6 +8,7 @@ import { AgentAv, COLOURS, EngIcon, Empty, Icon, Modal, dollars } from "../ui/ui
 import { chatTitle } from "./Chats.tsx";
 import { Apps, McpServers, ToolLog, Triggers } from "./Integrations.tsx";
 import { YourProfile } from "./Profile.tsx";
+import { slackOn } from "../slack.ts";
 import { friendlyTime } from "../localtime.ts";
 import { noProblems, problemsSummary, providerId, providerModels, providerProblems, saveError } from "../agentformcheck.ts";
 
@@ -38,9 +39,9 @@ export function SettingsScreen({ section, id }: { section: string; id?: string }
           {hosted && isAdmin && it("hosting", "globe", "Hosting", "Plan, backups, server, domain")}
           {it("engines", "cpu", "Engines", "The CLI agents on this server")}
           {it("models", "key", "Models and keys", "Providers and spending")}
-          {it("slack", "link", "Slack bridge", "Mirror a chat to Slack")}
+          {slackOn() && it("slack", "link", "Slack bridge", "Mirror a chat to Slack")}
           <div className="label" style={{ padding: "18px 24px 6px" }}>Integrations</div>
-          {it("apps", "plug", "Apps", "Slack, Notion, GitHub and more")}
+          {it("apps", "plug", "Apps", slackOn() ? "Slack, Notion, GitHub and more" : "Notion, GitHub and more")}
           {it("mcp", "server", "MCP servers", "Bring any MCP tool")}
           {it("triggers", "zap", "Triggers", "Webhooks and schedules")}
           {it("log", "list", "Tool log", "Every call, tamper-evident")}
@@ -52,7 +53,7 @@ export function SettingsScreen({ section, id }: { section: string; id?: string }
         {section === "credits" && hosted && isAdmin && <Credits />}
         {section === "engines" && <Engines />}
         {section === "models" && <Models />}
-        {section === "slack" && <Slack />}
+        {section === "slack" && slackOn() && <Slack />}
         {section === "apps" && <Apps />}
         {section === "mcp" && <McpServers id={id} />}
         {section === "triggers" && <Triggers id={id} />}
