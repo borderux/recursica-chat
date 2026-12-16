@@ -57,10 +57,20 @@ export function nextView(v: View, change: { range?: Range; bucket?: Bucket; agen
   return v;
 }
 
-/** The server's address for a view. */
-export function metricsPath(v: View): string {
+/** The viewer's own IANA time zone, such as America/Los_Angeles; "" when the browser doesn't say. */
+export function viewerTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** The server's address for a view, with the viewer's time zone, so a day is the viewer's own day. */
+export function metricsPath(v: View, timeZone = ""): string {
   const q = new URLSearchParams({ range: v.range, bucket: v.bucket });
   if (v.agent) q.set("agent", v.agent);
+  if (timeZone) q.set("tz", timeZone);
   return `/api/metrics/models?${q}`;
 }
 
@@ -91,12 +101,51 @@ export function failedNote(failed: number | null): string {
   return failed ? `${count(failed)} failed` : "";
 }
 
-/** A bucket's start in the viewer's own time: "Dec 11, 3 PM" by hour, "Dec 11" by day. */
+/** Under the tables: what a dash means, and why an answer can have no output speed. */
+export const DASH_NOTE =
+  "A dash means no data. Output speed needs a streamed answer, or a model server that reports its own speed: an answer that wasn't streamed shows a dash, and its first-token time is the whole call's time.";
+
+/** A bucket's start in the viewer's own time: "Dec 11, 3 PM" by hour, "Dec 11" by day. The gateway
+ * starts each day at the viewer's midnight, from the time zone the page sends. */
 export function bucketLabel(startIso: string, bucket: Bucket, timeZone?: string): string {
   const d = new Date(startIso);
   if (Number.isNaN(d.getTime())) return startIso;
-  const opts: Intl.DateTimeFormatOptions = bucket === "hour" ? { month: "short", day: "numeric", hour: "numeric", timeZone } : { month: "short", day: "numeric", timeZone: timeZone ?? "UTC" };
+  const opts: Intl.DateTimeFormatOptions = bucket === "hour" ? { month: "short", day: "numeric", hour: "numeric", timeZone } : { month: "short", day: "numeric", timeZone };
   return d.toLocaleString("en-US", opts);
+}
+
+/**
+ * The hour and day rows, newest first. Within one hour or day, the rows keep the server's order. A row
+ * whose start isn't a time goes last.
+ */
+export function newestFirst<T extends { start: string }>(rows: readonly T[]): T[] {
+  const when = (r: T) => {
+    const t = Date.parse(r.start);
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  return rows
+    .map((r, i) => ({ r, i, t: when(r) }))
+    .sort((a, b) => b.t - a.t || a.i - b.i)
+    .map((x) => x.r);
+}
+
+/** How many hour or day rows show at first, and how many more each "Show more" adds. */
+export const PAGE_ROWS = 30;
+
+/** How many rows to show after the person has asked for `more` more pages. Never more than there are. */
+export function rowsShown(total: number, more = 0): number {
+  return Math.min(total, PAGE_ROWS * (1 + Math.max(0, more)));
+}
+
+/** The "Show more" button's words, such as "Show 30 more"; "" when every row shows. */
+export function showMoreLabel(total: number, shown: number): string {
+  const left = total - shown;
+  return left > 0 ? `Show ${Math.min(PAGE_ROWS, left).toLocaleString("en-US")} more` : "";
+}
+
+/** Under a table cut short: "Showing 30 of 120 rows"; "" when every row shows. */
+export function shownNote(total: number, shown: number): string {
+  return shown < total ? `Showing ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows` : "";
 }
 
 /** The sentence when there were no calls in the view. */

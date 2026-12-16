@@ -2,12 +2,15 @@
 // Metrics: how each model performed, for every signed-in person. For each route and model: calls,
 // output speed (median and slowest 10%), time to first token (median and slowest 10%), and tokens in
 // and out, over the last 24 hours, 7 days or 30 days, by hour or by day, for all agents or one.
-// The numbers come from the model gateway through this server (server/src/modelmetrics.ts).
-import { useEffect, useState } from "react";
+// The numbers come from the model gateway through this server (server/src/modelmetrics.ts). The hour
+// and day table lists the newest first, 30 rows at a time with a "Show more" button; the totals table
+// is always whole.
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api.ts";
 import {
   ALL_AGENTS,
   BUCKET_CHOICES,
+  DASH_NOTE,
   FIRST_VIEW,
   NOT_SET_UP,
   RANGE_CHOICES,
@@ -16,9 +19,14 @@ import {
   emptyNote,
   failedNote,
   metricsPath,
+  newestFirst,
   nextView,
   rate,
+  rowsShown,
   seconds,
+  showMoreLabel,
+  shownNote,
+  viewerTimeZone,
   type MetricsAnswer,
   type MetricsLine,
   type View,
@@ -31,11 +39,14 @@ export function MetricsScreen() {
   const [view, setView] = useState<View>(FIRST_VIEW);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [agents, setAgents] = useState<string[]>([]);
+  // how many more pages of hour or day rows the person asked for; a new view starts at the first 30
+  const [more, setMore] = useState(0);
   useEffect(() => {
     let live = true;
     setState({ kind: "loading" });
+    setMore(0);
     api
-      .get<MetricsAnswer>(metricsPath(view))
+      .get<MetricsAnswer>(metricsPath(view, viewerTimeZone()))
       .then((answer) => {
         if (!live) return;
         setState({ kind: "ready", answer });
@@ -48,6 +59,8 @@ export function MetricsScreen() {
   }, [view]);
   const change = (c: Parameters<typeof nextView>[1]) => setView((v) => nextView(v, c));
   const answer = state.kind === "ready" ? state.answer : null;
+  const rows = useMemo(() => (answer?.configured ? newestFirst(answer.rows) : []), [answer]);
+  const shown = rowsShown(rows.length, more);
   return (
     <div className="main solo">
       <div className="convo pane">
@@ -94,7 +107,16 @@ export function MetricsScreen() {
               ) : (
                 <>
                   <MetricsTable caption="Totals for each route and model" lines={answer.totals} />
-                  <MetricsTable caption={view.bucket === "hour" ? "Each hour" : "Each day"} lines={answer.rows} bucket={view.bucket} />
+                  <MetricsTable caption={view.bucket === "hour" ? "Each hour, newest first" : "Each day, newest first"} lines={rows.slice(0, shown)} bucket={view.bucket} />
+                  {shown < rows.length && (
+                    <div className="metrics-more">
+                      <span className="muted" role="status">{shownNote(rows.length, shown)}</span>
+                      <button type="button" className="btn sm" onClick={() => setMore((m) => m + 1)}>
+                        {showMoreLabel(rows.length, shown)}
+                      </button>
+                    </div>
+                  )}
+                  <p className="muted metrics-note">{DASH_NOTE}</p>
                 </>
               ))}
             </>

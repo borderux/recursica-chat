@@ -8,3 +8,4 @@
 .metrics .metrics-table caption { text-align: left; font-weight: 600; font-size: 14px; padding: 4px 10px 8px; }
 .metrics .metrics-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .metrics .metrics-failed { color: var(--blocked); }
+.metrics .metrics-more { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: -12px 0 24px; font-size: 13.5px; }
