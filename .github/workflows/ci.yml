@@ -2,7 +2,8 @@ name: ci
 
 # Gate on every push and PR. "api" typechecks the server and runs the
 # integration and unit tests (mock engines, no Docker or network needed);
-# "web" typechecks and bundles the web app. Job names match the required
+# "web" typechecks and bundles the web app; "browser" runs some of the
+# browser tests in the runner's own Chrome. Job names match the required
 # checks on main.
 
 on:
@@ -44,3 +45,18 @@ jobs:
       - run: npm ci
       - run: npx tsc -p web --noEmit
       - run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node --test --test-concurrency=1 e2e/agent-page.e2e.ts e2e/task-comments.e2e.ts e2e/task-questions.e2e.ts
