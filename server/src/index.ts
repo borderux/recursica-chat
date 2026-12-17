@@ -20,6 +20,8 @@
 //   CIRCLECHAT_GATEWAY_PORT  port of a separate listener for the model gateway's routes; unset, none (see gatewayroute.ts)
 //   CIRCLECHAT_GATEWAY_HOST  its bind address (default 127.0.0.1)
 //   CIRCLECHAT_GATEWAY_KEY_FILE  file holding the key that listener requires
+//   CIRCLECHAT_APP_TICKETS  JSON list of internal apps people open with a signed ticket; unset, none (see apptickets.ts)
+//   CIRCLECHAT_APP_TICKET_KEY  path to the Ed25519 private key (PEM) that signs those tickets
 import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { App, newMasterKey } from "./app.ts";
@@ -32,11 +34,14 @@ import { allowedSandboxes } from "./agents/sandboxes.ts";
 import { allowedOrigins } from "./origin.ts";
 import { toolDefault } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, readClientSecret } from "./google.ts";
+import { slackOff } from "./slack.ts";
 import { taskSettingsOf } from "./tasksettings.ts";
 import { workRolesOf } from "./workroles.ts";
 import { startGatewayRoute } from "./gatewayroute.ts";
 import { agentDirectMessages } from "./agentdms.ts";
 import { agentVoice } from "./agentvoice.ts";
+import { appTicketsOf } from "./apptickets.ts";
+import { holdWaitingTasks } from "./taskwaiting.ts";
 
 // fails here, before anything is written, on a sandbox name it doesn't know
 const sandboxes = allowedSandboxes();
@@ -53,6 +58,8 @@ const origins = allowedOrigins();
 const google = googleConfig();
 if (google) readClientSecret(google.secretFile);
 const passwords = passwordSignIn();
+// and on a Slack setting it doesn't know
+if (slackOff()) console.log("Slack: off. No bridge starts, and no app reaches Slack (CIRCLECHAT_SLACK=off).");
 console.log(google ? `Sign-in with Google: on for ${google.domain ? `everyone at ${google.domain}` : "owners and admins"}. Passwords: ${passwords}.` : "Sign-in with Google: off.");
 console.log(
   origins
@@ -79,6 +86,9 @@ const app = new App({ dataDir, masterKey, trustProxy: process.env.CIRCLECHAT_TRU
 // work roles (a bad file logs one error, and they're off), read before the seed file so its owner gets newPeople
 const workRoles = workRolesOf(app.db);
 if (workRoles) console.log(`Work roles: ${workRoles.roles.join(", ")}.${workRoles.newPeople.length ? ` New people get: ${workRoles.newPeople.join(", ")}.` : ""}`);
+// internal apps opened with a signed ticket (a bad setting logs one error, and they're off)
+const appTickets = appTicketsOf(app.db);
+if (appTickets) console.log(`App tickets: ${appTickets.apps.map((a) => `${a.name} (${a.url})`).join(", ")}, key ${appTickets.kid}.`);
 
 if (process.env.CIRCLECHAT_SEED) {
   try {
@@ -102,6 +112,10 @@ if (process.env.CIRCLECHAT_LOCAL_MODEL_URL && !getSetting(app.db, "providers")) 
     label: "Local models",
   });
 }
+
+// tasks that wait on a person's answer but were stored at another open status, such as from a restored save (taskwaiting.ts)
+const held = holdWaitingTasks(app);
+if (held) console.log(`Moved ${held} task${held === 1 ? "" : "s"} waiting on a person's answer to Needs you.`);
 
 const server = createHttpServer(app);
 // per-task settings (a bad file logs one error, and tasks have none), and the gateway's own listener

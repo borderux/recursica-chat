@@ -8,7 +8,9 @@ import { AgentAv, COLOURS, EngIcon, Empty, Icon, Modal, dollars } from "../ui/ui
 import { chatTitle } from "./Chats.tsx";
 import { Apps, McpServers, ToolLog, Triggers } from "./Integrations.tsx";
 import { YourProfile } from "./Profile.tsx";
+import { slackOn } from "../slack.ts";
 import { friendlyTime } from "../localtime.ts";
+import { noProblems, problemsSummary, providerId, providerModels, providerProblems, saveError } from "../agentformcheck.ts";
 
 export function SettingsScreen({ section, id }: { section: string; id?: string }) {
   const { go, hosted, isAdmin } = useStore();
@@ -37,9 +39,9 @@ export function SettingsScreen({ section, id }: { section: string; id?: string }
           {hosted && isAdmin && it("hosting", "globe", "Hosting", "Plan, backups, server, domain")}
           {it("engines", "cpu", "Engines", "The CLI agents on this server")}
           {it("models", "key", "Models and keys", "Providers and spending")}
-          {it("slack", "link", "Slack bridge", "Mirror a chat to Slack")}
+          {slackOn() && it("slack", "link", "Slack bridge", "Mirror a chat to Slack")}
           <div className="label" style={{ padding: "18px 24px 6px" }}>Integrations</div>
-          {it("apps", "plug", "Apps", "Slack, Notion, GitHub and more")}
+          {it("apps", "plug", "Apps", slackOn() ? "Slack, Notion, GitHub and more" : "Notion, GitHub and more")}
           {it("mcp", "server", "MCP servers", "Bring any MCP tool")}
           {it("triggers", "zap", "Triggers", "Webhooks and schedules")}
           {it("log", "list", "Tool log", "Every call, tamper-evident")}
@@ -51,7 +53,7 @@ export function SettingsScreen({ section, id }: { section: string; id?: string }
         {section === "credits" && hosted && isAdmin && <Credits />}
         {section === "engines" && <Engines />}
         {section === "models" && <Models />}
-        {section === "slack" && <Slack />}
+        {section === "slack" && slackOn() && <Slack />}
         {section === "apps" && <Apps />}
         {section === "mcp" && <McpServers id={id} />}
         {section === "triggers" && <Triggers id={id} />}
@@ -527,7 +529,7 @@ function Models() {
 }
 
 export function ProviderModal({ p, onClose, onSaved }: { p: Provider | null; onClose: () => void; onSaved: (l: Provider[]) => void }) {
-  const { fail, toast } = useStore();
+  const { toast } = useStore();
   const [f, setF] = useState({
     id: p?.id ?? "",
     label: p?.label ?? "",
@@ -537,18 +539,26 @@ export function ProviderModal({ p, onClose, onSaved }: { p: Provider | null; onC
     models: (p?.models ?? []).join(", "),
   });
   const [busy, setBusy] = useState(false);
+  // after a Save that can't go through, say what's missing and keep the dialog open (agentformcheck.ts)
+  const [tried, setTried] = useState(false);
+  const [saveErr, setSaveErr] = useState("");
+  const problems = providerProblems(f, !!p?.hasKey);
+  const shown = tried ? problems : {};
   const set = (x: Partial<typeof f>) => setF((y) => ({ ...y, ...x }));
   const save = async () => {
+    setTried(true);
+    setSaveErr("");
+    if (!noProblems(problems)) return;
     setBusy(true);
     try {
-      const id = (f.id || f.label).toLowerCase().replace(/[^a-z0-9_-]/g, "");
-      const body: any = { kind: f.kind, baseUrl: f.baseUrl, label: f.label || id, models: f.models.split(/[\s,]+/).filter(Boolean) };
+      const id = providerId(f);
+      const body: any = { kind: f.kind, baseUrl: f.baseUrl, label: f.label || id, models: providerModels(f.models) };
       if (f.apiKey) body.apiKey = f.apiKey;
       const r = await api.put(`/api/providers/${id}`, body);
       toast("Saved");
       onSaved(r.providers);
     } catch (e) {
-      fail(e);
+      setSaveErr(saveError(e));
     } finally {
       setBusy(false);
     }
@@ -563,17 +573,23 @@ export function ProviderModal({ p, onClose, onSaved }: { p: Provider | null; onC
           <button className="btn ghost" style={{ marginLeft: "auto" }} onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={busy || !(f.id || f.label).trim()} onClick={save}>
+          <button className="btn primary" disabled={busy} onClick={save}>
             Save
           </button>
         </>
       }
     >
       <div className="form">
+        {(saveErr || !noProblems(shown)) && (
+          <div className="err-msg" role="alert">
+            {saveErr || problemsSummary(shown)}
+          </div>
+        )}
         <div className="field-row">
           <div>
             <label className="label">Name</label>
-            <input className="input sm" value={f.label} onChange={(e) => set({ label: e.target.value })} placeholder="OpenRouter" autoFocus />
+            <input className="input sm" value={f.label} onChange={(e) => set({ label: e.target.value })} placeholder="OpenRouter" autoFocus aria-invalid={!!shown.label} />
+            {shown.label && <div className="err-msg">{shown.label}</div>}
           </div>
           <div>
             <label className="label">Kind</label>
@@ -597,11 +613,13 @@ export function ProviderModal({ p, onClose, onSaved }: { p: Provider | null; onC
         </div>
         <div>
           <label className="label">API key</label>
-          <input className="input sm mono" type="password" value={f.apiKey} onChange={(e) => set({ apiKey: e.target.value })} placeholder={p?.hasKey ? "Saved. Type to replace it." : "Not needed for most local models"} autoComplete="off" />
+          <input className="input sm mono" type="password" value={f.apiKey} onChange={(e) => set({ apiKey: e.target.value })} placeholder={p?.hasKey ? "Saved. Type to replace it." : "Not needed for most local models"} autoComplete="off" aria-invalid={!!shown.apiKey} />
+          {shown.apiKey && <div className="err-msg">{shown.apiKey}</div>}
         </div>
         <div>
           <label className="label">Models</label>
-          <input className="input sm mono" value={f.models} onChange={(e) => set({ models: e.target.value })} placeholder="anthropic/claude-sonnet-4.5, qwen3" />
+          <input className="input sm mono" value={f.models} onChange={(e) => set({ models: e.target.value })} placeholder="anthropic/claude-sonnet-4.5, qwen3" aria-invalid={!!shown.models} />
+          {shown.models && <div className="err-msg">{shown.models}</div>}
           <div className="hint">Separate with commas. These show up as suggestions when you pick a model.</div>
         </div>
       </div>

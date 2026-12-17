@@ -11,12 +11,19 @@ import { progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
 import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../starters.ts";
+import { addFiles, leftOutNotice } from "../attachlimit.ts";
 import { draftKey, useDraft } from "../drafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
-import { useAgentVoice } from "../ui/agentvoice.tsx";
+import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
+import { answered } from "../agentvoice.ts";
+import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
+import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
+import { useChatScroll } from "../ui/chatscroll.ts";
+import { jobTip, nameLine } from "../agentname.ts";
+import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
   Cluster,
@@ -97,7 +104,7 @@ export function ChatList({ active }: { active?: string }) {
     if (m.authorType === "user") who = m.authorId === me.id ? "You" : whoIs(m.authorId);
     if (m.authorType === "agent" && c.kind !== "dm") who = agent(m.authorId)?.name ?? "";
     const text =
-      m.kind === "plan" ? `Plan: ${m.body}` : m.kind === "memory" ? `Saved to memory: ${m.body}` : m.kind === "approval" ? m.body : (m.authorType === "agent" ? plainMd(m.body) : plainTimes(m.body)).replace(/\s+/g, " ");
+      m.kind === "plan" ? `${PLAN_WORD}: ${m.body}` : m.kind === "memory" ? `Saved to memory: ${m.body}` : m.kind === "approval" ? m.body : (m.authorType === "agent" ? plainMd(m.body) : plainTimes(m.body)).replace(/\s+/g, " ");
     return who ? `${who}: ${text}` : text;
   };
   return (
@@ -250,6 +257,7 @@ function StarterDialog({ chatId, starter, prefix, agentName, onClose }: { chatId
   const labels = useMemo(() => placeholdersIn(starter), [starter]);
   const [values, setValues] = useDraft<Record<string, string>>(draftKey(me.id, chatId, `starter:${starter}`), {});
   const [files, setFiles] = useState<File[]>([]);
+  const [leftOut, setLeftOut] = useState("");
   const [busy, setBusy] = useState(false);
   const fields = useRef<(HTMLInputElement | null)[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -293,8 +301,9 @@ function StarterDialog({ chatId, starter, prefix, agentName, onClose }: { chatId
                 hidden
                 data-testid="starter-files"
                 onChange={(e) => {
-                  const picked = Array.from(e.target.files ?? []);
-                  setFiles((l) => [...l, ...picked].slice(0, 10));
+                  const added = addFiles(files, Array.from(e.target.files ?? []));
+                  setFiles(added.files);
+                  setLeftOut(leftOutNotice(added.left));
                   e.target.value = "";
                 }}
               />
@@ -333,6 +342,11 @@ function StarterDialog({ chatId, starter, prefix, agentName, onClose }: { chatId
             />
           </div>
         ))}
+        {attach && leftOut && (
+          <div className="small muted" role="status" data-testid="files-left-out">
+            {leftOut}
+          </div>
+        )}
         {attach && files.length > 0 && (
           <div className="file-chips">
             {files.map((f, k) => (
@@ -367,8 +381,15 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const [typing, setTyping] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  // where the list sits: at the newest message, or where the reader scrolled up to (ui/chatscroll.ts)
+  const { stick, settle, onScroll } = useChatScroll(chatId, threadRef);
   const readTimer = useRef<number | undefined>(undefined);
+  // the Story panel (ui/storypanel.tsx): beside the chat in place of Info, and its jump to a message
+  const [story, setStory] = useState(false);
+  const jump = useStoryJump({ chatId, msgs, setMsgs, setMore, threadRef, stick });
+  useEffect(() => {
+    if (info) setStory(false);
+  }, [info]);
 
   const markRead = useCallback(() => {
     clearTimeout(readTimer.current);
@@ -387,7 +408,6 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
       setMsgs(m.messages);
       setMore(m.messages.length >= 100);
       setApprovals(Object.fromEntries((ap.approvals as Approval[]).map((a) => [a.id, a])));
-      stick.current = true;
       markRead();
     } catch (e) {
       setErr((e as Error).message);
@@ -421,15 +441,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
     if (e.type === "chat" && e.chat.id === chatId) setChat((c) => ({ ...(c ?? e.chat), ...e.chat }));
   });
 
-  // stay pinned to the bottom unless the reader scrolled up
-  useLayoutEffect(() => {
-    const el = threadRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [msgs, typing]);
-  const onScroll = () => {
-    const el = threadRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  };
+  // stay at the newest message, or at the reader's spot, as the messages change
+  useLayoutEffect(settle, [msgs, typing]);
   const loadEarlier = async () => {
     if (!msgs.length) return;
     try {
@@ -457,10 +470,15 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const people = chat.members.filter((m) => m.type === "user");
   const dmAgent = chat.kind === "dm" ? agentsHere[0] : undefined;
   const title = chatTitle(chat, agent);
+  // each agent's job is its name's tooltip
   const memberNames = [
-    ...[...people].sort((x) => (x.id === me.id ? -1 : 1)).map((m) => (m.id === me.id ? "You" : who(m.id))),
-    ...agentsHere.map((a) => a.name),
-  ].join(", ");
+    ...[...people].sort((x) => (x.id === me.id ? -1 : 1)).map((m) => <span key={m.id}>{m.id === me.id ? "You" : who(m.id)}</span>),
+    ...agentsHere.map((a) => (
+      <span key={a.id} title={jobTip(a)}>
+        {a.name}
+      </span>
+    )),
+  ].flatMap((n, i) => (i ? [", ", n] : [n]));
 
   return (
     <>
@@ -478,6 +496,14 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
             </div>
           </div>
           <div className="right">
+            <StoryButton
+              show={agentsHere.length > 0}
+              open={story}
+              onClick={() => {
+                setStory((s) => !s);
+                if (info) go(`/chats/${chatId}`);
+              }}
+            />
             <WatchButton chatId={chat.id} agents={agentsHere} />
             <button className="btn icon ghost" aria-label="Tasks" title="Tasks" onClick={() => go(`/tasks/${chatId}`)}>
               <Icon n="board" />
@@ -547,6 +573,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         )}
       </div>
       {info && <GroupInfo chat={chat} onClose={() => go(`/chats/${chatId}`)} />}
+      {story && !info && <StoryPanel chatId={chat.id} onJump={jump} onClose={() => setStory(false)} />}
     </>
   );
 }
@@ -569,7 +596,7 @@ function NowStrip({ agents: raw, chatId }: { agents: Agent[]; chatId: string }) 
         return (
           <span key={a.id} className="now-pill" onClick={() => go(v === "waiting" ? "/needs" : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
             <AgentAv a={a} size={30} dot={false} />
-            <b>{a.name}</b>
+            <b title={jobTip(a)}>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
               {detail}
             </span>
@@ -588,19 +615,28 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
   const { me } = useStore();
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const out: ReactNode[] = [];
-  const authorKey = (m: Message) => (m.kind === "approval" ? `ap:${approvals[m.meta.approvalId]?.agentId ?? ""}` : `${m.authorType}:${m.authorId}`);
+  // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
+  const divided = (i: number) => !msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString();
+  const voices = msgs.map((m) => voice(m));
+  const runs = bubbleRuns(
+    msgs.map((m, i) => ({
+      shown: voices[i] === null ? "hidden" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
+      author: authorKey(m, approvals[m.meta?.approvalId]?.agentId),
+      ts: m.ts,
+      divider: divided(i),
+      answer: answered(m),
+    })),
+  );
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
-    const prev = msgs[i - 1];
-    const next = msgs[i + 1];
-    if (!prev || m.ts - prev.ts > 30 * 60_000 || new Date(m.ts).toDateString() !== new Date(prev.ts).toDateString())
+    if (divided(i))
       out.push(
         <div key={"w" + m.id} className="when" title={fullTime(m.ts)}>
           {dayLabel(m.ts).replace(/^./, (c) => c.toUpperCase())}
           {m.meta?.originChat && chat.kind === "agents" ? " · hand-off" : ""}
         </div>,
       );
-    const voiced = voice(m);
+    const voiced = voices[i];
     if (voiced !== undefined) {
       if (voiced) out.push(voiced);
       continue;
@@ -609,9 +645,7 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
       out.push(<CentredNote key={m.id} m={m} />);
       continue;
     }
-    const sameAsPrev = !!prev && !CENTRED.has(prev.kind) && authorKey(prev) === authorKey(m) && m.ts - prev.ts < 5 * 60_000;
-    const sameAsNext = !!next && !CENTRED.has(next.kind) && authorKey(next) === authorKey(m) && next.ts - m.ts < 5 * 60_000;
-    out.push(<Bubble key={m.id} m={m} first={!sameAsPrev} last={!sameAsNext} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
+    out.push(<Bubble key={m.id} m={m} first={runs[i].first} last={runs[i].last} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
   }
   return <>{out}</>;
 }
@@ -619,10 +653,10 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
 function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: boolean; last: boolean; mine: boolean; dm: boolean; approvals: Record<string, Approval> }) {
   const { agent, user, go, who } = useStore();
   const ap = m.kind === "approval" ? approvals[m.meta.approvalId] : undefined;
-  const agentId = m.authorType === "agent" ? m.authorId : ap?.agentId;
+  const agentId = bubbleAgent(m, ap?.agentId);
   const a = agentId ? agent(agentId) : undefined;
   const u = m.authorType === "user" ? user(m.authorId) : undefined;
-  const name = a ? a.name : u ? who(u.id) : "RecursicaChat";
+  const name = a ? nameLine(a) : u ? who(u.id) : "RecursicaChat";
   const showName = first && !mine && !(dm && a) && m.kind === "text";
   const av = a ? <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} /> : u ? <UserAv u={u} size={40} /> : <span className="spacer" />;
   let content: ReactNode;
@@ -635,11 +669,12 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
       </div>
     );
   return (
-    <div className={"m" + (mine ? " me" : "") + (first ? " gap" : "")} style={tintVars(a)}>
+    <div data-msg-id={m.id} className={"m" + (mine ? " me" : "") + (first ? " gap" : "")} style={tintVars(a)}>
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
         {content}
+        {a && m.authorType === "agent" && <AnswerRows m={m} />}
         {a && m.authorType === "agent" && questionOf(m.meta) && <ChatQuestion q={questionOf(m.meta)!} chatId={m.chatId} agent={a} />}
         <FileChips files={m.meta?.files} />
         {last && (
@@ -739,7 +774,7 @@ function PlanCard({ m }: { m: Message }) {
   return (
     <div className="card">
       <div className="card-h">
-        {m.body || "Plan"}
+        {m.body || PLAN_WORD}
         <span className="muted">
           {done} of {steps.length} done
         </span>
@@ -775,9 +810,9 @@ function PlanCard({ m }: { m: Message }) {
           <Icon n="right" size="sm" />
         </button>
         {planId && (
-          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? "Bring the plan's tasks back to the lists" : "Put the plan's tasks away: they stay, under Archived"}>
+          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? `Bring the ${planWord}'s tasks back to the lists` : `Put the ${planWord}'s tasks away: they stay, under Archived`}>
             <Icon n={archived ? "refresh" : "box"} size="sm" />
-            {archived ? "Restore plan" : "Archive plan"}
+            {archived ? `Restore ${planWord}` : `Archive ${planWord}`}
           </button>
         )}
       </div>
@@ -797,7 +832,7 @@ export function decisionText(ap: Pick<Approval, "state" | "decision" | "decidedB
   if (ap.state === "approved") return `${ap.decision === "allow_always" ? "Always allowed" : "Approved once"}${by ? ` by ${by}` : ""}`;
   if (ap.state === "denied") return `Denied${by ? ` by ${by}` : ""}`;
   if (ap.state === "expired") return "No answer in time, so no";
-  if (ap.state === "cancelled") return "Cancelled";
+  if (ap.state === "cancelled") return "Canceled";
   return "Waiting for you";
 }
 
@@ -806,7 +841,7 @@ export async function decide(id: string, decision: "allow_once" | "allow_always"
 }
 
 function ApprovalCard({ m, ap }: { m: Message; ap?: Approval }) {
-  const { user, fail, go, toast, isAdmin, who } = useStore();
+  const { user, fail, toast, isAdmin, who } = useStore();
   const [busy, setBusy] = useState(false);
   const state = (m.meta.state as Approval["state"]) ?? ap?.state ?? "pending";
   const d = ap?.detail ?? {};
@@ -857,9 +892,6 @@ function ApprovalCard({ m, ap }: { m: Message; ap?: Approval }) {
             <button className="btn sm ghost" disabled={busy} onClick={() => act("deny")}>
               Deny
             </button>
-            <button className="btn sm ghost" style={{ marginLeft: "auto" }} onClick={() => go(`/needs/${m.meta.approvalId}`)}>
-              Details
-            </button>
           </>
         ) : (
           <span className={`status ${state === "approved" ? "done" : state === "denied" ? "blocked" : "sleeping"}`}>
@@ -880,8 +912,10 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
   // kept per person and chat until it's sent (drafts.ts): a reload or a lost connection keeps it
   const [text, setText] = useDraft(draftKey(me.id, chat.id), "");
   const [sending, setSending] = useState(false);
-  // files to send with the message: PDF, .txt and .md (server/src/uploads.ts)
+  // files to send with the message: PDF, pictures, .txt and .md, and design files (server/src/uploads.ts)
   const [files, setFiles] = useState<File[]>([]);
+  // the files a pick left out over the message's limit, said in the box (attachlimit.ts)
+  const [leftOut, setLeftOut] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<{ q: string; start: number } | null>(null);
   const [sel, setSel] = useState(0);
@@ -952,6 +986,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
       else await api.post(`/api/chats/${chat.id}/messages`, { body });
       setText("");
       setFiles([]);
+      setLeftOut("");
       setMention(null);
     } catch (e) {
       fail(e);
@@ -1081,6 +1116,11 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
         </div>
       )}
       <div className="composer">
+        {leftOut && (
+          <div className="small muted" role="status" data-testid="files-left-out" style={{ marginBottom: 6 }}>
+            {leftOut}
+          </div>
+        )}
         {files.length > 0 && (
           <div className="file-chips" style={{ marginBottom: 6 }}>
             {files.map((f, k) => (
@@ -1100,8 +1140,9 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
           accept={UPLOAD_ACCEPT}
           hidden
           onChange={(e) => {
-            const picked = Array.from(e.target.files ?? []);
-            setFiles((l) => [...l, ...picked].slice(0, 10));
+            const added = addFiles(files, Array.from(e.target.files ?? []));
+            setFiles(added.files);
+            setLeftOut(leftOutNotice(added.left));
             e.target.value = "";
           }}
         />
@@ -1134,7 +1175,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
           >
             <Icon n="at" />
           </button>
-          <button className="round" aria-label="Attach files" title="Attach a PDF, .txt or .md file" onClick={() => picker.current?.click()}>
+          <button className="round" aria-label="Attach files" title="Attach a PDF, PNG, JPEG, .txt, .md, .zip, .json or .css file" onClick={() => picker.current?.click()}>
             <Icon n="file" />
           </button>
           <button className="round send" aria-label="Send" onClick={send} disabled={sending || (!text.trim() && !files.length)}>

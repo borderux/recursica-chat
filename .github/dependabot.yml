@@ -1,5 +1,6 @@
-# Dependency updates as pull requests. A new version must be out for 7 days before
+# Dependency updates as pull requests. A new version must be out for 14 days before
 # it is proposed, so a bad or hijacked release has time to be pulled first.
+# Security updates skip the cooldown and come at once.
 # (Cool-down idea from Borderux's CircleChat fork.)
 version: 2
 updates:
@@ -8,7 +9,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 14
     open-pull-requests-limit: 5
     groups:
       minor-and-patch:
@@ -20,7 +21,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 14
     labels: [dependencies]
 
   - package-ecosystem: docker
@@ -28,5 +29,5 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 14
     labels: [dependencies]

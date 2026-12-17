@@ -67,7 +67,7 @@ export function TaskSettings({ t }: { t: Task }) {
       fail(x);
     });
   };
-  const why = t.status === "done" || t.status === "cancelled" ? "Settings stay as they were once a task is done or cancelled" : "Only the task's creator or an admin can change this";
+  const why = t.status === "done" || t.status === "cancelled" ? "Settings stay as they were once a task is done or canceled" : "Only the task's creator or an admin can change this";
   return (
     <span className="ts-row" onClick={keep} onDragStart={(e) => {
         e.preventDefault();

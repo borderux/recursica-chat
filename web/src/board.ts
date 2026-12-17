@@ -2,6 +2,7 @@
 // The Board's columns, its address and its moves (screens/Board.tsx; the data: server/src/board.ts).
 import type { Task } from "./api.ts";
 import { PLAN_GROUP_WORD, PLAN_GROUP_WORDS, planGroupWord, planGroupWords } from "./plangroupword.ts";
+import { PLAN_WORDS, planWord, planWords } from "./planword.ts";
 
 export type Status = Task["status"];
 export type ColumnKey = "needs_you" | "todo" | "progress" | "done";
@@ -33,7 +34,7 @@ export const STATUS_LABELS: [Status, string][] = [
   ["checking", "Checking"],
   ["needs_you", "Needs you"],
   ["done", "Done"],
-  ["cancelled", "Cancelled"],
+  ["cancelled", "Canceled"],
 ];
 
 export const columnOf = (s: Status): ColumnKey => COLUMNS.find((c) => c.statuses.includes(s))?.key ?? "todo";
@@ -51,19 +52,30 @@ export interface BoardQuery {
   plan: string;
   /** a plan group's id: the tasks of its plans */
   group: string;
+  /** one column only, or "" for all four (the rail's Needs you icon opens the board at "needs_you") */
+  column: ColumnKey | "";
   /** every done and cancelled task, not only the last 14 days */
   allDone: boolean;
 }
-const KEYS = ["agent", "chat", "person", "plan", "group"] as const;
+const KEYS = ["agent", "chat", "person", "plan", "group", "column"] as const;
 
 /** Every filter off (the Done window stays as it is). */
-export const NO_FILTERS = { agent: "", chat: "", person: "", plan: "", group: "" } as const;
+export const NO_FILTERS = { agent: "", chat: "", person: "", plan: "", group: "", column: "" } as const;
 
-/** The board's filters from its address: /board?agent=…&chat=…&person=…&plan=…&group=…&done=all */
+/** A column's key from an address, or "" for none or one the board doesn't have. */
+const readColumn = (v: string | null): ColumnKey | "" => COLUMNS.find((c) => c.key === v)?.key ?? "";
+
+/** The board's filters from its address: /board?agent=…&chat=…&person=…&plan=…&group=…&column=…&done=all */
 export function readQuery(search: string): BoardQuery {
   const p = new URLSearchParams(search);
-  return { agent: p.get("agent") ?? "", chat: p.get("chat") ?? "", person: p.get("person") ?? "", plan: p.get("plan") ?? "", group: p.get("group") ?? "", allDone: p.get("done") === "all" };
+  return { agent: p.get("agent") ?? "", chat: p.get("chat") ?? "", person: p.get("person") ?? "", plan: p.get("plan") ?? "", group: p.get("group") ?? "", column: readColumn(p.get("column")), allDone: p.get("done") === "all" };
 }
+
+/** The columns the board shows for these filters: all four, or the one chosen. */
+export const shownColumns = (q: Pick<BoardQuery, "column">) => (q.column ? COLUMNS.filter((c) => c.key === q.column) : COLUMNS);
+
+/** The board at Needs you only, every other filter off: where the rail's Needs you icon goes. */
+export const NEEDS_YOU_BOARD = boardUrl({ ...NO_FILTERS, column: "needs_you", allDone: false });
 
 /** The address part for these filters: empty ones and the default Done window stay out of it. */
 export function writeQuery(q: BoardQuery): string {
@@ -107,7 +119,7 @@ export interface PlanInfo {
 export function planOptions(ids: string[], titles: Record<string, string>, info: Record<string, PlanInfo>, agentName: (id: string) => string, when: (ts: number) => string): [string, string][] {
   return ids.map((id) => {
     const i = info[id];
-    const parts = [titles[id] || "A plan", i?.agentId ? agentName(i.agentId) : "", i?.startedAt ? when(i.startedAt) : ""].filter(Boolean);
+    const parts = [titles[id] || `A ${planWord}`, i?.agentId ? agentName(i.agentId) : "", i?.startedAt ? when(i.startedAt) : ""].filter(Boolean);
     return [id, parts.join(" · ")];
   });
 }
@@ -150,13 +162,13 @@ export function openGroups(q: Pick<BoardQuery, "group" | "plan">, menu: PlanMenu
   return open;
 }
 
-/** The menu's text, every word of it about plan groups from plangroupword.ts. */
+/** The menu's text, every word of it about plan groups from plangroupword.ts, about plans from planword.ts. */
 export const PLAN_MENU_TEXT = {
-  label: `${PLAN_GROUP_WORD} or plan`,
-  all: `All ${planGroupWords} and plans`,
+  label: `${PLAN_GROUP_WORD} or ${planWord}`,
+  all: `All ${planGroupWords} and ${planWords}`,
   groups: PLAN_GROUP_WORDS,
-  loose: `Plans in no ${planGroupWord}`,
-  plans: "Plans",
+  loose: `${PLAN_WORDS} in no ${planGroupWord}`,
+  plans: PLAN_WORDS,
   missing: "Not on the board",
 };
 

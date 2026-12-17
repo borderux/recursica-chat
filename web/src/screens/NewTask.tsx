@@ -15,6 +15,7 @@ import { useStore } from "../store.tsx";
 import { Modal } from "../ui/ui.tsx";
 import { chatTitle } from "./Chats.tsx";
 import { PLAN_GROUP_WORD, PLAN_GROUP_WORDS } from "../plangroupword.ts";
+import { PLAN_WORDS, planWord } from "../planword.ts";
 import { addableChats, linkValue, readLink, type NewTaskChoices } from "../newtask.ts";
 
 export const ADD_TASK = "Add a task";
@@ -184,7 +185,7 @@ export function NewTaskModal({ chatId, onClose, onAdded }: { chatId?: string; on
               </dd>
               <dt>
                 <label htmlFor={`${labelId}-link`}>
-                  {PLAN_GROUP_WORD} or plan
+                  {PLAN_GROUP_WORD} or {planWord}
                 </label>
               </dt>
               <dd>
@@ -200,10 +201,10 @@ export function NewTaskModal({ chatId, onClose, onAdded }: { chatId?: string; on
                     </optgroup>
                   )}
                   {!!choices?.plans.length && (
-                    <optgroup label="Plans">
+                    <optgroup label={PLAN_WORDS}>
                       {choices.plans.map((p) => (
                         <option key={p.id} value={linkValue("plan", p.id)}>
-                          {p.title || "A plan"}
+                          {p.title || `A ${planWord}`}
                         </option>
                       ))}
                     </optgroup>

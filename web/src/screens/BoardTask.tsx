@@ -15,8 +15,8 @@
 // free-text Answer box shows only when the agent asked an open question. While a question waits, its
 // title is the window's title, and the assignee is who may answer it; the record of what was asked and
 // answered sits under the details (QuestionRecord), and the comments below it hold only comments.
-// A task its agent stopped on a failure (ui/stoppedbox.tsx) says so in one plain sentence, with "Try
-// again", and keeps the full reason in the details. A done or cancelled task shows who finished it and
+// A task its agent stopped on a failure (ui/stoppedbox.tsx) says so in one plain sentence, then why,
+// in full, with "Try again". A done or cancelled task shows who finished it and
 // when in place of its assignee (ui/finishedby.tsx).
 //
 // Which tasks it shows: GET /api/tasks, the same rule as the board. A task the person can't see, or
@@ -30,7 +30,7 @@ import { TaskSettings } from "../ui/tasksettings.tsx";
 import { TaskComments, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
 import { QuestionCard, QuestionRecord } from "../ui/questioncard.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
-import { StoppedBox } from "../ui/stoppedbox.tsx";
+import { RetryingBox, StoppedBox } from "../ui/stoppedbox.tsx";
 import { needsYouBox, openQuestion } from "../needsyou.ts";
 import { AnswerBox, NoteBox } from "../ui/answerboxes.tsx";
 import { AnsweredLine } from "../ui/taskquestions.tsx";
@@ -44,6 +44,7 @@ import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { Renamable } from "../ui/planrename.tsx";
 import { RENAME_TEXT } from "../planrename.ts";
 import { PLAN_GROUP_WORD } from "../plangroupword.ts";
+import { PLAN_WORD } from "../planword.ts";
 
 /** The status menu in the window of a person's task. A task an agent runs has none: only "Cancel task". */
 export function StatusMenu({ t, label, className, onMove }: { t: Task; label: string; className: string; onMove: (s: Status) => void }) {
@@ -72,7 +73,7 @@ export function StatusMenu({ t, label, className, onMove }: { t: Task; label: st
  * answer that waits for a note: the note box. The Answer box only when the agent asked an open
  * question. While the comments load, nothing.
  */
-function NeedsYouBox({ t, handle, name, comments }: { t: Task; handle: string; name: string; comments: ReturnType<typeof useTaskComments> }) {
+function NeedsYouBox({ t, handle, name, comments, shown }: { t: Task; handle: string; name: string; comments: ReturnType<typeof useTaskComments>; shown: string[] }) {
   const { list, setList, load } = comments;
   // a question this person may answer first (work roles, ui/workroles.tsx)
   const myRoles = useMyRoles();
@@ -81,7 +82,7 @@ function NeedsYouBox({ t, handle, name, comments }: { t: Task; handle: string; n
   const q = box && "question" in box ? box.question : box && "note" in box ? box.note : undefined;
   const merge = (x: TaskComment) => setList((l) => mergeComment(l ?? [], x));
   if (box && "note" in box) return <NoteBox t={t} q={box.note} name={name} onPosted={merge} />;
-  if (q) return <QuestionCard q={q} name={name} onAnswered={merge} reload={() => void load()} />;
+  if (q) return <QuestionCard q={q} name={name} onAnswered={merge} reload={() => void load()} shown={shown} />;
   if (!box) return null;
   return <AnswerBox t={t} handle={handle} name={name} />;
 }
@@ -90,12 +91,12 @@ function NeedsYouBox({ t, handle, name, comments }: { t: Task; handle: string; n
  * A question waiting on a task that isn't an agent's task in Needs you (a person's own task, or an
  * agent's that asked while it works): its card, at the top of the window, the comments never hold it.
  */
-function OpenQuestionBox({ t, name, comments }: { t: Task; name: string; comments: ReturnType<typeof useTaskComments> }) {
+function OpenQuestionBox({ t, name, comments, shown }: { t: Task; name: string; comments: ReturnType<typeof useTaskComments>; shown: string[] }) {
   const { list, setList, load } = comments;
   const myRoles = useMyRoles();
   const q = openQuestion(list, (c) => mayAnswer(c, myRoles));
   if (!q) return null;
-  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} />;
+  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} />;
 }
 
 export function Who({ av, name }: { av: ReactNode; name: string }) {
@@ -359,15 +360,15 @@ export function TaskModal(props: TaskModalProps) {
             <StatusMenu t={t} label="Status" className="bt-select" onMove={(s) => props.onMove(t, s)} />
           )}
           {!runner && t.status === "checking" && <span className="status working">Checking</span>}
-          {!runner && t.status === "cancelled" && <span className="status off">Cancelled</span>}
+          {!runner && t.status === "cancelled" && <span className="status off">Canceled</span>}
           {a && t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
         {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}
-        {t.stopped && <StoppedBox t={t} name={runner?.name ?? a?.name ?? "The agent"} />}
+        {t.stopped ? <StoppedBox t={t} name={runner?.name ?? a?.name ?? "The agent"} /> : <RetryingBox t={t} name={runner?.name ?? a?.name ?? "the agent"} />}
         {runner && t.status === "needs_you" ? (
-          <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} comments={comments} />
+          <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} comments={comments} shown={[heading, t.title]} />
         ) : (
-          <OpenQuestionBox t={t} name={a?.name ?? "The agent"} comments={comments} />
+          <OpenQuestionBox t={t} name={a?.name ?? "The agent"} comments={comments} shown={[heading, t.title]} />
         )}
         <TaskSettings t={t} />
         {!!t.description && (
@@ -381,12 +382,6 @@ export function TaskModal(props: TaskModalProps) {
             <>
               <dt>Task</dt>
               <dd>{t.title}</dd>
-            </>
-          )}
-          {t.stopped?.reason && (
-            <>
-              <dt>Why it stopped</dt>
-              <dd className="bt-reason">{t.stopped.reason}</dd>
             </>
           )}
           {line && (
@@ -419,7 +414,7 @@ export function TaskModal(props: TaskModalProps) {
               <span>{c ? chatTitle(c, agent) : "A chat"}</span>
             </span>
           </dd>
-          <dt>Plan</dt>
+          <dt>{PLAN_WORD}</dt>
           <dd>
             {plan ? (
               <Renamable name={plan} text={RENAME_TEXT.plan} save={(title) => api.patch(`/api/plans/${t.planId}`, { title })} />

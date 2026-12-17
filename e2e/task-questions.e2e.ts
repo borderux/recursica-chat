@@ -4,7 +4,8 @@
 // its options in a table with a real "Choose this" button each, and never the question among the
 // comments; a click (or Enter) answers at once and the task leaves Needs you, the window saying who
 // answered and that the agent is on it, and the record under the details keeping what was asked and
-// answered; a note choice opens the note box first; the Recommended badge's reason is a tooltip reached
+// answered; the question's title said once, in the window's title; a note choice opens the note box
+// first; the Recommended badge's reason is a tooltip reached
 // by keyboard; an answer in the person's own words; someone else's question and answer arrive live; an
 // answer that lost the race shows the server's reason and the list reloads; and on a phone the buttons
 // stay 44px tall. Generic names and data only.
@@ -35,7 +36,7 @@ const record = (qid: string) => page.$eval(`${DIALOG} [data-record="${qid}"]`, (
 const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `task-questions-${name}.png`) as `${string}.png` });
 };
-const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean } = {}) =>
+const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean; details?: string } = {}) =>
   addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices, undefined, card).id;
 const NEXT = [
   { value: "write-again", label: "Write it again" },
@@ -109,14 +110,14 @@ test("the keyboard answers: Tab to a choice and Enter; the task moves on, the re
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement)?.dataset.choice), "leave-out", "Tab moves to the next choice");
   await page.keyboard.press("Enter");
-  await waitFor(async () => /answered Leave it out/.test(await record(ids.q1)), "answered", 10_000, 100);
-  assert.match(await record(ids.q1), /^What should I do with the pricing section\? @person-b answered Leave it out, today at /);
+  await waitFor(async () => /Leave it out\. Person B chose this/.test(await record(ids.q1)), "answered", 10_000, 100);
+  assert.match(await record(ids.q1), /^What should I do with the pricing section\? Leave it out\. Person B chose this, today at \d{1,2}:\d\d(\s[AP]M)?\.$/);
   const row = h.app.db.prepare("SELECT author_type, author_id, body, answer_to, choice FROM task_comments WHERE answer_to = ?").get(ids.q1) as any;
   assert.deepEqual({ ...row }, { author_type: "user", author_id: ids.b, body: "Leave it out", answer_to: ids.q1, choice: "leave-out" }, "stored once, as Person B's");
   assert.equal(h.app.svc.task(ids.draft).status, "working", "nothing else waits: the task leaves Needs you at once");
   await waitFor(async () => (await mark(ids.draft)) === "", "the card's mark goes, behind the window", 10_000, 100);
   await page.waitForSelector(`${DIALOG} .bt-answered`, { timeout: 10_000 });
-  assert.match(await page.$eval(`${DIALOG} .bt-answered`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()), /^@person-b answered "Leave it out" today at \d{1,2}:\d\d(\s[AP]M)?\. Designer is on it\.$/);
+  assert.match(await page.$eval(`${DIALOG} .bt-answered`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()), /^What should I do with the pricing section\? Leave it out\. Person B chose this, today at \d{1,2}:\d\d(\s[AP]M)?\. Designer is on it\.$/);
   assert.equal(await page.$$(Q(ids.q1)).then((l) => l.length), 0, "the question card is gone");
   assert.equal(await page.$$(`${DIALOG} .tc-item`).then((l) => l.length), 1, "and the answer isn't a comment");
   assert.equal(await page.$$(`[data-task="${ids.draft}"] .board-answered`).then((l) => l.length), 1, "the card says it too");
@@ -153,9 +154,12 @@ test("the card's title, descriptions, the Recommended badge's reason by keyboard
     { title: "Question about short-notice shifts", ownAnswer: true },
   );
   await page.waitForSelector(Q(ids.qo), { timeout: 10_000 });
-  assert.equal(await page.$eval(`${Q(ids.qo)} .q-title`, (e) => (e as HTMLElement).innerText), "Question about short-notice shifts");
   const heading = await page.$eval(DIALOG, (d) => document.getElementById(d.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
   assert.equal(heading, "Question about short-notice shifts", "the window's title is the question's");
+  // said once, in the window's title: the box starts straight with the question
+  assert.equal(await page.$$(`${Q(ids.qo)} .q-title`).then((l) => l.length), 0, "no second title in the box");
+  assert.equal(await page.$eval(Q(ids.qo), (e) => (e.firstElementChild as HTMLElement).innerText.trim()), "Should the plan change when a shift is added at short notice?");
+  assert.equal(await page.$eval(Q(ids.qo), (e) => e.getAttribute("aria-label")), "Question about short-notice shifts", "screen readers still hear the title");
   assert.deepEqual(await page.$$eval(`${Q(ids.qo)} .q-options td`, (l) => l.map((e) => (e as HTMLElement).innerText.trim()).slice(0, 2)), ["The plan changes as soon as the shift is added.", "The person confirms each change."]);
   // the badge: its reason hidden until focus, then described to screen readers
   const tip = `${Q(ids.qo)} [role="tooltip"]`;
@@ -172,7 +176,7 @@ test("the card's title, descriptions, the Recommended badge's reason by keyboard
   // the person's own words
   await page.type(`${Q(ids.qo)} [data-option="own"] textarea`, "Only for shifts over four hours.");
   await page.click(`${Q(ids.qo)} [data-option="own"] button`);
-  await waitFor(async () => /answered "Only for shifts over four hours\."/.test(await record(ids.qo)), "the own answer in the record", 10_000, 100);
+  await waitFor(async () => /^Person B answered "[^"]+" in their own words: "Only for shifts over four hours\.", today at /.test(await record(ids.qo)), "the own answer in the record", 10_000, 100);
   const own = h.app.db.prepare("SELECT body, choice FROM task_comments WHERE answer_to = ?").get(ids.qo) as any;
   assert.deepEqual({ ...own }, { body: "Only for shifts over four hours.", choice: "own" });
   assert.equal(h.app.svc.task(ids.draft).status, "working", "the task moves on");
@@ -191,7 +195,7 @@ test("someone else's question and answer arrive live", async () => {
   await new Promise((r) => setTimeout(r, 200));
   await shot("desktop");
   assert.equal((await owner.post(`/api/tasks/${ids.draft}/comments/${ids.q2}/answer`, { choice: "short" })).status, 201);
-  await waitFor(async () => /^Should the headline stay short\? @person-a answered Keep it short/.test(await record(ids.q2)), "answered, live", 10_000, 100);
+  await waitFor(async () => /^Should the headline stay short\? Keep it short\. Person A chose this, today at /.test(await record(ids.q2)), "answered, live", 10_000, 100);
   assert.equal(await page.$$(Q(ids.q2)).then((l) => l.length), 0, "its card goes");
 });
 
@@ -205,7 +209,7 @@ test("too late: the server's reason shows, and the list reloads", async () => {
   h.app.db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice) VALUES('tcm_race', ?, 'user', ?, 'Not yet', ?, ?, 'no')").run(ids.draft, ids.c, Date.now(), ids.q3);
   await page.click(`${Q(ids.q3)} button[data-choice="yes"]`);
   await waitFor(async () => /This question was answered already by Person C/.test((await page.$eval(".toast", (e) => (e as HTMLElement).innerText).catch(() => "")) as string), "the reason", 10_000, 100);
-  await waitFor(async () => /@person-c answered Not yet/.test(await record(ids.q3)), "reloaded", 10_000, 100);
+  await waitFor(async () => /^Send it for review now\? Not yet\. Person C chose this, today at /.test(await record(ids.q3)), "reloaded", 10_000, 100);
   assert.equal((h.app.db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE answer_to = ?").get(ids.q3) as any).n, 1, "still one answer");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
@@ -231,7 +235,38 @@ test("phone: the buttons stay at least 44px tall, and nothing runs past the scre
   assert.equal(wide, 0, "nothing inside runs past the screen");
   await shot("phone");
   await page.tap(`${Q(ids.q4)} button[data-choice="second-date"]`);
-  await waitFor(async () => /@person-b answered Take the second date/.test(await record(ids.q4)), "answered on a phone", 10_000, 100);
+  await waitFor(async () => /Take the second date\. Person B chose this, today at /.test(await record(ids.q4)), "answered on a phone", 10_000, 100);
   await page.keyboard.press("Escape");
   await waitClosed("closed");
+});
+
+test("a question's details: folded away under the card, as plain text with its lines, opened by a click or the keyboard", async () => {
+  await page.setViewport({ width: 1440, height: 960, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+  const details = "Check 4. Score 0.67. Rule: example-rule-loader.\nScreen 3 of 5 (order-review), question 1 of 2.\norder-review, src/screens/order-review.tsx line 12: <Loader />";
+  ids.qd = ask(
+    ids.venue,
+    "Is this a real problem on the screen?\n\nOn the Order review screen.\n\nThe rule: A list shows that it's loading, such as a spinner while orders load.\n\nSomething the rule asks for seems to be missing from the screen.\n\n[See the screen](https://example.com/acme/?screen=order-review)",
+    [
+      { value: "affirm", label: "Yes, fix it", description: "It's a real problem on the screen, and it gets fixed." },
+      { value: "refute", label: "No, it's fine", description: "It isn't a problem. Say why in a comment after you choose it.", note: true },
+    ],
+    Date.now(),
+    { title: "Does the Order review screen show that it's loading?", ownAnswer: true, details },
+  );
+  await page.goto(`${h.url}/board?task=${ids.venue}`, { waitUntil: "networkidle0" });
+  await waitOpen("open");
+  await page.waitForSelector(Q(ids.qd), { timeout: 10_000 });
+  const box = `${Q(ids.qd)} [data-question-details]`;
+  assert.equal(await page.$eval(box, (e) => (e as HTMLDetailsElement).open), false, "folded away");
+  assert.equal(await page.$eval(`${box} summary`, (e) => (e as HTMLElement).innerText.trim()), "Details");
+  assert.doesNotMatch(await page.$eval(Q(ids.qd), (e) => (e as HTMLElement).innerText), /0\.67|example-rule/, "no score or id in sight while folded");
+  await shot("details-folded");
+  await page.click(`${box} summary`);
+  assert.equal(await page.$eval(box, (e) => (e as HTMLDetailsElement).open), true, "a click opens it");
+  assert.equal(await page.$eval(`${box} .q-details-text`, (e) => (e as HTMLElement).innerText), details, "plain text, its lines kept: never markdown or HTML");
+  await shot("details-open");
+  await page.focus(`${box} summary`);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.$eval(box, (e) => (e as HTMLDetailsElement).open), false, "Enter folds it again");
+  assert.equal(await page.$$(`${DIALOG} [data-open-question] [data-question-details]`).then((l) => l.length), 1, "only the question with details has them");
 });

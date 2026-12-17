@@ -43,7 +43,7 @@ An agent can turn a request into a plan with one owner per step. Steps become ta
 
 ### Approvals where you already are
 
-Risky actions wait for a person. Approve once, always in this chat, or deny, right in the conversation or from the Needs you inbox, with the exact action and who asked for it.
+Risky actions wait for a person. Approve once, always in this chat, or deny, right in the conversation, with the exact action.
 
 ### Team memory you control
 

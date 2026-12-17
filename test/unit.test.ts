@@ -142,7 +142,7 @@ test("app catalog: configs, auth headers, form bodies and no host tricks", async
   assert.throws(() => presetConfig(preset("twilio")!, { sid: "AC123/../../x" }, "t"));
   // Mailchimp's data centre comes from the key
   assert.equal(presetConfig(preset("mailchimp")!, {}, "abc-us21").baseUrl, "https://us21.api.mailchimp.com/3.0");
-  assert.throws(() => presetConfig(preset("mailchimp")!, {}, "abc"), /data centre/);
+  assert.throws(() => presetConfig(preset("mailchimp")!, {}, "abc"), /data center/);
   // Stripe and Twilio take form bodies
   assert.equal(presetConfig(preset("stripe")!, {}, "rk").bodyFormat, "form");
   assert.equal(decodeURIComponent(formEncode({ email: "a@b.com", metadata: { order: 1 }, items: [{ price: "p_1" }] })), "email=a@b.com&metadata[order]=1&items[0][price]=p_1");

@@ -38,7 +38,7 @@ Autonomy sets what an agent may do inside its sandbox without asking. You set it
 | `act` (default) | Does it, then tells me | Edits, commands, moves and other actions run without asking when the agent has a Docker sandbox. Deletes still ask. With the `local` sandbox everything that changes something asks. |
 | `auto` | Fully on its own | Never asks inside the sandbox. |
 
-How it works: the engine sends an ACP permission request for each tool call that needs one. Reads, searches, fetches and thinking are always allowed. For the rest, CircleChat applies the agent's autonomy level. When it needs a person, it posts an approval card in the chat and in **Needs you**, with three answers:
+How it works: the engine sends an ACP permission request for each tool call that needs one. Reads, searches, fetches and thinking are always allowed. For the rest, CircleChat applies the agent's autonomy level. When it needs a person, it posts an approval card in the chat, with three answers:
 
 - **Approve once**
 - **Always for this agent**: the engine is told to allow this kind of call from now on.
@@ -79,9 +79,10 @@ The gateway gives every agent these CircleChat tools. They are always allowed.
 | `recall` | Look up what the team, this chat and the agent remember. |
 | `propose_plan` | Post a plan as a checklist. Each step becomes a task. |
 | `task_create` | Add a task to this chat. |
-| `task_update` | Set a task to `todo`, `working`, `needs_you`, `checking` or `done`. |
+| `task_update` | Set a task to `todo`, `working`, `needs_you`, `checking` or `done`. A task whose question waits for a person's answer stays at `needs_you`. |
 | `attach_files` | Attach files to a message in this chat, and to a task. See [Attached files](#attached-files). |
 | `read_file` | Read the text of a file in a chat the agent is in: a PDF, `.txt` or `.md` a person uploaded, or an agent's text file. See [People's uploads](#peoples-uploads). |
+| `view_file` | Look at a picture (`.png`, `.jpg`), or at one page of a PDF drawn as a picture, in a chat the agent is in, through the vision route; the answer comes back as text. See [People's uploads](#peoples-uploads). |
 | `task_comments` | Read a task's comments, oldest first, for a task in a chat the agent is in, with a question's choices and its answer. |
 | `task_comment` | Leave a comment on a task as the agent, 1 to 4000 characters, for a task in a chat the agent is in. It shows on the task, not in the chat, and wakes no one. |
 
@@ -100,7 +101,7 @@ Connected apps and MCP servers add more tools where they are granted.
 
 ### People's uploads
 
-People attach PDF, `.txt` and `.md` files to a message, from the paperclip in the message box, or to a task, from the Tasks screen (`server/src/uploads.ts`).
+People attach PDF, PNG, JPEG, `.txt` and `.md` files to a message, from the paperclip in the message box, or to a task, from the Tasks screen (`server/src/uploads.ts`).
 
 - **Who:** a person in the chat, as with posting, and never in an archived chat. Everyone who sees the chat sees the files. The uploader may delete their own uploads, and an admin any upload.
 - **Limits:** 10 MB a file, 10 files and 25 MB a message, 50 uploads a task, and the workspace's file space.
@@ -109,6 +110,9 @@ People attach PDF, `.txt` and `.md` files to a message, from the paperclip in th
 - **Agents read the text with `read_file`,** 100,000 characters at a time. A message with files tells the agents it goes to which files are attached, by id. A service reads the text at `GET /api/service/files/:id/text`, and each request lists the files on its message. The files are stored before any agent or service hears of the message, so the request on the service's socket lists them too.
 - **A PDF's text is read after the upload, never in the server.** One PDF at a time runs in a container from the `images/pdftext` image: poppler-utils from Alpine, on the official Alpine image pinned by digest. The container has no network, 256 MB of memory, one CPU, a read-only file system, no capabilities, an unprivileged user and 30 seconds. It reads the first 300 pages, and keeps at most 2 MB of text. `CIRCLECHAT_PDF_IMAGE` names the image, best by the image ID recorded when it was built.
 - **A PDF that can't be read keeps its file,** with the reason: it took too long, it is encrypted, it is damaged, it has no text in it (a scan, say), or the reader isn't available. There is no OCR. People see the reason on the file, and `read_file` tells the agent to ask for a text version.
+- **Pictures:** a `.png` or `.jpg` (a `.jpeg` is stored as `.jpg`) must be a PNG or a JPEG by its first bytes, at most 10,000 pixels a side and 40 million pixels. It shows in the message, from `GET /api/files/:id/image`. It has no text: the agents it goes to are told to look at it with `view_file`.
+- **Agents look with `view_file`** `{ id, page?, question?, dpi? }`. A picture, or a PDF's page drawn as a PNG, goes in one OpenAI-style chat request, as a `data:` URL, to the agent's own model provider, with the key and address the model proxy uses for its turns, and the model set to the vision route (`CIRCLECHAT_VISION_ROUTE`, `vision` by default). The picture never enters the agent's sandbox, and goes nowhere the agent's turns don't already go. The model's answer comes back as text. A PDF with no page gives its text, as `read_file` does. An agent with no OpenAI-compatible provider, or whose gateway refuses the route, is told so plainly.
+- **A PDF's pages as pictures** are drawn on demand, one page at a time, by poppler's `pdftoppm` in the same `images/pdftext` container as the text, with the same limits: pages 1 to 300, 50 to 200 dpi (100 by default), at most 5 MB and 4,096 pixels a side. Each is kept in `data/file-pages/<file id>/`, at most 40 a file, and goes when the file goes. A service gets a page at `GET /api/service/files/:id/pages/:n` ([API](api.md#a-pdfs-pages)).
 
 ## Memory
 

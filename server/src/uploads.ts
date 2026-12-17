@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // People's uploads: PDF, .txt and .md files on a message or a task, and the text agents and services
-// read from them.
+// read from them. Pictures too: .png and .jpg (or .jpeg) files, which agents look at with view_file
+// (viewfile.ts). Design files too: .zip, .json and .css, checked and limited as designfiles.ts says.
 //
 // - Who: a person in the chat, as with posting; never in an archived chat. Everyone who sees the
 //   chat sees the files. The uploader deletes their own uploads, and an admin any upload.
 // - Limits: 10 MB a file, 10 files and 25 MB a message, 50 uploads a task, and the workspace's file
 //   space (files_max_bytes). A PDF is read to its first 300 pages; the text kept is at most 2 MB.
 // - A file is what its bytes say, never its name: a .pdf starts with %PDF- and ends with %%EOF; a
-//   .txt or .md is UTF-8 with no NUL byte. A name that doesn't match its bytes is refused.
+//   .txt or .md is UTF-8 with no NUL byte; a .png or .jpg is a PNG or a JPEG by its first bytes, as a
+//   service's task image is (taskimages.ts), at most 10,000 pixels a side and 40 million pixels. A
+//   name that doesn't match its bytes is refused. A .jpeg is stored as .jpg, the name every route takes.
 // - Storage is attach_files's: the bytes in data/files/<id>, mode 600, with their SHA-256, and a
 //   files row with the uploader. The text is in the file_texts table. Backups and the export carry
 //   both. A download is always an attachment, as for every file (files.ts).
@@ -17,7 +20,8 @@
 //   The image is images/pdftext: Alpine's poppler-utils on the official Alpine image pinned by digest,
 //   run by the image ID recorded when it was built (CIRCLECHAT_PDF_IMAGE). A PDF that can't be read keeps its file, with the reason: too
 //   slow, encrypted, damaged, no text in it (a scan, say), or the reader unavailable. Agents are told
-//   to ask for a text version. No OCR.
+//   to ask for a text version. No OCR. A PDF's pages can also be drawn as pictures, in the same
+//   container (pdfpages.ts). A picture has no text: it shows in the message (taskimages.ts).
 // - Agents read the text with the read_file tool, in chunks; a message with files tells them which
 //   are attached. A service reads it at GET /api/service/files/:id/text (drivenagents.ts).
 // - A message's files are stored before any agent or service hears of the message, so the request a
@@ -32,6 +36,9 @@ import type { Services } from "./services.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { fileTables, filesDir, FileRefusal, safeName, storeBlob, ensureSpace, type StoredFile } from "./files.ts";
 import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
+import { designType, membersOnly, sniffDesign } from "./designfiles.ts";
+import { pictureSize, pictureType } from "./taskimages.ts";
+import { PdfPages } from "./pdfpages.ts";
 
 export const UPLOAD = {
   fileBytes: 10 * 1024 * 1024,
@@ -42,6 +49,8 @@ export const UPLOAD = {
   textBytes: 2 * 1024 * 1024,
   extractSeconds: 30,
   readChars: 100_000,
+  pictureSide: 10_000,
+  picturePixels: 40_000_000,
 };
 
 /**
@@ -51,6 +60,10 @@ export const UPLOAD = {
 export const PDF_IMAGE = process.env.CIRCLECHAT_PDF_IMAGE || "circlechat/pdftext:latest";
 
 export class UploadRefusal extends FileRefusal {}
+/** A zip's text state says why it has none: the server never unpacks it. */
+export const ZIP_NO_TEXT = "it's a zip: download it to see its files";
+/** A picture's text state says how an agent sees it instead. */
+export const PICTURE_NO_TEXT = "it's a picture: look at it with view_file";
 const refuse = (msg: string): never => {
   throw new UploadRefusal(msg);
 };
@@ -69,12 +82,32 @@ export function uploadTables(db: DB): void {
 }
 
 const ext = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? "").toLowerCase();
+/** The types people upload: PDF, .txt and .md, pictures, and the design files (designfiles.ts). */
+const PEOPLE_TYPES = ["pdf", "png", "jpg", "jpeg", "txt", "md", "zip", "json", "css"];
+const TYPES_ONLY = "people upload PDF, PNG, JPEG, .txt, .md, .zip, .json and .css files only";
+/** A picture by its name: a .png or .jpg, the names the image route shows (taskimages.ts). */
+export const isPictureName = (name: string) => ["png", "jpg", "jpeg"].includes(ext(name));
+export type UploadKind = "pdf" | "text" | "zip" | "image";
 
-/** What the bytes are, checked against the name: "pdf" or "text". Throws UploadRefusal with the reason. */
-export function sniff(name: string, data: Buffer): "pdf" | "text" {
+/**
+ * What the bytes are, checked against the name: "pdf", "text", "image" or "zip" (a design zip,
+ * designfiles.ts, as are .json and .css files). Throws UploadRefusal with the reason.
+ */
+export function sniff(name: string, data: Buffer): UploadKind {
   const e = ext(name);
-  if (!["pdf", "txt", "md"].includes(e)) refuse(`${name}: people upload PDF, .txt and .md files only`);
+  if (designType(name)) return sniffDesign(name, data, refuse);
+  if (!["pdf", "txt", "md", "png", "jpg", "jpeg"].includes(e)) refuse(`${name}: ${TYPES_ONLY}`);
   if (!data.length) refuse(`${name} is empty`);
+  if (isPictureName(name)) {
+    const want = e === "png" ? "PNG" : "JPEG";
+    const got = pictureType(data);
+    if (got !== (e === "png" ? "image/png" : "image/jpeg")) refuse(`${name} isn't a ${want}: its bytes ${got ? `are a ${got === "image/png" ? "PNG" : "JPEG"}'s` : "aren't a picture's"}`);
+    const px = pictureSize(data);
+    if (!px || !px.width || !px.height) refuse(`${name} is damaged: its size in pixels can't be read`);
+    if (px!.width > UPLOAD.pictureSide || px!.height > UPLOAD.pictureSide || px!.width * px!.height > UPLOAD.picturePixels)
+      refuse(`${name} is ${px!.width} × ${px!.height} pixels: a picture is at most ${UPLOAD.pictureSide.toLocaleString("en-US")} pixels a side and ${UPLOAD.picturePixels / 1_000_000} million pixels`);
+    return "image";
+  }
   if (e === "pdf") {
     const head = data.subarray(0, 1024).toString("latin1");
     const tail = data.subarray(Math.max(0, data.length - 1024)).toString("latin1");
@@ -103,7 +136,7 @@ export type Runner = (pdf: Buffer) => Promise<RunResult>;
 const SCRIPT = `cat > /tmp/in.pdf && pdfinfo /tmp/in.pdf; echo "==INFO-END $?"; pdftotext -l ${UPLOAD.pdfPages} -enc UTF-8 -q /tmp/in.pdf - ; echo "==TEXT-END $?"`;
 
 /** The container that reads a PDF: no network, 256 MB, one CPU, read-only, no capabilities, nobody, its own name. */
-export function dockerArgs(name: string, image = PDF_IMAGE): string[] {
+export function dockerArgs(name: string, image = PDF_IMAGE, script = SCRIPT): string[] {
   return [
     "run",
     "--rm",
@@ -133,7 +166,7 @@ export function dockerArgs(name: string, image = PDF_IMAGE): string[] {
     "/bin/sh",
     image,
     "-c",
-    SCRIPT,
+    script,
   ];
 }
 
@@ -185,7 +218,8 @@ export function readOutput(r: RunResult): { state: "ok" | "failed"; reason: stri
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  if (!text.replace(/\s/g, "")) return fail("it has no text in it, such as a scan");
+  // a scan's pages can still be drawn as pictures (pdfpages.ts): its page count is kept
+  if (!text.replace(/\s/g, "")) return { ...fail("it has no text in it, such as a scan"), pages, pagesRead: Math.min(pages, UPLOAD.pdfPages) };
   const notes: string[] = [];
   if (pages > UPLOAD.pdfPages) notes.push(`the first ${UPLOAD.pdfPages} of ${pages} pages`);
   if (Buffer.byteLength(text) > UPLOAD.textBytes) {
@@ -206,6 +240,8 @@ export class Uploads {
   readonly deps: UploadDeps;
   /** The process that reads a PDF's text; a test puts a stand-in here. */
   runner: Runner = dockerRunner();
+  /** A PDF's pages drawn as pictures (pdfpages.ts). */
+  readonly pages: PdfPages;
   #queue: string[] = [];
   #busy = false;
   #idle: (() => void)[] = [];
@@ -213,10 +249,12 @@ export class Uploads {
   constructor(deps: UploadDeps) {
     this.deps = deps;
     uploadTables(deps.db);
+    this.pages = new PdfPages(deps);
   }
 
   /** PDFs left pending by a stop are read again. */
   resume(): void {
+    this.pages.sweep(); // the pages of files deleted while the server was stopped
     for (const r of this.deps.db.prepare("SELECT file_id FROM file_texts WHERE state = 'pending' ORDER BY updated_at").all() as any[]) this.#enqueue(r.file_id);
   }
 
@@ -229,7 +267,10 @@ export class Uploads {
     message?: any;
   } {
     const { db, svc } = this.deps;
-    const files = a.files.map((f) => ({ name: safeName(f.name), data: f.data }));
+    // the type first, said plainly; then the name made safe (.css: a design file, designfiles.ts)
+    for (const f of a.files) if (!PEOPLE_TYPES.includes(ext(String(f.name ?? "")))) refuse(`Can't use ${String(f.name ?? "").slice(0, 80)}: ${TYPES_ONLY}`);
+    // a .jpeg is kept as .jpg, the name the image route and every other route take
+    const files = a.files.map((f) => ({ name: safeName(String(f.name ?? "").replace(/\.jpeg$/i, ".jpg"), ["css"]), data: f.data }));
     if (!files.length) refuse("no file to upload");
     if (files.length > UPLOAD.messageFiles) refuse(`at most ${UPLOAD.messageFiles} files at a time`);
     for (const f of files) if (f.data.length > UPLOAD.fileBytes) refuse(`${f.name} is over ${UPLOAD.fileBytes / 1024 / 1024} MB`);
@@ -252,6 +293,8 @@ export class Uploads {
       blobs.forEach((b, k) => {
         ins.run(b.id, a.chatId, messageId, a.taskId ?? "", "", b.name, b.data.length, b.sha256, now(), a.userId);
         if (kinds[k] === "pdf") text.run(b.id, "pending", "", null, null, "", now());
+        else if (kinds[k] === "zip") text.run(b.id, "failed", ZIP_NO_TEXT, null, null, "", now());
+        else if (kinds[k] === "image") return; // a picture has no text: agents look at it with view_file
         else {
           let t = b.data.toString("utf8");
           const cut = Buffer.byteLength(t) > UPLOAD.textBytes;
@@ -267,7 +310,9 @@ export class Uploads {
         authorType: "user",
         authorId: a.userId,
         body,
-        meta: { files: stored.map((s, k) => ({ ...s, userId: a.userId, text: kinds[k] === "pdf" ? "pending" : "ok" })) },
+        meta: {
+          files: stored.map((s, k) => ({ ...s, userId: a.userId, ...(kinds[k] === "image" ? {} : { text: kinds[k] === "pdf" ? "pending" : kinds[k] === "zip" ? "failed" : "ok" }) })),
+        },
         agentText: (body ? body + "\n\n" : "") + attachedLines(stored, kinds),
         stored: (m) => rows(m.id),
       });
@@ -285,6 +330,7 @@ export class Uploads {
     db.prepare("DELETE FROM file_texts WHERE file_id = ?").run(r.id);
     db.prepare("DELETE FROM files WHERE id = ?").run(r.id);
     rmSync(join(filesDir(this.deps.dataDir), r.id), { force: true });
+    this.pages.remove(r.id);
     if (r.message_id) {
       const m = svc.message(r.message_id);
       if (m) svc.updateMessageMeta(m.id, { files: (m.meta?.files ?? []).filter((f: any) => f.id !== r.id) });
@@ -304,6 +350,7 @@ export class Uploads {
         return { state: "ok", reason: "", pages: null, pagesRead: null, text: readFileSync(join(filesDir(this.deps.dataDir), r.id), "utf8") };
       } catch {}
     }
+    if (r && isPictureName(r.name)) return { state: "none", reason: PICTURE_NO_TEXT, pages: null, pagesRead: null, text: "" };
     return { state: "none", reason: "it isn't a text file or a PDF people uploaded", pages: null, pagesRead: null, text: "" };
   }
 
@@ -361,11 +408,19 @@ export class Uploads {
 }
 
 /** The lines an agent gets with a message's files: each file, its id and whether its text is ready. */
-export function attachedLines(files: StoredFile[], kinds: ("pdf" | "text")[]): string {
+export function attachedLines(files: StoredFile[], kinds: UploadKind[]): string {
+  const what = (k: string) =>
+    k === "pdf"
+      ? "a PDF: its text is being read; read it with read_file, or look at a page with view_file"
+      : k === "zip"
+        ? "a zip: it has no text to read here"
+        : k === "image"
+          ? "a picture: look at it with view_file"
+          : "text: read it with read_file";
   return (
     "Attached:\n" +
     files
-      .map((f, k) => `- ${f.name} (${f.id}), ${kinds[k] === "pdf" ? "a PDF: its text is being read; read it with read_file" : "text: read it with read_file"}`)
+      .map((f, k) => `- ${f.name} (${f.id}), ${what(kinds[k])}`)
       .join("\n")
   );
 }
@@ -377,7 +432,8 @@ export function readFileTool(uploads: Uploads): ToolDef {
     name: "read_file",
     category: "core",
     description:
-      "Read a file's text: a PDF, .txt or .md a person attached, or a text file an agent attached, in a chat you are in. " +
+      "Read a file's text: a PDF, .txt, .md, .json or .css a person attached, or a text file an agent attached, in a chat you are in. " +
+      "To look at a picture, or at a PDF's page as a picture, use view_file. " +
       `Returns up to ${UPLOAD.readChars} characters from "from" (0 to start). A PDF that couldn't be read says why: then ask the person for a text version.`,
     inputSchema: {
       type: "object",
@@ -396,6 +452,7 @@ export function readFileTool(uploads: Uploads): ToolDef {
         t = uploads.text(r.id);
       }
       if (t.state === "pending") return `${r.name}: its text is still being read. Try again in a minute.`;
+      if (t.state === "failed" && designType(r.name) === "zip") return `${r.name}: no text to read: ${t.reason}.`;
       if (t.state === "failed")
         return `${r.name}: no text could be read: ${t.reason}. Ask the person who attached it for a text version, as a .txt or .md file.`;
       if (t.state === "none") return `${r.name}: no text to read: ${t.reason}.`;
@@ -416,7 +473,11 @@ export function readFileTool(uploads: Uploads): ToolDef {
 }
 
 // ---------------------------------------------------------------- people's routes
-export function registerUploads(api: Hono<any>, uploads: Uploads, h: { isAdmin: (u: any) => boolean; seesChat: (u: any, chatId: string) => boolean }): void {
+export function registerUploads(
+  api: Hono<any>,
+  uploads: Uploads,
+  h: { isAdmin: (u: any) => boolean; seesChat: (u: any, chatId: string) => boolean; inChat?: (u: any, chatId: string) => boolean },
+): void {
   const { db, svc } = uploads.deps;
   const err = (c: any, status: number, error: string) => c.json({ error }, status);
   const handled = (fn: (c: any) => any) => async (c: any) => {
@@ -493,6 +554,7 @@ export function registerUploads(api: Hono<any>, uploads: Uploads, h: { isAdmin: 
   api.get("/api/files/:id/text", (c) => {
     const r = db.prepare("SELECT * FROM files WHERE id = ?").get(c.req.param("id")) as any;
     if (!r || !h.seesChat(c.get("user"), r.chat_id)) return err(c, 404, "no such file");
+    if (membersOnly(r) && h.inChat && !h.inChat(c.get("user"), r.chat_id)) return err(c, 404, "no such file"); // designfiles.ts
     return c.json(uploads.text(r.id));
   });
 }

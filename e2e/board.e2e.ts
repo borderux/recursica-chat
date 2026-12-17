@@ -109,7 +109,8 @@ test("the board shows every chat's tasks in four columns, from the rail", async 
   assert.equal(await columnOf(page, ids.draft), "progress");
   assert.match(t, /Step 3 of 8/, "the progress line");
   assert.match(t, /Checking/, "a checking task's mark");
-  assert.match(t, /Cancelled/, "a cancelled task's mark");
+  assert.match(t, /Canceled/, "a canceled task's mark");
+  assert.doesNotMatch(t, /Cancelled/, "American English");
   assert.match(t, /Agree on the tone of voice/, "an agents-only chat's task");
   assert.equal(await columnOf(page, ids.old), "", "a done task older than 14 days is left out");
   assert.match(t, /Show all \(1 older\)/);

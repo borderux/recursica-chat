@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A task an agent stopped on a failure: its card says "Stopped", one plain sentence says what went wrong,
-// the full reason sits in its details, and a "Try again" button asks the agent to pick up, so nobody
-// types a command. It never waits in Needs you with an empty answer box.
+// "Why it stopped" gives the full reason under it, and a "Try again" button asks the agent to pick up,
+// so nobody types a command. It never waits in Needs you with an empty answer box.
 //
 // - Storage: one table of its own, never upstream's: task_stopped, one row per task, the latest stop.
 //   Each new stop replaces the row.
 // - PUT /api/service/tasks/:id/stopped, for a task of an agent the service drives (chatIds, as for the
 //   service's comments): { summary, reason?, retry? }.
 //   - summary: one plain sentence for people, 1 to MAX_SUMMARY characters, one line.
-//   - reason: the full reason, for the details, at most MAX_REASON characters.
+//   - reason: the full reason, under the sentence, at most MAX_REASON characters.
 //   - retry: what the agent is asked when a person clicks "Try again", as the message the person would
 //     write without the @mention, such as "map week-plan-20261206", at most MAX_RETRY characters, one
 //     line. Without it, the card has no button.
@@ -16,9 +16,16 @@
 //   cleared, and the row records that status. A done, cancelled or archived task is 409. Answers
 //   { task }, and sends the task event.
 // - The task JSON gains `stopped` (services.ts task()): null, or { summary, reason, retry, at, retried },
-//   `retry` true when the card has a button, `retried` null or { by: { type: "user", id, name }, at }.
-//   It is set only while the task is still at the status the stop set: once its agent moves it on, it's
-//   null.
+//   `retry` true when the card has a button, `retried` always null (kept for older readers). It is set
+//   only while the stop stands: the task still at the status the stop set, and no one has clicked Try
+//   again. Once someone has, or its agent moves it on, it's null, so the card drops "Stopped", its
+//   sentence and "Why it stopped" at once.
+// - And `retrying` (services.ts task()): null, or { by: { type: "user", id, name }, at, waiting } once a
+//   person clicked Try again, until the task is done or cancelled or stops again. `waiting` is true
+//   while the task is still at the status the stop set (To do): the card says "Waiting for <agent>".
+//   Once the agent moves it on (In progress), `waiting` is false and the card only keeps the line
+//   saying who asked. If the agent can't start, it stops the task again (PUT …/stopped), which clears
+//   the click: the card is Stopped again, with the agent's new reason.
 // - POST /api/tasks/:id/retry, for a person who sees the task's chat: posts the stop's `retry` in the
 //   chat as that person, with the agent's @mention, the way a reopen does (taskrules.ts), and records
 //   who and when. The first click counts: a second is 409, so the agent is asked once. Refused, with a
@@ -40,7 +47,15 @@ export interface Stopped {
   reason: string;
   retry: boolean;
   at: number;
-  retried: { by: { type: "user"; id: string; name: string }; at: number } | null;
+  /** Always null: a stop someone asked to try again isn't a stop any more (Retrying). */
+  retried: null;
+}
+
+/** A person clicked Try again: who, when, and whether the task still waits for its agent to start. */
+export interface Retrying {
+  by: { type: "user"; id: string; name: string };
+  at: number;
+  waiting: boolean;
 }
 
 class Refusal extends Error {
@@ -92,18 +107,21 @@ export function parseStop(b: any): { summary: string; reason: string; retry: str
   return { summary, reason, retry };
 }
 
-/** The stop that stands on a task, or null: none, or its agent has moved it on since. */
+/** The stop that stands on a task, or null: none, its agent has moved it on since, or a person asked to try again. */
 export function stoppedOf(db: DB, row: { id: string; status: string }): Stopped | null {
   table(db);
+  const r = db.prepare("SELECT * FROM task_stopped WHERE task_id = ?").get(row.id) as any;
+  if (!r || r.status !== row.status || r.retried_at) return null;
+  return { summary: r.summary, reason: r.reason, retry: !!r.retry, at: r.at, retried: null };
+}
+
+/** A Try again that's under way, or null: none, or the task is done or cancelled since. */
+export function retryingOf(db: DB, row: { id: string; status: string }): Retrying | null {
+  table(db);
+  if (row.status === "done" || row.status === "cancelled") return null;
   const r = db.prepare("SELECT s.*, u.name AS retried_name FROM task_stopped s LEFT JOIN users u ON u.id = s.retried_by WHERE s.task_id = ?").get(row.id) as any;
-  if (!r || r.status !== row.status) return null;
-  return {
-    summary: r.summary,
-    reason: r.reason,
-    retry: !!r.retry,
-    at: r.at,
-    retried: r.retried_by && r.retried_at ? { by: { type: "user", id: r.retried_by, name: r.retried_name ?? "" }, at: r.retried_at } : null,
-  };
+  if (!r?.retried_by || !r.retried_at) return null;
+  return { by: { type: "user", id: r.retried_by, name: r.retried_name ?? "" }, at: r.retried_at, waiting: r.status === row.status };
 }
 
 /** Records a stop: the task to To do, its progress line cleared. The caller sends the task event. */

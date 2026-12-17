@@ -13,8 +13,10 @@ import { ENGINES, agentDirs, dockerfileFor, REPO_ROOT, type ModelProvider } from
 import { attachFilesTool } from "./files.ts";
 import { taskCommentTools } from "./taskcomments.ts";
 import { readFileTool, Uploads } from "./uploads.ts";
+import { viewFileTool } from "./viewfile.ts";
 import { Triggers } from "./triggers.ts";
 import { SlackBridge } from "./bridges/slack.ts";
+import { slackOff, SLACK_OFF } from "./slack.ts";
 import { DrivenAgents } from "./drivenagents.ts";
 
 const execFileP = promisify(execFile);
@@ -74,6 +76,7 @@ export class App {
     this.driven = new DrivenAgents(this); // agents a service drives (drivenagents.ts)
     this.uploads = new Uploads({ db: this.db, svc: this.svc, dataDir: cfg.dataDir }); // people's files (uploads.ts)
     this.gateway.addCoreTool(readFileTool(this.uploads));
+    this.gateway.addCoreTool(viewFileTool(this)); // pictures and PDF pages, through the vision route (viewfile.ts)
     for (const t of taskCommentTools(this)) this.gateway.addCoreTool(t); // task_comments, task_comment (taskcomments.ts)
   }
 
@@ -176,10 +179,12 @@ export class App {
 
   // ---------------------------------------------------------------- bridges
   async startBridges(): Promise<void> {
+    if (slackOff()) return; // CIRCLECHAT_SLACK=off: no bridge starts (slack.ts)
     const rows = this.db.prepare("SELECT * FROM bridges WHERE enabled = 1 AND kind = 'slack'").all() as any[];
     for (const r of rows) await this.startBridge(r.id).catch(() => {});
   }
   async startBridge(bid: string): Promise<void> {
+    if (slackOff()) throw new Error(SLACK_OFF);
     const r = this.db.prepare("SELECT * FROM bridges WHERE id = ?").get(bid) as any;
     if (!r) throw new Error("no such bridge");
     this.bridges.get(bid)?.stop();

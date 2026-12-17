@@ -14,7 +14,8 @@
 // Otherwise it removes, in one transaction, the account with its sessions, username, look, photo,
 // verified domain, work roles and deactivated record, and its chat memberships and read marks, and prints what it removed. Records
 // that only name it as who did something to someone else (who made a chat or an agent, who
-// deactivated someone) keep the id, as history.
+// deactivated someone) keep the id, as history. The audit log (auditlog.ts) gains a member_deleted
+// row, in the same transaction, with the account's name and username as they were.
 import type { DB } from "./db.ts";
 import { deactivationTables } from "./deactivate.ts";
 import { profileTables } from "./profile.ts";
@@ -22,6 +23,7 @@ import { fileTables } from "./files.ts";
 import { verifiedDomainTables } from "./verifieddomain.ts";
 import { workRolesTables } from "./workroles.ts";
 import { deletePersonRefusal } from "./archiveonly.ts";
+import { cliWho, personWho, recordAudit } from "./auditlog.ts";
 
 export class DeleteRefusal extends Error {}
 
@@ -67,6 +69,7 @@ export function deletePerson(db: DB, rawEmail: string): string[] {
   db.exec("BEGIN");
   try {
     const handle = (db.prepare("SELECT handle FROM user_handles WHERE user_id = ?").get(u.id) as any)?.handle;
+    const who = personWho(db, u.id)!; // read before the rows go
     del("sessions", "DELETE FROM sessions WHERE user_id = ?");
     del(handle ? `username @${handle}` : "username", "DELETE FROM user_handles WHERE user_id = ?");
     del("look", "DELETE FROM user_looks WHERE user_id = ?");
@@ -77,6 +80,7 @@ export function deletePerson(db: DB, rawEmail: string): string[] {
     del("chat memberships", "DELETE FROM chat_members WHERE member_type = 'user' AND member_id = ?");
     del("read marks", "DELETE FROM chat_reads WHERE user_id = ?");
     del("account", "DELETE FROM users WHERE id = ?");
+    recordAudit(db, cliWho(), "member_deleted", who, { removed });
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");

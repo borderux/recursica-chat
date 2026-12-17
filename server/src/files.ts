@@ -124,7 +124,7 @@ const fail = (msg: string): never => {
 const ext = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? "").toLowerCase();
 
 /** A file name that is safe to store and to offer: a base name of allowed characters with an allowed type. */
-export function safeName(raw: unknown): string {
+export function safeName(raw: unknown, extra: readonly string[] = []): string {
   const base = String(raw ?? "")
     .split(/[/\\]/)
     .pop()!
@@ -134,9 +134,9 @@ export function safeName(raw: unknown): string {
     .replace(/-{2,}/g, "-")
     .trim();
   const e = ext(base);
-  if (!base || base.startsWith(".") || !e || !TYPES[e])
+  if (!base || base.startsWith(".") || !e || !(TYPES[e] || extra.includes(e)))
     fail(
-      `"${String(raw ?? "").slice(0, 80)}" needs a name ending in ${Object.keys(TYPES)
+      `"${String(raw ?? "").slice(0, 80)}" needs a name ending in ${[...Object.keys(TYPES), ...extra]
         .map((t) => "." + t)
         .join(", ")}`,
     );
@@ -634,10 +634,17 @@ export function fileDownload(c: any, dataDir: string, r: any) {
   });
 }
 
-export function registerFiles(api: Hono<any>, db: DB, dataDir: string, sees: (user: any, chatId: string) => boolean): void {
+export function registerFiles(
+  api: Hono<any>,
+  db: DB,
+  dataDir: string,
+  sees: (user: any, chatId: string) => boolean,
+  /** a narrower rule for some files, such as people's design uploads (designfiles.ts) */
+  readable: (user: any, r: any) => boolean = () => true,
+): void {
   fileTables(db);
   sweepFiles(db, dataDir);
-  const visible = (c: any, rows: any[]) => rows.filter((r) => sees(c.get("user"), r.chat_id));
+  const visible = (c: any, rows: any[]) => rows.filter((r) => sees(c.get("user"), r.chat_id) && readable(c.get("user"), r));
   const out = fileJson;
 
   // the files on tasks the person can see, or on one task, or in one chat
@@ -653,7 +660,7 @@ export function registerFiles(api: Hono<any>, db: DB, dataDir: string, sees: (us
 
   api.get("/api/files/:id", (c) => {
     const r = db.prepare("SELECT * FROM files WHERE id = ?").get(c.req.param("id")) as any;
-    if (!r || !sees(c.get("user"), r.chat_id)) return c.json({ error: "no such file" }, 404);
+    if (!r || !sees(c.get("user"), r.chat_id) || !readable(c.get("user"), r)) return c.json({ error: "no such file" }, 404);
     return fileDownload(c, dataDir, r);
   });
 }

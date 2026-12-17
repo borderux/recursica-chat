@@ -94,6 +94,27 @@ test("a question card: its title, descriptions, the recommended choice and its r
   }
 });
 
+test("a question's details: kept with its lines, given back on the question; refused too long, as other than text, or without choices", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const details = "Check score 0.67. Rule: example-rule-loader.\nWhere: example-screen, line 12.";
+    const r = await s.ask({ body: "Does the list show that it's loading?", choices: CHOICES, title: "Does the list show that it's loading?", details: `  ${details}\r\n` });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal(r.json.comment.details, details, "trimmed, its lines kept");
+    assert.equal((await s.ask({ body: "Which?", choices: CHOICES })).json.comment.details, undefined, "none given, none shown");
+    assert.equal((await s.ask({ body: "Which?", choices: CHOICES, details: "   " })).json.comment.details, undefined, "blank is none");
+    for (const [why, body] of [
+      ["details too long", { body: "Which?", choices: CHOICES, details: "d".repeat(1001) }],
+      ["details as other than text", { body: "Which?", choices: CHOICES, details: 3 }],
+      ["details without choices", { body: "A plain comment.", details: "x" }],
+    ] as [string, unknown][])
+      assert.equal((await s.ask(body)).status, 400, why);
+  } finally {
+    await h.close();
+  }
+});
+
 test("an answer in the person's own words: stored as the answer, the first counts, and the task moves on", async () => {
   const h = await startApp();
   try {
@@ -148,10 +169,10 @@ test("who finished a task: the person who approved it, the agent that finished i
     h.app.svc.updateTask(mine.id, { status: "done" });
     assert.equal(h.app.svc.task(mine.id).finished, null);
 
-    assert.equal(finishedWords({ how: "approved", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-a"), "Approved by @person-a");
+    assert.equal(finishedWords({ how: "approved", by: { type: "user", id: "u", name: "x" }, at: 0 }, "Person A"), "Approved by Person A");
     assert.equal(finishedWords({ how: "done", by: { type: "agent", id: "a", name: "Designer" }, at: 0 }, "Designer"), "Done by Designer");
-    assert.equal(finishedWords({ how: "cancelled", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-b"), "Canceled by @person-b");
-    assert.equal(finishedWords({ how: "answered", by: { type: "user", id: "u", name: "x" }, at: 0 }, "@person-b"), "Answered by @person-b");
+    assert.equal(finishedWords({ how: "cancelled", by: { type: "user", id: "u", name: "x" }, at: 0 }, "Person B"), "Canceled by Person B");
+    assert.equal(finishedWords({ how: "answered", by: { type: "user", id: "u", name: "x" }, at: 0 }, "Person B"), "Answered by Person B");
   } finally {
     await h.close();
   }

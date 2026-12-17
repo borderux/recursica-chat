@@ -12,13 +12,14 @@ import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { FileChips, TaskAttach, useTaskFiles } from "../ui/files.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
 import { personMoves, statusChoices } from "../taskrules.ts";
+import { planWord } from "../planword.ts";
 
 const SECTIONS: [string, Task["status"][]][] = [
   ["Needs you", ["needs_you"]],
   ["In progress", ["working", "checking"]],
   ["To do", ["todo"]],
   ["Done", ["done"]],
-  ["Cancelled", ["cancelled"]],
+  ["Canceled", ["cancelled"]],
 ];
 const finished = (t: Task) => t.status === "done" || t.status === "cancelled";
 
@@ -157,7 +158,7 @@ export function TasksScreen({ chatId }: { chatId?: string }) {
                     Add
                   </button>
                 </form>
-                {mine.length === 0 && <Empty icon="check">No tasks here yet. Agents add them when they post a plan.</Empty>}
+                {mine.length === 0 && <Empty icon="check">No tasks here yet. Agents add them when they post a {planWord}.</Empty>}
                 {SECTIONS.map(([label, statuses]) => {
                   const list = mine.filter((t) => statuses.includes(t.status));
                   if (!list.length) return null;
@@ -228,11 +229,11 @@ function ArchivedTasks({ list, onRestore }: { list: Task[]; onRestore: (path: st
       {plans.map((p) => (
         <div key={p || "none"}>
           <div className="sect row" style={{ alignItems: "center" }}>
-            <span className="grow">{p ? "A plan's tasks" : "Tasks"}</span>
+            <span className="grow">{p ? `A ${planWord}'s tasks` : "Tasks"}</span>
             {p && (
               <button className="btn sm ghost" onClick={() => onRestore(`/api/plans/${p}`, true)}>
                 <Icon n="refresh" size="sm" />
-                Restore the plan
+                Restore the {planWord}
               </button>
             )}
           </div>

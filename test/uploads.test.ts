@@ -79,8 +79,8 @@ test("a file is what its bytes say, never its name", () => {
   assert.throws(() => sniff("notes.txt", pdf("ok").subarray(0, 8).fill(0, 5)), /isn't text: it has a NUL byte/);
   assert.throws(() => sniff("notes.txt", Buffer.from([0xc3, 0x28])), /isn't UTF-8 text/);
   assert.throws(() => sniff("notes.txt", Buffer.alloc(0)), /is empty/);
-  assert.throws(() => sniff("tool.exe", Buffer.from("MZ")), /people upload PDF, \.txt and \.md files only/);
-  assert.throws(() => sniff("page.html", Buffer.from("<script>")), /PDF, \.txt and \.md files only/);
+  assert.throws(() => sniff("tool.exe", Buffer.from("MZ")), /people upload PDF, PNG, JPEG, \.txt, \.md, \.zip, \.json and \.css files only/);
+  assert.throws(() => sniff("page.html", Buffer.from("<script>")), /PDF, PNG, JPEG, \.txt, \.md, \.zip, \.json and \.css files only/);
 });
 
 test("the reader's output: the text, or one reason there is none", () => {
@@ -156,7 +156,7 @@ test("a person uploads to a message: checked, stored like attach_files, the agen
     const d = db.prepare("SELECT text FROM service_requests WHERE agent_id = ? ORDER BY created_at DESC LIMIT 1").get(designer.id) as any;
     assert.match(
       d.text,
-      /^The brief and personas for the study\.\n\nAttached:\n- brief\.pdf \(f_[\w-]+\), a PDF: its text is being read; read it with read_file\n- personas\.md \(f_[\w-]+\), text: read it with read_file$/,
+      /^The brief and personas for the study\.\n\nAttached:\n- brief\.pdf \(f_[\w-]+\), a PDF: its text is being read; read it with read_file, or look at a page with view_file\n- personas\.md \(f_[\w-]+\), text: read it with read_file$/,
     );
 
     await h.app.uploads.idle();

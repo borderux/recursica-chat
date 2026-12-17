@@ -79,7 +79,7 @@ test("the plan menu: groups newest first with their plans, then the plans in non
   assert.equal(planMenuLabel({ group: "", plan: "p2" }, menu), "Review · reviewer · t2");
   assert.equal(planMenuLabel({ group: "", plan: "p_gone" }, menu), PLAN_MENU_TEXT.missing);
   assert.equal(filterCount(readQuery("?group=pg_new")), 1);
-  assert.deepEqual(NO_FILTERS, { agent: "", chat: "", person: "", plan: "", group: "" });
+  assert.deepEqual(NO_FILTERS, { agent: "", chat: "", person: "", plan: "", group: "", column: "" });
 });
 
 test("the word people see lives in one module, and the menu's text comes from it", () => {

@@ -390,7 +390,7 @@ export function presetConfig(p: AppPreset, input: Record<string, unknown>, secre
   }
   for (const k of p.baseUrl.match(/\{(\w+)\}/g) ?? []) {
     const key = k.slice(1, -1);
-    if (!vals[key]) throw new Error(p.id === "mailchimp" ? "That API key should end with its data centre, like -us21" : `missing ${key}`);
+    if (!vals[key]) throw new Error(p.id === "mailchimp" ? "That API key should end with its data center, like -us21" : `missing ${key}`);
     if (!/^[a-z0-9-]+$/i.test(vals[key])) throw new Error(`${key} doesn't look right`);
   }
   const cfg: Record<string, any> = {

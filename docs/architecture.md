@@ -75,8 +75,10 @@ flowchart LR
 | Hosting | `server/src/hosting.ts` | Proxy trust, the seed file, export, erase, the Docker bridge address, hosted sign-in. |
 | People | `server/src/deactivate.ts` | Deactivating and reactivating a person: no sign-in by any way, sessions ended at once, messages kept. |
 | Files | `server/src/files.ts` | `attach_files`, the server's copy of each attached file, the download route. |
-| Uploads | `server/src/uploads.ts` | People's PDF, `.txt` and `.md` uploads, the PDF text reader's container, `read_file`, deleting an upload. |
-| CLI | `server/src/cli.ts` | `export`, `backup`, `state`, `set-password-hash`, and the root-only `session` and `end-sessions` (`clisession.ts`), `set-provider` and `provider-key-hash` (`cliprovider.ts`), `manage`, `unmanage`, `agent-get`, `agent-set` and `agent-models` (`managed.ts`). |
+| Uploads | `server/src/uploads.ts` | People's PDF, picture, `.txt` and `.md` uploads, the PDF text reader's container, `read_file`, deleting an upload. |
+| PDF pages | `server/src/pdfpages.ts` | A PDF's page drawn as a PNG in the PDF reader's container, kept with the file; the service route for it. |
+| Looking at files | `server/src/viewfile.ts` | `view_file`: a picture or a PDF's page sent to the agent's own provider's vision route. |
+| CLI | `server/src/cli.ts` | `export`, `backup`, `state`, `set-password-hash`, and the root-only `session` and `end-sessions` (`clisession.ts`), `password-key` (`passwordkeys.ts`), `set-provider` and `provider-key-hash` (`cliprovider.ts`), `manage`, `unmanage`, `agent-get`, `agent-set` and `agent-models` (`managed.ts`). |
 | Crypto | `server/src/crypto.ts` | scrypt passwords, the AES-256-GCM vault, ids, HMAC. |
 | Web app | `web/` | React and Vite. Talks to the API and the websocket. |
 | Desktop app | `desktop/` | A thin Electron shell around your server, with native notifications and a Dock badge. |

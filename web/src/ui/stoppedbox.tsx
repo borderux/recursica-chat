@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// A task its agent stopped on a failure (the server: server/src/taskstopped.ts): in its window, a box
-// that says "Stopped" and, in one plain sentence, what went wrong, with a "Try again" button that asks
-// the agent to pick up in the chat, the first click only; on its Board card, a "Stopped" mark. The full
-// reason sits in the window's details.
+// A task its agent stopped on a failure (the server: server/src/taskstopped.ts): in its window, a red box
+// that says "Stopped", in one plain sentence what went wrong, then "Why it stopped" and the full reason,
+// with a "Try again" button that asks the agent to pick up in the chat, the first click only. On its
+// Board card, the same red box without the button, its reason cut to a few lines (the window has it all).
+// Once someone clicks Try again, the stop is gone at once: no "Stopped", no sentence, no reason. The
+// window says who asked the agent to try again, by name, and "Waiting for <agent>" until the agent
+// starts; the Board card says "Waiting for <agent>". When the agent starts, the task is In progress and
+// the window keeps only the line saying who asked. If the agent can't start, it stops the task again, with its reason.
 import { useState } from "react";
 import { api, ApiError, type Task } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { LocalTime } from "./localtime.tsx";
+import { usePersonName } from "./answersentence.tsx";
 import "../stopped.css";
 
 export function StoppedBox({ t, name }: { t: Task; name: string }) {
-  const { fail, who } = useStore();
+  const { fail } = useStore();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
   const s = t.stopped;
@@ -27,18 +32,13 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
     <section className="bt-stopped" aria-label="Stopped" data-stopped={t.id}>
       <div className="bt-h">Stopped</div>
       <p className="bt-stopped-why">{s.summary}</p>
-      {s.retried ? (
-        <p className="small bt-stopped-state" aria-live="polite">
-          {who(s.retried.by.id)} asked {name} to try again, <LocalTime ms={s.retried.at} iso={new Date(s.retried.at).toISOString()} kind="time" />.
-        </p>
-      ) : (
-        s.retry && (
-          <div>
-            <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={retry}>
-              Try again
-            </button>
-          </div>
-        )
+      {s.reason && <StopReason id={`bt-stop-reason-${t.id}`} reason={s.reason} />}
+      {s.retry && (
+        <div>
+          <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={retry}>
+            Try again
+          </button>
+        </div>
       )}
       {refused && (
         <p className="small bt-refused" role="alert">
@@ -49,12 +49,53 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
   );
 }
 
-/** The mark on a Board card while its agent's stop stands. */
-export function StoppedMark({ t }: { t: Task }) {
-  if (!t.stopped) return null;
+/**
+ * After a Try again: who asked, and when; while the agent hasn't started yet, "Waiting for <agent>".
+ * In the window, in place of the stopped box.
+ */
+export function RetryingBox({ t, name }: { t: Task; name: string }) {
+  const nameOf = usePersonName();
+  const r = t.retrying;
+  if (!r) return null;
   return (
-    <span className="status stopped-mark" title={t.stopped.summary}>
-      Stopped
-    </span>
+    <section className={r.waiting ? "bt-retrying bt-retrying-waiting" : "bt-retrying"} aria-label={r.waiting ? `Waiting for ${name}` : "Try again"} data-retrying={t.id}>
+      {r.waiting && <div className="bt-h">Waiting for {name}</div>}
+      <p className="small bt-stopped-state" aria-live="polite">
+        {nameOf(r.by)} asked {name} to try again, <LocalTime ms={r.at} iso={new Date(r.at).toISOString()} kind="time" />.
+      </p>
+    </section>
+  );
+}
+
+/** The mark on a Board card after a Try again, until the agent starts: "Waiting for <agent>". */
+export function WaitingMark({ t, name }: { t: Task; name: string }) {
+  if (t.stopped || !t.retrying?.waiting) return null;
+  return <span className="status waiting">Waiting for {name}</span>;
+}
+
+/** "Why it stopped" and the full reason, under the sentence, in the red box; `short` cuts it to a few lines. */
+function StopReason({ id, reason, short }: { id: string; reason: string; short?: boolean }) {
+  return (
+    <div className="bt-stopped-reason" role="group" aria-labelledby={id}>
+      <div className="bt-stopped-label" id={id}>
+        Why it stopped
+      </div>
+      <p className={short ? "bt-reason bt-reason-short" : "bt-reason"} title={short ? reason : undefined}>
+        {reason}
+      </p>
+    </div>
+  );
+}
+
+/** On a Board card while its agent's stop stands: the red box, with its sentence and its reason, cut short. */
+export function StoppedMark({ t }: { t: Task }) {
+  const s = t.stopped;
+  if (!s) return null;
+  return (
+    <div className="bt-stopped board-stopped" data-stopped-card={t.id}>
+      <div className="bt-h">Stopped</div>
+      <p className="bt-stopped-why">{s.summary}</p>
+      {s.reason && <StopReason id={`board-stop-reason-${t.id}`} reason={s.reason} short />}
+    </div>
   );
 }

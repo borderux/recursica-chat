@@ -19,3 +19,4 @@
 .voice-ctl .linkbtn:disabled { opacity: .5; cursor: default; }
 .voice-note > .av { --s: 28px; }
 .voice-note .bub { font-size: 13.5px; padding: 6px 12px; color: var(--ink-2); }
+.voice-answer-rows { margin: 6px 0 0 6px; }

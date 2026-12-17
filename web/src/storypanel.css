@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The Story panel beside a chat (ui/storypanel.tsx): a drawer like the chat's Info, and the highlight on
+   the message a click jumps to. */
+.main:has(> .story-p) { grid-template-columns: 340px minmax(0, 1fr) 360px; }
+@media (max-width: 1250px) { .main:has(> .story-p) { grid-template-columns: 300px minmax(0, 1fr) 320px; } }
+.story-p { background: var(--surface); gap: 0; padding: 0; min-height: 0; }
+.story-head { display: flex; align-items: flex-start; gap: 8px; padding: 16px 12px 12px 20px; border-bottom: 1px solid var(--line); }
+.story-head > div { flex: 1; min-width: 0; }
+.story-head h3 { font-size: 17px; font-weight: 600; line-height: 1.2; margin-bottom: 2px; }
+.story-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px 20px; display: flex; flex-direction: column; gap: 2px; }
+.story-note { padding: 8px 10px; }
+.story-item { border-radius: 16px; padding: 2px 8px 8px; cursor: pointer; transition: background .15s; }
+.story-item:hover { background: var(--bg); }
+.story-item.on { background: var(--accent-soft); }
+.story-item .m { max-width: 100%; }
+.story-item .voice-status .bub { min-width: 0; }
+.story-item .m > .av { cursor: pointer; }
+.story-btn.on { background: var(--accent-soft); color: var(--accent); }
+
+/* the message a story item jumps to, in the chat */
+.voice-status.story-flash .bub { animation: story-flash 2.4s ease-out; }
+@keyframes story-flash {
+  0%, 35% { box-shadow: 0 0 0 3px var(--accent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .voice-status.story-flash .bub { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
