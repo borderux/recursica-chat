@@ -83,6 +83,8 @@ export interface AgentStatus {
 }
 export interface Agent {
   id: string;
+  /** its permanent key, or null (server/src/agentkeys.ts) */
+  key?: string | null;
   handle: string;
   name: string;
   roleTitle: string;
@@ -99,7 +101,7 @@ export interface Agent {
   createdAt: number;
   status: AgentStatus;
   monthCostMicros: number;
-  /** its name, job (roleTitle), instructions, model, autonomy, sandbox and budget come from a repository (server/src/managed.ts) */
+  /** its job (roleTitle), instructions, model, autonomy, sandbox and budget come from a repository (server/src/managed.ts) */
   managed?: boolean;
   /** suggestions an empty chat with the agent shows; none means the generic ones (server/src/starters.ts) */
   starters?: string[];
@@ -118,6 +120,8 @@ export interface Message {
   body: string;
   meta: Record<string, any>;
   ts: number;
+  /** the agent each @mention named when it was sent, by the handle as typed (server/src/agentkeys.ts) */
+  mentioned?: Record<string, string>;
 }
 export interface Chat {
   id: string;
@@ -265,6 +269,7 @@ export type BusEvent =
   | { type: "memory"; memory: Memory }
   | { type: "chat"; chat: Chat }
   | { type: "delivery"; delivery: Delivery }
+  | { type: "agent_renamed"; agentId: string; name: string; handle: string }
   | { type: "person"; userId: string; deactivated: boolean }
   | { type: "plan_group"; chatId: string; groupId: string }
   | { type: "plan_group_naming"; userId: string; naming: PlanGroupNaming };

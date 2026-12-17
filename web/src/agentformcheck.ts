@@ -3,6 +3,7 @@
 // before Save, apart from React so the tests can reach it. Each check names the field it belongs to, so
 // the form can say what's missing next to it and keep the dialog open. The server checks again
 // (server/src/api.ts: POST /api/agents, PUT /api/providers/:id); its refusal is shown the same way.
+import { handleFor } from "./agentname.ts";
 
 /** Field name to the message shown next to it. Empty when Save can go ahead. */
 export type Problems<K extends string> = Partial<Record<K, string>>;
@@ -73,12 +74,15 @@ export interface EngineState {
 }
 
 /**
- * What stops the add-an-agent form's Save. `taken`: handles already in use. `engine`: the picked
- * engine, when the list has loaded. `canInstall`: the person may install engines (an admin).
+ * What stops the add-an-agent form's Save. `taken`: handles already in use. `names`: the other
+ * agents' names, since two names that give the same mention are refused. `engine`: the picked engine,
+ * when the list has loaded. `canInstall`: the person may install engines (an admin).
  */
-export function agentProblems(f: AgentDraft, opts: { taken?: string[]; engine?: EngineState; canInstall?: boolean } = {}): Problems<"name" | "handle" | "engine"> {
+export function agentProblems(f: AgentDraft, opts: { taken?: string[]; names?: string[]; engine?: EngineState; canInstall?: boolean } = {}): Problems<"name" | "handle" | "engine"> {
   const out: Problems<"name" | "handle" | "engine"> = {};
   if (!f.name.trim()) out.name = "Enter a name.";
+  const same = /^[a-z]/.test(handleFor(f.name)) && opts.names?.find((n) => handleFor(n) === handleFor(f.name));
+  if (same) out.name = `Another agent is named ${same}. Pick another name.`;
   const h = f.handle;
   if (!h) {
     if (f.name.trim()) out.handle = "Pick a handle. Use letters, numbers, - or _.";
