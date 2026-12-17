@@ -56,7 +56,7 @@ docs/                these pages and the README screenshots
 | `npm run desktop` | Starts the desktop app. |
 | `node tools/screenshots.ts [outDir]` | Retakes the README screenshots. Run `npm run build` first. |
 
-CI runs `tsc -p server`, `npm test`, `tsc -p web` and `npm run build` on every push and pull request. Its `browser` job runs three of the browser tests in Chrome: `agent-page`, `task-comments` and `task-questions`.
+CI runs `tsc -p server`, `npm test`, `tsc -p web` and `npm run build` on every push and pull request. Its `browser` job runs four of the browser tests in Chrome: `agent-page`, `board`, `task-comments` and `task-questions`.
 
 ### Hot reload for the web app
 
