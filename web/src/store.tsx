@@ -163,6 +163,7 @@ export function StoreProvider(props: { me: User; workspace: string; version: str
   const chatReload = useRef<number | undefined>(undefined);
   useBus((e) => {
     if (e.type === "agent_status") setAgents((list) => list.map((a) => (a.id === e.agentId ? { ...a, status: e.status } : a)));
+    if (e.type === "agent_renamed") setAgents((list) => list.map((a) => (a.id === e.agentId ? { ...a, name: e.name, handle: e.handle } : a)));
     if (e.type === "person") reloadUsers().catch(() => {});
     if (e.type === "approval") {
       setPending((list) => {
@@ -174,7 +175,7 @@ export function StoreProvider(props: { me: User; workspace: string; version: str
         notify(a ? `${a.name} needs your OK` : "An agent needs your OK", e.approval.title, () => go(`/needs/${e.approval.id}`));
       }
     }
-    if (e.type === "message" || e.type === "chat") {
+    if (e.type === "message" || e.type === "chat" || e.type === "agent_renamed") {
       clearTimeout(chatReload.current);
       chatReload.current = window.setTimeout(() => reloadChats().catch(() => {}), 250);
     }

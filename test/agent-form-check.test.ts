@@ -54,6 +54,7 @@ test("add an agent: name, handle and engine are named next to their fields", () 
     assert.equal(agentProblems({ name: "Designer", handle: h, engine: "e" }).handle, "The handle must start with a letter and be 2 to 30 characters.", h);
   assert.equal(agentProblems({ name: "All", handle: "all", engine: "e" }).handle, "@all is kept for mentioning every agent. Pick another handle.");
   assert.equal(agentProblems({ name: "Designer", handle: "designer", engine: "e" }, { taken: ["designer"] }).handle, "@designer is taken. Pick another handle.");
+  assert.equal(agentProblems({ name: "kit two", handle: "kit3", engine: "e" }, { names: ["Writer", "Kit-Two"] }).name, "Another agent is named Kit-Two. Pick another name.");
   assert.deepEqual(agentProblems({ name: "Designer", handle: "designer", engine: "" }), { engine: "Pick an engine." });
   const off = { ...ready, installed: false };
   assert.equal(agentProblems({ name: "Designer", handle: "designer", engine: off.id }, { engine: off, canInstall: true }).engine, "Install Example first, or pick another engine.");

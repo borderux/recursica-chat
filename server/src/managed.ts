@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Managed agents: agents whose settings come from a repository, set on the server by its operator.
+// <agent> is the agent's handle or its permanent key (agentkeys.ts).
 //
-//   sudo node server/src/cli.ts manage <handle>               marks the agent managed
-//   sudo node server/src/cli.ts unmanage <handle>             makes the agent editable again
-//   sudo node server/src/cli.ts agent-get <handle>            prints the managed settings as JSON
-//   sudo node server/src/cli.ts agent-set <handle> [--check]  sets them from JSON on stdin
+//   sudo node server/src/cli.ts manage <agent>                marks the agent managed
+//   sudo node server/src/cli.ts unmanage <agent>              makes the agent editable again
+//   sudo node server/src/cli.ts agent-get <agent>             prints the managed settings as JSON
+//   sudo node server/src/cli.ts agent-set <agent> [--check]   sets them from JSON on stdin
 //   sudo node server/src/cli.ts agent-models                  prints each agent's handle and model
+//   sudo node server/src/cli.ts agent-key <agent> <key>       sets its permanent key, once (agentnames.ts)
 //
 // The name is the one people see in the chat, such as "Ada", and roleTitle is the agent's job, such as
 // "Researcher": the chat shows "Ada (Researcher)" over the agent's messages, and the job as the name's
-// tooltip elsewhere (web/src/agentname.ts). The handle never changes here. Each is checked as the API
-// checks it, but one over the limit is refused, not cut.
+// tooltip elsewhere (web/src/agentname.ts). Each is checked as the API checks it, but one over the limit
+// is refused, not cut.
+//
+// The name is people's to change: an admin renames any agent on its page, a managed one too, and its
+// handle follows (agentnames.ts). So agent-set takes a name only while the agent isn't managed yet, with
+// no other setting, and the handle follows even when the name is the same. Once it is managed, agent-set leaves the name as it is and says so on stderr.
 //
 // agent-set also takes "starters", the suggestions an empty chat with the agent shows (starters.ts).
 // The API returns them and changes them for no one, so they need no refusal.
 //
 // - Only root may run these, like `session` (clisession.ts).
-// - For a managed agent, the API refuses a change to any of MANAGED_FIELDS from every session, the
-//   owner's included, and the web app shows them read-only. The CLI is the one way to change them.
+// - For a managed agent, the API refuses a change to any of MANAGED_FIELDS but the name from every
+//   session, the owner's included, and the web app shows them read-only. The CLI is the one way to change them.
 // - manage, unmanage and an agent-set that changes something each add an agent_settings_changed row
 //   to the audit log (auditlog.ts); --check adds none.
 // - agent-set changes only a managed agent, and only the fields that differ. It refuses a model that
@@ -27,6 +33,8 @@ import { createHash } from "node:crypto";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import { parseStarters, setStarters, startersOf } from "./starters.ts";
+import { agentNamed, keyOf } from "./agentkeys.ts";
+import { handleFor, nameRefusal, renameAgent } from "./agentnames.ts";
 import { agentSettings, agentWho, cliWho, recordAudit, settingsDetail } from "./auditlog.ts";
 
 /** The settings a managed agent's repository owns, by their names in the API. */
@@ -55,10 +63,10 @@ export function managedSince(db: DB, agentId: string): number | null {
   return r ? r.since : null;
 }
 
-/** Why the API refuses this change, or null. Refuses any managed field on a managed agent. */
+/** Why the API refuses this change, or null. Refuses any managed field but the name on a managed agent. */
 export function managedRefusal(db: DB, agentId: string, body: Record<string, unknown>): string | null {
   if (managedSince(db, agentId) === null) return null;
-  const hit = MANAGED_FIELDS.filter((f) => body[f] !== undefined);
+  const hit = MANAGED_FIELDS.filter((f) => f !== "name" && body[f] !== undefined);
   return hit.length ? `This agent is managed: the repository sets its ${hit.join(", ")}, which can't be changed here.` : null;
 }
 
@@ -66,8 +74,8 @@ function agentRow(db: DB, handle: string): any {
   const h = String(handle ?? "")
     .replace(/^@/, "")
     .toLowerCase();
-  if (!h) throw new Error("give an agent's handle");
-  const r = db.prepare("SELECT * FROM agents WHERE handle = ? AND archived = 0").get(h);
+  if (!h) throw new Error("give an agent's handle or key");
+  const r = agentNamed(db, h);
   if (!r) throw new Error(`no agent @${h}`);
   return r;
 }
@@ -90,6 +98,7 @@ export function agentGet(db: DB, handle: string): Record<string, unknown> {
   const a = agentRow(db, handle);
   return {
     handle: a.handle,
+    key: keyOf(db, a.id),
     name: a.name,
     roleTitle: a.role_title,
     managed: managedSince(db, a.id) !== null,
@@ -157,11 +166,21 @@ export function parseSettings(text: string, providerIds: string[]): Settings {
   return out;
 }
 
-/** Sets the fields that differ on a managed agent. Returns the names of the fields that changed. */
-export function agentSet(db: DB, handle: string, settings: Settings, { check = false } = {}): (Field | "starters")[] {
+/**
+ * Sets the fields that differ on a managed agent, or the name alone on one that isn't managed yet.
+ * Returns the names of the fields that changed. `say` hears that a managed agent's name was left alone.
+ */
+export function agentSet(db: DB, handle: string, settings: Settings, { check = false, say = (_line: string) => {} } = {}): (Field | "starters")[] {
   const a = agentRow(db, handle);
-  if (managedSince(db, a.id) === null) throw new Error(`@${a.handle} is not managed. Mark it first: cli.ts manage ${a.handle}`);
-  const { starters, ...fields } = settings;
+  const { starters, name, ...fields } = settings;
+  if (managedSince(db, a.id) === null) {
+    if (name === undefined || Object.keys(settings).length > 1) throw new Error(`@${a.handle} is not managed. Mark it first: cli.ts manage ${a.handle}`);
+    if (name === a.name && a.handle === handleFor(a.name)) return [];
+    const refused = nameRefusal(db, String(name), a.id);
+    if (refused) throw new Error(refused);
+    return check || renameAgent(db, a.id, String(name), cliWho(), { follow: true }) ? ["name"] : [];
+  }
+  if (name !== undefined) say(`@${a.handle} is managed, so its name was left as it is: an admin renames it on its page.`);
   const changed = (Object.keys(fields) as Field[]).filter((f) => a[COLUMN[f]] !== fields[f]);
   const before = { ...agentSettings(db, a.id), starters: startersOf(db, a.id) };
   if (changed.length && !check)

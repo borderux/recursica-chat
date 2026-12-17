@@ -75,11 +75,12 @@ flowchart LR
 | Hosting | `server/src/hosting.ts` | Proxy trust, the seed file, export, erase, the Docker bridge address, hosted sign-in. |
 | People | `server/src/deactivate.ts` | Deactivating and reactivating a person: no sign-in by any way, sessions ended at once, messages kept. |
 | Files | `server/src/attachfiles.ts` | `attach_files`, the server's copy of each attached file, the download route. |
+| Agents' names and keys | `server/src/agentnames.ts`, `server/src/agentkeys.ts` | Renaming an agent and its mention, its permanent key, its past handles, and the agent each mention in a message named. |
 | Shared tables | `server/src/sharedtables.ts` | The `files` and `task_comments` tables, in a shape upstream CircleChat's code can use too. The version from before this file runs on them as they are, so going back needs no change to the database. |
 | Uploads | `server/src/uploads.ts` | People's PDF, picture, `.txt` and `.md` uploads, the PDF text reader's container, `read_file`, deleting an upload. |
 | PDF pages | `server/src/pdfpages.ts` | A PDF's page drawn as a PNG in the PDF reader's container, kept with the file; the service route for it. |
 | Looking at files | `server/src/viewfile.ts` | `view_file`: a picture or a PDF's page sent to the agent's own provider's vision route. |
-| CLI | `server/src/cli.ts` | `export`, `backup`, `state`, `set-password-hash`, and the root-only `session` and `end-sessions` (`clisession.ts`), `password-key` (`passwordkeys.ts`), `set-provider` and `provider-key-hash` (`cliprovider.ts`), `manage`, `unmanage`, `agent-get`, `agent-set` and `agent-models` (`managed.ts`). |
+| CLI | `server/src/cli.ts` | `export`, `backup`, `state`, `set-password-hash`, and the root-only `session` and `end-sessions` (`clisession.ts`), `password-key` (`passwordkeys.ts`), `set-provider` and `provider-key-hash` (`cliprovider.ts`), `manage`, `unmanage`, `agent-get`, `agent-set` and `agent-models` (`managed.ts`), `agent-key` (`agentnames.ts`). |
 | Crypto | `server/src/crypto.ts` | scrypt passwords, the AES-256-GCM vault, ids, HMAC. |
 | Web app | `web/` | React and Vite. Talks to the API and the websocket. |
 | Desktop app | `desktop/` | A thin Electron shell around your server, with native notifications and a Dock badge. |
@@ -137,7 +138,7 @@ The runtime keeps **one long-lived engine process per agent** and **one ACP sess
 | Session | One per chat, keyed by chat id in `agent_sessions`. Engine session ids are stored, so a session can be loaded again after a restart when the engine supports `session/load`. |
 | Gateway token | Issued per session, tied to the agent, the chat and the current requester. Revoked when the session or process ends. Engines that can't take MCP servers per session (OpenClaw) get one agent-wide token, and the gateway reads the chat and requester from the agent's current turn. |
 | Turn loop | One turn at a time per agent, from the `deliveries` queue in order. |
-| Briefing | Sent once per session. Later turns get the messages from others since the agent's last turn. |
+| Briefing | Sent once per session. Later turns get the messages from others since the agent's last turn, and the new name after a rename. |
 | Permission requests | ACP `session/request_permission` is answered from the autonomy level, or turned into an approval. |
 | Status | stopped, starting, idle, working, waiting_approval, crashed, sleeping, budget. Sent on the bus. |
 
@@ -164,10 +165,14 @@ SQLite through `node:sqlite`, one file in WAL mode with foreign keys on and a 5-
 | `users` | People: email, name, scrypt hash, role (`owner`, `admin`, `builder`, `member`). |
 | `sessions` | Browser session tokens and expiry. |
 | `agents` | Agents: handle, name, job, look, engine, model, instructions, autonomy, sandbox, budget. Deleted agents are archived. |
+| `agent_keys` | Each agent's permanent key, set once. |
+| `agent_past_handles` | The handles an agent had before, each with its dates. |
+| `agent_told_names` | The name each of an agent's sessions was last told. |
 | `chats` | Chats: `group`, `dm` or `agents`. |
 | `chat_members` | People and agents in each chat. |
 | `chat_reads` | Last read time per person per chat. |
 | `messages` | Messages: author, kind (`text`, `plan`, `approval`, `handoff`, `memory`, `system`, `error`, `trigger`), body, metadata. Timestamps are strictly increasing per chat. |
+| `message_mentions` | The agent each @mention in a message named when it was sent. |
 | `agent_sessions` | The engine session id per agent and chat. |
 | `deliveries` | The work queue: target agent, chat, sender, text, hop, goal, state. |
 | `approvals` | Approval requests, their options, state and decision. |

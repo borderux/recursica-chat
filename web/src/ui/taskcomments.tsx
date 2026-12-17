@@ -13,6 +13,7 @@ import { api, type Task, type TaskComment } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Icon, UserAv, ago, fullTime, withMentions } from "./ui.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { MentionedAgents } from "./mention.tsx";
 import "../taskcomments.css";
 
 export const MAX_COMMENT = 4000;
@@ -137,7 +138,9 @@ function Comment({ c, onError }: { c: TaskComment; onError: (e: unknown) => void
         {c.deleted ? (
           <div className="small muted tc-deleted">Comment deleted</div>
         ) : (
-          <div className="tc-body">{a ? <Markdown text={c.body} /> : withMentions(c.body)}</div>
+          <div className="tc-body">
+            <MentionedAgents.Provider value={c.mentioned}>{a ? <Markdown text={c.body} /> : withMentions(c.body)}</MentionedAgents.Provider>
+          </div>
         )}
         {asking && (
           <div className="tc-ask" role="group" aria-label="Delete this comment?">

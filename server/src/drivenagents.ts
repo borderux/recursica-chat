@@ -31,6 +31,9 @@
 // - A request nobody has picked up after two minutes gets one note in its chat, so people know the
 //   agent isn't ignoring them.
 //
+// A service may name an agent by its handle or its permanent key (agentkeys.ts), and gets both: an
+// agent's handle changes with its name, its id and key never do.
+//
 // The service sees only the chats its agents are in, worked out on each request: take an agent out
 // of a chat and the service loses that chat at once. In those chats it reads messages, tasks and
 // files, changes tasks, attaches text files to tasks for its agents, and posts notes and messages to
@@ -50,6 +53,7 @@ import type { Delivery } from "./services.ts";
 import { now } from "./db.ts";
 import { id } from "./crypto.ts";
 import { personHandle } from "./profile.ts";
+import { agentRef, keyOf } from "./agentkeys.ts";
 import { eventVisible, statusSeenBy } from "./eventfilter.ts";
 import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zipTaskFiles } from "./attachfiles.ts";
 import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
@@ -168,10 +172,11 @@ export class DrivenAgents {
     return {
       id: r.id,
       agent: a?.handle ?? "",
+      ...agentRef(this.app.db, r.agent_id),
       chatId: r.chat_id,
       chatKind: chat?.kind ?? "",
       // a person's work roles, for services only (workroles.ts)
-      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id), ...senderRoles(this.app.db, r.from_type, r.from_id) },
+      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id), ...(r.from_type === "agent" ? agentRef(this.app.db, r.from_id) : {}), ...senderRoles(this.app.db, r.from_type, r.from_id) },
       text: r.text,
       messageId: r.message_id,
       // the files a person attached to the message (uploads.ts), with whether each one's text is ready
@@ -199,7 +204,7 @@ export class DrivenAgents {
   }
   private replyJson(deliveryId: string): any {
     const r = this.app.db.prepare("SELECT * FROM service_replies WHERE delivery_id = ?").get(deliveryId) as any;
-    return r ? { deliveryId: r.delivery_id, agent: this.app.svc.agent(r.agent_id)?.handle ?? "", chatId: r.chat_id, body: r.body, ts: r.ts } : null;
+    return r ? { deliveryId: r.delivery_id, agent: this.app.svc.agent(r.agent_id)?.handle ?? "", ...agentRef(this.app.db, r.agent_id), chatId: r.chat_id, body: r.body, ts: r.ts } : null;
   }
   private handleOf(type: string, fid: string): string {
     if (type === "user") return personHandle(this.app.db as any, fid) ?? "";
@@ -239,7 +244,8 @@ export class DrivenAgents {
     return chat;
   }
   private agentFor(s: ServiceAccount, handle: string): { id: string; handle: string; name: string } {
-    const a = drivenAgents(this.app.db, s.id).find((x) => x.handle === String(handle ?? "").replace(/^@/, "").toLowerCase());
+    const h = String(handle ?? "").replace(/^@/, "").toLowerCase();
+    const a = drivenAgents(this.app.db, s.id).find((x) => x.handle === h || x.key === h);
     if (!a) throw new HttpRefusal(403, `${s.name} doesn't drive @${String(handle ?? "").replace(/^@/, "")}`);
     return a;
   }
@@ -264,7 +270,7 @@ export class DrivenAgents {
       }
     };
     const memberOut = (m: { type: string; id: string }) =>
-      m.type === "agent" ? { type: "agent", handle: svc.agent(m.id)?.handle ?? "" } : { type: "user", handle: personHandle(db as any, m.id) ?? "" };
+      m.type === "agent" ? { type: "agent", id: m.id, key: keyOf(db, m.id), handle: svc.agent(m.id)?.handle ?? "", name: svc.agent(m.id)?.name ?? "" } : { type: "user", handle: personHandle(db as any, m.id) ?? "" };
     const chatOut = (chat: any) => ({ id: chat.id, kind: chat.kind, name: chat.name, createdAt: chat.createdAt, members: (chat.members ?? []).map(memberOut) });
 
     api.get("/api/service/agents", (c) => c.json({ agents: drivenAgents(db, me(c).id) }));

@@ -9,7 +9,8 @@
 //   links to its url; with both, the url is a small link after the name; any http(s) address in its line
 //   is a link;
 // - the plan card a status message names (meta.planId) is hidden in the chat: the board keeps its tasks;
-// - a service's note that names an agent (meta.agent) is shown as that agent, small;
+// - a service's note that names an agent (meta.agent) is shown as that agent, small, also once the
+//   agent has another handle (the message's `mentioned`);
 // - the server's "hasn't picked this one up yet" note is the agent's, in the first person;
 // - a quiet line (meta.quiet), a service's note or an agent's hand-off for other services, is hidden,
 //   and sends no notification (store.tsx).
@@ -119,13 +120,14 @@ export function plansShownAsStatus(msgs: { kind: string; meta: Record<string, an
 export type Voiced = { as: "status" } | { as: "note"; agent: string; text: string } | { as: "hidden" } | null;
 
 /** What a message becomes with agent voice: a status message, an agent's note, hidden, or null for as before. */
-export function voiceOf(m: { kind: string; body: string; meta: Record<string, any> }, statusPlans: Set<string>, on = voice): Voiced {
+export function voiceOf(m: { kind: string; body: string; meta: Record<string, any>; mentioned?: Record<string, string> }, statusPlans: Set<string>, on = voice): Voiced {
   if (!on) return null;
   if (quietLine(m, on)) return { as: "hidden" };
   const kind: string = m.kind;
+  const agent = m.mentioned?.[m.meta?.agent] ?? m.meta?.agent; // its id, or its handle
   if (kind === "status") return { as: "status" };
   if (kind === "plan" && statusPlans.has(String(m.meta?.planId ?? ""))) return { as: "hidden" };
-  if (kind === "service" && typeof m.meta?.agent === "string" && m.meta.agent) return { as: "note", agent: m.meta.agent, text: m.body };
-  if (kind === "system" && m.meta?.reason === "service_waiting" && typeof m.meta?.agent === "string" && m.meta.agent) return { as: "note", agent: m.meta.agent, text: WAITING_LINE };
+  if (kind === "service" && typeof agent === "string" && agent) return { as: "note", agent, text: m.body };
+  if (kind === "system" && m.meta?.reason === "service_waiting" && typeof agent === "string" && agent) return { as: "note", agent, text: WAITING_LINE };
   return null;
 }

@@ -124,6 +124,7 @@ The `local` sandbox (development only) is not covered.
 |---|---|---|---|
 | Chats, their memory, tasks, approvals, tool calls and agent activity | Chats they're in | Chats they're in | Everything |
 | Pause, wake, restart an agent, start a new session | No | Yes | Yes |
+| Rename an agent | No | No | Yes |
 | Cancel an agent's current turn | In a chat they're in | Yes | Yes |
 | Test a connection, refresh an MCP server, see or replay trigger runs | Their own personal connections | Yes | Yes |
 | Test a model provider, see Slack bridges | No | No | Yes |

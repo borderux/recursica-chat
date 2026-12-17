@@ -180,9 +180,9 @@ test("an agent can't take a person's username: create, rename or import", async 
   assert.equal(created.status, 400);
   assert.match(created.json.error, /@tash is taken/);
   const a = await mockAgent(owner, "reviewer");
-  const renamed = await owner.patch(`/api/agents/${a.id}`, { handle: "person-c2" });
+  const renamed = await owner.patch(`/api/agents/${a.id}`, { name: "Person C2" });
   assert.equal(renamed.status, 400);
-  assert.match(renamed.json.error, /@person-c2 is taken/);
+  assert.match(renamed.json.error, /@person-c2 is a person's username/);
   const dir = join(h.dir, "import-person-handle");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "SOUL.md"), "# Example\nYou help.");

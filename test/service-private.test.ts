@@ -57,7 +57,7 @@ test("a private instruction's reply goes to the service and the Watch view, neve
     assert.equal(sent.status, 200, JSON.stringify(sent.json));
     assert.equal(sent.json.delivery.private, true);
     const reply = await waitFor(() => s.events.find((e) => e.type === "service_reply")?.reply, "the reply on the service's socket");
-    assert.deepEqual({ ...reply, ts: 0 }, { deliveryId: sent.json.delivery.id, agent: "designer", chatId: s.group.id, body: "A private answer", ts: 0 });
+    assert.deepEqual({ ...reply, ts: 0 }, { deliveryId: sent.json.delivery.id, agent: "designer", agentId: s.designer.id, agentKey: null, chatId: s.group.id, body: "A private answer", ts: 0 });
     assert.deepEqual((await s.call("GET", `/api/service/deliveries/${sent.json.delivery.id}/reply`)).json.reply, reply, "and from the reply route");
     await waitFor(async () => (await watch(s.owner, s.designer.id)).some((e) => e.text === "the reply went to the service alone, not to the chat"), "the Watch line");
     const msgs = await chatMessages(s.owner, s.group.id);

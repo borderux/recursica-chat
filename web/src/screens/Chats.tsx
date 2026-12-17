@@ -23,6 +23,7 @@ import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
+import { MentionedAgents } from "../ui/mention.tsx";
 import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
@@ -665,7 +666,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
   else
     content = (
       <div className={"bub" + (a ? " agent md-bub" : "") + (last ? " tail" : "")}>
-        {a ? <Markdown text={m.body} /> : withMentions(m.body)}
+        <MentionedAgents.Provider value={m.mentioned}>{a ? <Markdown text={m.body} /> : withMentions(m.body)}</MentionedAgents.Provider>
       </div>
     );
   return (
