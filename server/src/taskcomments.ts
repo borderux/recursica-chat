@@ -2,8 +2,8 @@
 // Comments on a task: short plain-text notes, kept with the task, that people (and, through a
 // service, the agent the task belongs to) leave on it.
 //
-// - Storage: one table of its own, never upstream's: task_comments, one row per comment. There are no
-//   edits. A delete is soft: the row stays, its body is cleared, and it shows as "Comment deleted".
+// - Storage: the task_comments table, one row per comment, in a shape upstream's code can read too
+//   (sharedtables.ts). There are no edits. A delete is soft: the row stays, its body is cleared, and it shows as "Comment deleted".
 // - The body is plain text, 1 to 4000 characters after trimming. The web app renders it the way it
 //   renders a chat message, with no HTML.
 // - Who: anyone who can see the task's chat, by the same rule as GET /api/tasks (chatsForUser), reads
@@ -82,6 +82,7 @@ import { forService } from "./verifieddomain.ts";
 import { WorkRolesRefusal, answerRefusal, parseQuestionRoles, questionRoles, questionRolesField, rolesForService, shownRoles, workRolesOf } from "./workroles.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
 import { moveOnAnswer } from "./taskanswered.ts";
+import { sharedTaskComments } from "./sharedtables.ts";
 import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
@@ -149,17 +150,7 @@ export interface TaskComment {
 const ready = new WeakSet<object>();
 function table(db: DB): void {
   if (ready.has(db)) return;
-  db.exec(`CREATE TABLE IF NOT EXISTS task_comments (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    author_type TEXT NOT NULL CHECK (author_type IN ('user','agent')),
-    author_id TEXT NOT NULL,
-    body TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    deleted_at INTEGER,
-    deleted_by TEXT NOT NULL DEFAULT ''
-  );
-  CREATE INDEX IF NOT EXISTS task_comments_task ON task_comments(task_id, created_at);`);
+  sharedTaskComments(db); // the table itself (sharedtables.ts)
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
   for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);

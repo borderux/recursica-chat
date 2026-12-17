@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { makeZip } from "../server/src/files.ts";
+import { makeZip } from "../server/src/attachfiles.ts";
 import { answerFilesRefusal, DESIGN, sniffDesign, zipRefusal } from "../server/src/designfiles.ts";
 import { sniff, ZIP_NO_TEXT } from "../server/src/uploads.ts";
 

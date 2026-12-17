@@ -10,7 +10,7 @@ import { Services } from "./services.ts";
 import { Gateway } from "./gateway.ts";
 import { AgentRuntime } from "./agents/runtime.ts";
 import { ENGINES, agentDirs, dockerfileFor, REPO_ROOT, type ModelProvider } from "./agents/engines.ts";
-import { attachFilesTool } from "./files.ts";
+import { attachFilesTool } from "./attachfiles.ts";
 import { taskCommentTools } from "./taskcomments.ts";
 import { readFileTool, Uploads } from "./uploads.ts";
 import { viewFileTool } from "./viewfile.ts";

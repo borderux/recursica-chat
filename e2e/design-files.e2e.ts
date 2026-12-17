@@ -15,7 +15,7 @@ import { basename, join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
 import { addComment } from "../server/src/taskcomments.ts";
-import { makeZip } from "../server/src/files.ts";
+import { makeZip } from "../server/src/attachfiles.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHOTS = process.env.DESIGN_FILES_SHOTS ?? "";

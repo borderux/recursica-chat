@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { startApp, setupOwner, mockAgent, agentReply, waitFor, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { NOTE_AFTER_MS } from "../server/src/drivenagents.ts";
-import { checkZip, LIMITS, makeZip, transcriptMarkdown } from "../server/src/files.ts";
+import { checkZip, LIMITS, makeZip, transcriptMarkdown } from "../server/src/attachfiles.ts";
 import { setSetting } from "../server/src/db.ts";
 
 const svcCall = (h: Harness, t: string) => async (method: string, path: string, body?: unknown) => {

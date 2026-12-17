@@ -10,9 +10,9 @@ import { CallPreview, previewOf } from "../ui/toolpreview.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
 import { agentRunNote, personMoves } from "../taskrules.ts";
-import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../starters.ts";
+import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../agentstarters.ts";
 import { addFiles, leftOutNotice } from "../attachlimit.ts";
-import { draftKey, useDraft } from "../drafts.ts";
+import { draftKey, useDraft } from "../keptdrafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
@@ -192,13 +192,13 @@ export function ChatsScreen({ chatId, info }: { chatId?: string; info?: boolean 
 // ================================================================ first steps
 /**
  * Shown until a person has written in the chat: one tap starts a real conversation. The starters are
- * the agent's own, or the generic ones (../starters.ts). A starter without [placeholders] sends at
+ * the agent's own, or the generic ones (../agentstarters.ts). A starter without [placeholders] sends at
  * once; one with them opens StarterDialog to fill them in first.
  */
 function StartHere({ chatId, agents }: { chatId: string; agents: Agent[] }) {
   const { go, fail, me } = useStore();
   const [busy, setBusy] = useState(false);
-  // the starter being filled in, kept with its blanks (drafts.ts) so a reload opens it again
+  // the starter being filled in, kept with its blanks (keptdrafts.ts) so a reload opens it again
   const [kept, setFilling] = useDraft(draftKey(me.id, chatId, "starter"), "");
   const lead = agents[0];
   const filling = kept && startersFor(lead).includes(kept) ? kept : "";
@@ -909,7 +909,7 @@ function ApprovalCard({ m, ap }: { m: Message; ap?: Approval }) {
 type PersonPick = { person: string; handle: string };
 function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agents: Agent[]; placeholder: string; onOpenInfo: () => void }) {
   const { fail, me, user, profiles } = useStore();
-  // kept per person and chat until it's sent (drafts.ts): a reload or a lost connection keeps it
+  // kept per person and chat until it's sent (keptdrafts.ts): a reload or a lost connection keeps it
   const [text, setText] = useDraft(draftKey(me.id, chat.id), "");
   const [sending, setSending] = useState(false);
   // files to send with the message: PDF, pictures, .txt and .md, and design files (server/src/uploads.ts)

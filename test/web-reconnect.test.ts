@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The web app across a server restart (web/src/reconnect.ts, web/src/drafts.ts): the live
+// The web app across a server restart (web/src/reconnect.ts, web/src/keptdrafts.ts): the live
 // connection comes back by itself with a capped backoff and the app catches up; an unsent draft,
 // in the message box or in a starter's blanks, survives the drop and a reload, and goes away only
 // when it's sent.
@@ -13,7 +13,7 @@ import { App, newMasterKey } from "../server/src/app.ts";
 import { createHttpServer } from "../server/src/server.ts";
 import { Client, waitFor } from "./helpers.ts";
 import { FIRST_DELAY, MAX_DELAY, keepConnected, nextDelay, type SocketLike } from "../web/src/reconnect.ts";
-import { DRAFT_TTL, draftKey, isEmptyDraft, readDraft, writeDraft, type DraftStore } from "../web/src/drafts.ts";
+import { DRAFT_TTL, draftKey, isEmptyDraft, readDraft, writeDraft, type DraftStore } from "../web/src/keptdrafts.ts";
 
 const src = (p: string) => readFileSync(new URL(`../web/src/${p}`, import.meta.url), "utf8");
 

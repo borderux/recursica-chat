@@ -13,7 +13,7 @@
 //   name that doesn't match its bytes is refused. A .jpeg is stored as .jpg, the name every route takes.
 // - Storage is attach_files's: the bytes in data/files/<id>, mode 600, with their SHA-256, and a
 //   files row with the uploader. The text is in the file_texts table. Backups and the export carry
-//   both. A download is always an attachment, as for every file (files.ts).
+//   both. A download is always an attachment, as for every file (attachfiles.ts).
 // - The text: a .txt or .md is its own text. A PDF's text is read after the upload, one PDF at a
 //   time, in a separate process: a container with no network, 256 MB of memory, one CPU, a read-only
 //   file system, no capabilities, an unprivileged user, and 30 seconds. The server never parses a PDF.
@@ -34,7 +34,7 @@ import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import type { Services } from "./services.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
-import { fileTables, filesDir, FileRefusal, safeName, storeBlob, ensureSpace, type StoredFile } from "./files.ts";
+import { fileTables, filesDir, FileRefusal, safeName, storeBlob, ensureSpace, type StoredFile } from "./attachfiles.ts";
 import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
 import { designType, membersOnly, sniffDesign } from "./designfiles.ts";
 import { pictureSize, pictureType } from "./taskimages.ts";
@@ -72,8 +72,6 @@ const ready = new WeakSet<object>();
 export function uploadTables(db: DB): void {
   if (ready.has(db)) return;
   fileTables(db);
-  const cols = (db.prepare("SELECT name FROM pragma_table_info('files')").all() as any[]).map((c) => c.name);
-  if (!cols.includes("user_id")) db.exec("ALTER TABLE files ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
   db.exec(`CREATE TABLE IF NOT EXISTS file_texts (
   file_id TEXT PRIMARY KEY, state TEXT NOT NULL CHECK (state IN ('pending','ok','failed')), reason TEXT NOT NULL DEFAULT '',
   pages INTEGER, pages_read INTEGER, text TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL

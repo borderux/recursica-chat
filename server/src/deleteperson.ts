@@ -19,7 +19,7 @@
 import type { DB } from "./db.ts";
 import { deactivationTables } from "./deactivate.ts";
 import { profileTables } from "./profile.ts";
-import { fileTables } from "./files.ts";
+import { fileTables } from "./attachfiles.ts";
 import { verifiedDomainTables } from "./verifieddomain.ts";
 import { workRolesTables } from "./workroles.ts";
 import { deletePersonRefusal } from "./archiveonly.ts";

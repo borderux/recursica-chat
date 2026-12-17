@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A note while the live connection is down (a server restart, a lost network): the app is trying
 // again by itself (../reconnect.ts), and catches up when it's back. Unsent drafts are kept
-// (../drafts.ts). It waits a moment before showing, so a quick blip shows nothing.
+// (../keptdrafts.ts). It waits a moment before showing, so a quick blip shows nothing.
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store.tsx";
 

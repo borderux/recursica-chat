@@ -74,7 +74,8 @@ flowchart LR
 | Importer | `server/src/importer.ts` | Reads OpenClaw workspaces and Hermes homes. |
 | Hosting | `server/src/hosting.ts` | Proxy trust, the seed file, export, erase, the Docker bridge address, hosted sign-in. |
 | People | `server/src/deactivate.ts` | Deactivating and reactivating a person: no sign-in by any way, sessions ended at once, messages kept. |
-| Files | `server/src/files.ts` | `attach_files`, the server's copy of each attached file, the download route. |
+| Files | `server/src/attachfiles.ts` | `attach_files`, the server's copy of each attached file, the download route. |
+| Shared tables | `server/src/sharedtables.ts` | The `files` and `task_comments` tables, in a shape upstream CircleChat's code can use too. The version from before this file runs on them as they are, so going back needs no change to the database. |
 | Uploads | `server/src/uploads.ts` | People's PDF, picture, `.txt` and `.md` uploads, the PDF text reader's container, `read_file`, deleting an upload. |
 | PDF pages | `server/src/pdfpages.ts` | A PDF's page drawn as a PNG in the PDF reader's container, kept with the file; the service route for it. |
 | Looking at files | `server/src/viewfile.ts` | `view_file`: a picture or a PDF's page sent to the agent's own provider's vision route. |

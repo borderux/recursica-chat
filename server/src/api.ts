@@ -14,7 +14,7 @@ import { sandboxProblem } from "./agents/sandboxes.ts";
 import { neverByName } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, passwordRefusal, registerGoogleSignIn } from "./google.ts";
 import { handleTaken, registerProfile } from "./profile.ts";
-import { registerFiles } from "./files.ts";
+import { registerFiles } from "./attachfiles.ts";
 import { registerFileImages } from "./taskimages.ts";
 import { registerServiceAccounts } from "./serviceaccounts.ts";
 import { managedRefusal, managedSince } from "./managed.ts";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Images on a task: a PNG or JPEG a service attaches for the agent it drives, and the route that
-// shows such a file as a picture. Every other file stays a download only (files.ts).
+// shows such a file as a picture. Every other file stays a download only (attachfiles.ts).
 //
 // - Attaching (a service): POST /api/service/tasks/:id/files { name, data }, data the file's bytes in
 //   base64. Only .png and .jpg. The bytes decide, never the name or a Content-Type: a .png starts with
@@ -19,7 +19,7 @@
 //   it; anything else is 404 there. Served inline, its type from its bytes, with nosniff, a sandbox
 //   CSP, same-origin CORP and a short private cache. A PNG or JPEG under nosniff shows as a picture or
 //   not at all; it never runs.
-// - SVG, HTML, JavaScript and every other type a browser runs stay out of TYPES (files.ts), so no
+// - SVG, HTML, JavaScript and every other type a browser runs stay out of TYPES (attachfiles.ts), so no
 //   route stores or serves one.
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -30,7 +30,7 @@ import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import type { Services } from "./services.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
-import { attachTaskText, ensureSpace, fileJson, FileRefusal, filesDir, fileTables, safeName, storeBlob, type StoredFile } from "./files.ts";
+import { attachTaskText, ensureSpace, fileJson, FileRefusal, filesDir, fileTables, safeName, storeBlob, type StoredFile } from "./attachfiles.ts";
 
 /** The largest image a service attaches, decoded. */
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
