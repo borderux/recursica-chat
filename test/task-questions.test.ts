@@ -459,7 +459,7 @@ test("an older task_comments table gains the columns in place, once", () => {
     assert.deepEqual(cols(db), ["id", "task_id", "author_type", "author_id", "body", "created_at", "deleted_at", "deleted_by"], "before");
     const [c] = commentsOf(db, "t_1");
     assert.deepEqual([c.body, c.choices, c.answerTo, c.choice, c.answer], ["Use the blue palette.", null, null, null, null], "an old comment reads as an ordinary one");
-    assert.deepEqual(cols(db), ["id", "task_id", "author_type", "author_id", "body", "created_at", "deleted_at", "deleted_by", "choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details"], "after");
+    assert.deepEqual(cols(db), ["id", "task_id", "author_type", "author_id", "body", "created_at", "deleted_at", "deleted_by", "choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains"], "after");
     assert.equal(openQuestionsOf(db, "t_1"), 0);
     db.exec(`INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices) VALUES('tcm_2', 't_1', 'agent', 'a_1', 'Which?', 20, '[{"value":"yes","label":"Yes"},{"value":"no","label":"No"}]')`);
     assert.equal(openQuestionsOf(db, "t_1"), 1);
@@ -470,7 +470,7 @@ test("an older task_comments table gains the columns in place, once", () => {
 
     const again = openDb(path);
     assert.equal(commentsOf(again, "t_1").length, 3, "opening it again changes nothing");
-    assert.equal(cols(again).length, 16);
+    assert.equal(cols(again).length, 18);
     assert.deepEqual(commentsOf(again, "t_1")[1].answer, { by: { type: "user", id: "u_1", name: "", handle: "" }, choice: "yes", at: 30 });
     again.close();
   } finally {

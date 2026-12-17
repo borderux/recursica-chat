@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The training choice under a question's answer controls (ui/trainingchoice.tsx). */
+.q-training { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.q-training input { margin: 2px 0 0; flex: none; }
+.q-training input:disabled + label { color: var(--ink-3); }

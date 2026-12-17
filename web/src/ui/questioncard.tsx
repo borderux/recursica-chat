@@ -12,6 +12,8 @@
 //   the server's reason, if it refuses, shows in the row. Answered, the row lists them as downloads:
 //   nothing opens or shows what's in them;
 // - for a person who may not answer (work roles), the options without any button, and who may.
+// - when the question asks whether its answer trains the agent (`training`), a checkbox with its label
+//   under the answer controls, checked by default, sent with the answer (ui/trainingchoice.tsx);
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
 // first one counts, and both show it. Once answered, the chosen row says it once: who chose it, by
 // name, and when. The agent's own line after it says only what's new.
@@ -29,6 +31,8 @@ import { AnswerSentence, usePersonName } from "./answersentence.tsx";
 import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
+import { trainingView, withTrains } from "../trainingchoice.ts";
+import { TrainingChoice } from "./trainingchoice.tsx";
 import "../questioncard.css";
 
 /** The "Recommended" badge: the agent's one-line reason in its tooltip, reachable by keyboard and read out by screen readers. */
@@ -68,15 +72,17 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
   const [fileRefused, setFileRefused] = useState<{ choice: string; why: string } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [picking, setPicking] = useState("");
+  // whether the answer trains the agent, where the question asks: checked by default
+  const [trains, setTrains] = useState(true);
   const answer = (body: { choice: string; files?: string[] } | { text: string }, files?: AnswerFile[]) => {
     if (busy || ans) return;
     setBusy(true);
     return api
-      .post<{ comment: TaskComment }>(`/api/tasks/${q.taskId}/comments/${q.id}/answer`, body)
+      .post<{ comment: TaskComment }>(`/api/tasks/${q.taskId}/comments/${q.id}/answer`, withTrains(body, q, trains))
       .then((r) => {
         onAnswered(r.comment);
         // the question's own event follows over the socket; show the answer now
-        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...(files ? { files } : {}) } });
+        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...(files ? { files } : {}), ...(q.training ? { trains } : {}) } });
         setOwn("");
       })
       .catch((e) => {
@@ -217,6 +223,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
           }}
         />
       )}
+      <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />
       {/* the answer, said once: on its row; this only tells a screen reader that it's in */}
       <div className="q-live" aria-live="polite">
         {ans ? <AnswerSentence q={q} /> : ""}
