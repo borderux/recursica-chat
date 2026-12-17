@@ -5,7 +5,8 @@
 // agents, and never one of the words that mention every agent (@all and so on). It defaults to the
 // part of the email before the @. People appear as @username everywhere, agents included; the full
 // name (users.name) shows only in settings and behind the initials. Kept in user_handles; triggers
-// in the database refuse a handle that a person and an agent would share, whatever code writes it.
+// in the database refuse a handle that a person and an agent would share, whatever code writes it, and
+// a username that is an agent's key (agentkeys.ts).
 //
 // Avatar: initials of the full name, on the color the person chose (user_looks) or one picked from
 // the account's id, or their Google photo when they have one and haven't turned it off.
@@ -25,6 +26,7 @@
 import { createHash } from "node:crypto";
 import type { Hono } from "hono";
 import { MENTION_ALL } from "./services.ts";
+import { agentKeyTables, keyTaken } from "./agentkeys.ts";
 
 export const TONES = ["sand", "sky", "lilac", "sage", "rose", "peach", "mint", "slate"] as const;
 export const HANDLE = /^[a-z][a-z0-9_-]{1,29}$/;
@@ -46,6 +48,7 @@ const ready = new WeakSet<object>();
 /** Creates the tables and triggers once per database. */
 export function profileTables(db: Db): void {
   if (ready.has(db)) return;
+  agentKeyTables(db);
   db.exec(`
 CREATE TABLE IF NOT EXISTS user_looks (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, tone TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS user_handles (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, handle TEXT UNIQUE NOT NULL);
@@ -65,15 +68,24 @@ CREATE TRIGGER IF NOT EXISTS user_handle_not_an_agent BEFORE INSERT ON user_hand
 CREATE TRIGGER IF NOT EXISTS user_handle_change_not_an_agent BEFORE UPDATE OF handle ON user_handles
   WHEN EXISTS (SELECT 1 FROM agents WHERE handle = NEW.handle)
   BEGIN SELECT RAISE(ABORT, 'that username is an agent''s handle'); END;
+CREATE TRIGGER IF NOT EXISTS user_handle_not_a_key BEFORE INSERT ON user_handles
+  WHEN EXISTS (SELECT 1 FROM agent_keys k JOIN agents a ON a.id = k.agent_id WHERE k.key = NEW.handle AND a.archived = 0)
+  BEGIN SELECT RAISE(ABORT, 'that username is an agent''s key'); END;
+CREATE TRIGGER IF NOT EXISTS user_handle_change_not_a_key BEFORE UPDATE OF handle ON user_handles
+  WHEN EXISTS (SELECT 1 FROM agent_keys k JOIN agents a ON a.id = k.agent_id WHERE k.key = NEW.handle AND a.archived = 0)
+  BEGIN SELECT RAISE(ABORT, 'that username is an agent''s key'); END;
+CREATE TRIGGER IF NOT EXISTS agent_key_not_a_person BEFORE INSERT ON agent_keys
+  WHEN EXISTS (SELECT 1 FROM user_handles WHERE handle = NEW.key)
+  BEGIN SELECT RAISE(ABORT, 'that key is a person''s username'); END;
 `);
   ready.add(db);
 }
 
-/** Whether a handle is taken: reserved, an agent's, or another person's username. */
+/** Whether a handle is taken: reserved, an agent's handle or key, or another person's username. */
 export function handleTaken(db: Db, handle: string, exceptUserId = ""): boolean {
   profileTables(db);
   if (MENTION_ALL.has(handle)) return true;
-  if (db.prepare("SELECT 1 FROM agents WHERE handle = ?").get(handle)) return true;
+  if (db.prepare("SELECT 1 FROM agents WHERE handle = ?").get(handle) || keyTaken(db as any, handle)) return true;
   return !!db.prepare("SELECT 1 FROM user_handles WHERE handle = ? AND user_id != ?").get(handle, exceptUserId);
 }
 

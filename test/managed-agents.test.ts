@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Managed agents (server/src/managed.ts): marked by root, set from JSON on stdin by root, and locked
-// against the API for every role, the owner included. The name and the job (roleTitle) are settings too. A model change made outside the server
+// against the API for every role, the owner included. The job (roleTitle) is a setting too; the name is an
+// admin's, on the agent's page (agent-names.test.ts). A model change made outside the server
 // restarts the agent before its next turn.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -52,15 +53,16 @@ test("manage, agent-set and agent-get: only a managed agent, only the fields tha
     assert.equal(manage(db, "@Writer", true), "managed");
     assert.equal(manage(db, "writer", true), "already managed");
 
-    const settings = parseSettings(JSON.stringify({ ...WANT, model: "large", name: "Wren", roleTitle: "Interview writer" }), []);
-    assert.deepEqual(agentSet(db, "writer", settings, { check: true }).sort(), ["autonomy", "budgetCents", "instructions", "model", "name", "roleTitle"]);
+    const settings = parseSettings(JSON.stringify({ ...WANT, model: "large", roleTitle: "Interview writer" }), []);
+    assert.deepEqual(agentSet(db, "writer", settings, { check: true }).sort(), ["autonomy", "budgetCents", "instructions", "model", "roleTitle"]);
     assert.equal(agentGet(db, "writer").autonomy, "act", "--check changes nothing");
-    assert.deepEqual(agentSet(db, "writer", settings).sort(), ["autonomy", "budgetCents", "instructions", "model", "name", "roleTitle"]);
+    assert.deepEqual(agentSet(db, "writer", settings).sort(), ["autonomy", "budgetCents", "instructions", "model", "roleTitle"]);
     assert.deepEqual(agentSet(db, "writer", settings), [], "a second run changes nothing");
     const got = agentGet(db, "writer");
     assert.deepEqual(got, {
       handle: "writer",
-      name: "Wren",
+      key: null,
+      name: "Writer",
       roleTitle: "Interview writer",
       managed: true,
       model: "large",
@@ -102,7 +104,6 @@ test("the API refuses a managed agent's managed settings for every role, the own
       { autonomy: "auto" },
       { sandbox: "docker" },
       { budgetCents: 0 },
-      { name: "Writer Two" },
       { name: "Writer", budgetCents: 1 },
       { roleTitle: "Interviews" },
     ]) {
@@ -116,7 +117,7 @@ test("the API refuses a managed agent's managed settings for every role, the own
     assert.equal(after.name, "Writer", "a refused request changes nothing, not even its other fields");
     assert.equal((await owner.patch(`/api/agents/${a.id}`, { style: (await owner.get(`/api/agents/${a.id}`)).json.agent.style })).status, 200, "the rest stays editable");
     assert.match(managedRefusal(h.app.db, a.id, { roleTitle: "x" })!, /the repository sets its roleTitle, which can't be changed here/);
-    assert.match(managedRefusal(h.app.db, a.id, { name: "x" })!, /the repository sets its name, which can't be changed here/);
+    assert.equal(managedRefusal(h.app.db, a.id, { name: "x" }), null, "the name is an admin's");
   } finally {
     await h.close();
   }

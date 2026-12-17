@@ -10,12 +10,14 @@
 //   node server/src/cli.ts delete-person <email>          root only: a deactivated account with no work (deleteperson.ts)
 //   node server/src/cli.ts set-provider <id> --base-url <url> --models <a,b>   root only: key on stdin (cliprovider.ts)
 //   node server/src/cli.ts provider-key-hash <id>         root only: the SHA-256 of the provider's stored key
-//   node server/src/cli.ts manage|unmanage <handle>       root only: an agent whose settings come from a repository (managed.ts)
-//   node server/src/cli.ts agent-get <handle>             root only: a managed agent's settings as JSON
-//   node server/src/cli.ts agent-set <handle> [--check]   root only: settings as JSON on stdin
+//   node server/src/cli.ts manage|unmanage <agent>        root only: an agent whose settings come from a repository (managed.ts)
+//   node server/src/cli.ts agent-get <agent>              root only: a managed agent's settings as JSON
+//   node server/src/cli.ts agent-set <agent> [--check]    root only: settings as JSON on stdin
+//   node server/src/cli.ts agent-key <agent> <key>        root only: an agent's permanent key, set once (agentnames.ts)
 //   node server/src/cli.ts agent-models                   root only: each agent's handle and model
 //   node server/src/cli.ts service-create|service-token|service-revoke <name>, service-list   root only: a program's service account (serviceaccounts.ts)
 //   node server/src/cli.ts post-open-questions          root only: each open agent question the chat lacks, posted once (questionsinchat.ts)
+// <agent> is an agent's handle or its permanent key.
 // Uses CIRCLECHAT_DATA like the server. Safe to run while the server is up (SQLite WAL).
 import { existsSync, readFileSync, mkdtempSync, mkdirSync, rmSync, cpSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -29,13 +31,14 @@ import { getSetting } from "./db.ts";
 import { asDataOwner, sessionArgs, memberSession, endSessions } from "./clisession.ts";
 import { providerArgs, setProvider, providerKeyHash } from "./cliprovider.ts";
 import { agentGet, agentModels, agentSet, manage, parseSettings } from "./managed.ts";
+import { setAgentKey } from "./agentnames.ts";
 import { SERVICE_COMMANDS, serviceCommand } from "./serviceaccounts.ts";
 import { deletePerson } from "./deleteperson.ts";
 import { keyArgs, makePasswordKey } from "./passwordkeys.ts";
 import { postOpenQuestionsNow } from "./questionsinchat.ts";
 
 const dataDir = resolve(process.env.CIRCLECHAT_DATA ?? join(REPO_ROOT, "data"));
-const ROOT_ONLY = new Set(["session", "end-sessions", "password-key", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "post-open-questions", ...SERVICE_COMMANDS]);
+const ROOT_ONLY = new Set(["session", "end-sessions", "password-key", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "agent-key", "post-open-questions", ...SERVICE_COMMANDS]);
 if (ROOT_ONLY.has(process.argv[2])) {
   const refused = asDataOwner(dataDir);
   if (refused) {
@@ -157,7 +160,7 @@ if (cmd === "export") {
       const out = agentModels(app.db);
       if (out) process.stdout.write(out + "\n");
     } else if (!handle || (cmd === "agent-set" ? extra.some((x) => x !== "--check") : extra.length)) {
-      throw new Error(`usage: cli.ts ${cmd} <handle>${cmd === "agent-set" ? " [--check]" : ""}`);
+      throw new Error(`usage: cli.ts ${cmd} <agent>${cmd === "agent-set" ? " [--check]" : ""}`);
     } else if (cmd === "manage" || cmd === "unmanage") {
       console.error(`@${handle.replace(/^@/, "")}: ${manage(app.db, handle, cmd === "manage")}.`);
     } else if (cmd === "agent-get") {
@@ -167,9 +170,18 @@ if (cmd === "export") {
       for await (const c of process.stdin) chunks.push(c as Buffer);
       const settings = parseSettings(Buffer.concat(chunks).toString("utf8"), (app.providers(false) as any[]).map((p) => p.id));
       const check = extra.includes("--check");
-      const changed = agentSet(app.db, handle, settings, { check });
+      const changed = agentSet(app.db, handle, settings, { check, say: console.error });
       process.stdout.write(changed.length ? `${check ? "would set" : "set"} ${changed.join(", ")}\n` : "up to date\n");
     }
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(3);
+  }
+} else if (cmd === "agent-key") {
+  try {
+    const [agent, key] = process.argv.slice(3);
+    if (!agent || !key || process.argv.length !== 5) throw new Error("usage: cli.ts agent-key <agent> <key>");
+    console.error(`@${agent.replace(/^@/, "")}: key ${setAgentKey(app.db, agent, key)}.`);
   } catch (e) {
     console.error((e as Error).message);
     process.exit(3);
@@ -192,7 +204,7 @@ if (cmd === "export") {
     process.exit(3);
   }
 } else {
-  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | password-key <email> [--hours N] | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <handle> | agent-set <handle> [--check] | agent-models | service-create|service-token|service-revoke <name> | service-list | post-open-questions");
+  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | password-key <email> [--hours N] | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <agent> | agent-set <agent> [--check] | agent-models | agent-key <agent> <key> | service-create|service-token|service-revoke <name> | service-list | post-open-questions");
   process.exit(2);
 }
 app.db.close();

@@ -95,7 +95,7 @@ Select **Add an agent** (in the chat list, or in **People and agents**). Builder
 
 ![Add an agent: name and job, a look, engines with one-click install, model and how much it does on its own](screenshots/add-agent.png)
 
-1. Give it a name and a job, for example "Kit" and "Sales". The handle (`@kit`) is made from the name. You can change it.
+1. Give it a name and a job, for example "Kit" and "Sales". The handle (`@kit`) is made from the name. You can pick another one here. Later, an admin can rename the agent on its page, and the handle follows the name.
 2. Pick a look.
 3. Pick an engine and a model.
 4. Choose how much it does on its own: **Asks first**, **Does it, then tells me** or **Fully on its own**. See [Autonomy](agents.md#autonomy).

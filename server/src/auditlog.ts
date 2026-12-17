@@ -20,8 +20,9 @@
 //     agent_deleted              DELETE /api/agents/:id (the agent is archived, its handle freed)
 //     role_changed               PATCH /api/users/:id { role }; detail { old, new }
 //     work_roles_changed         PUT /api/users/:id/work-roles (workroles.ts); detail { old, new }
-//     agent_settings_changed     PATCH /api/agents/:id, and cli.ts agent-set, manage and unmanage
-//                                (managed.ts); detail { changed, values }
+//     agent_settings_changed     PATCH /api/agents/:id, and cli.ts agent-set, manage, unmanage
+//                                (managed.ts) and agent-key; detail { changed, values }. A rename
+//                                writes the row in its own transaction, with the handle (agentnames.ts)
 // - Agent settings: `changed` names every setting that changed. `values` holds { old, new } only for
 //   the settings in PLAIN_SETTINGS. The instructions show as their SHA-256 and length, never the text.
 //   Any other setting, such as one that holds a key or a token, shows by name only.
@@ -149,7 +150,7 @@ const SETTING_COLUMNS: Record<string, string> = {
   budgetCents: "budget_cents",
 };
 /** The settings whose old and new values the log keeps. Any other shows by name only. */
-export const PLAIN_SETTINGS = new Set(["name", "handle", "roleTitle", "style", "colour", "engine", "model", "autonomy", "sandbox", "budgetCents", "starters", "managed"]);
+export const PLAIN_SETTINGS = new Set(["name", "handle", "roleTitle", "style", "colour", "engine", "model", "autonomy", "sandbox", "budgetCents", "starters", "managed", "key"]);
 
 const fingerprint = (text: unknown) => {
   const s = String(text ?? "");
@@ -295,7 +296,8 @@ export function registerAudit(api: Hono<any>, app: App, can: { isAdmin: (u: any)
     if (!a || !target || !actor || c.res.status !== 200) return;
     if (m === "DELETE") return recordAudit(db, actor, "agent_deleted", target);
     const detail = settingsDetail(before!, agentSettings(db, a.id) ?? {});
-    if (detail) recordAudit(db, actor, "agent_settings_changed", target, detail);
+    // a rename wrote its row itself, with the other settings sent with it (agentnames.ts)
+    if (detail && !detail.changed.includes("name")) recordAudit(db, actor, "agent_settings_changed", target, detail);
   });
 
   // a person's access role

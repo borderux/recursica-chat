@@ -108,14 +108,14 @@ test("agent settings changed and agent deleted: values for plain settings, a fin
       ["agent_settings_changed", "agent_deleted"],
     );
     const d = rows[0].detail as any;
-    assert.deepEqual(d.changed, ["budgetCents", "instructions", "name"]);
+    assert.deepEqual(d.changed, ["budgetCents", "handle", "instructions", "name"]);
     assert.deepEqual(d.values.name, { old: "Designer", new: "Drafter" });
     assert.deepEqual(d.values.budgetCents, { old: 0, new: 500 });
     assert.equal(d.values.instructions.old.length, "Draw the example-app screens.".length);
     assert.match(d.values.instructions.new.sha256, /^[0-9a-f]{64}$/);
     const text = JSON.stringify(rows);
     assert.equal(text.includes("Draw the"), false, "never the instructions' text");
-    assert.deepEqual(rows[1].target, { type: "agent", id: designer.id, name: "Drafter", handle: "designer" }, "the handle before the route freed it");
+    assert.deepEqual(rows[1].target, { type: "agent", id: designer.id, name: "Drafter", handle: "drafter" }, "the handle before the route freed it");
   } finally {
     await h.close();
   }

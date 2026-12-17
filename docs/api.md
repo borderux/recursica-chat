@@ -69,10 +69,10 @@ The server keeps one row for each of these, with who did it, the target's name a
 | `agent_deleted` | `DELETE /api/agents/:id` | |
 | `role_changed` | `PATCH /api/users/:id` | `{ old, new }` |
 | `work_roles_changed` | `PUT /api/users/:id/work-roles` | `{ old, new }` |
-| `agent_settings_changed` | `PATCH /api/agents/:id`, and `cli.ts agent-set`, `manage`, `unmanage` | `{ changed, values }` |
+| `agent_settings_changed` | `PATCH /api/agents/:id`, and `cli.ts agent-set`, `manage`, `unmanage`, `agent-key` | `{ changed, values }` |
 
 - Each entry is `{ id, at, actor, event, target, detail }`. `actor` and `target` are `{ type, id, name, handle }`. An actor's type is `user`, or `cli` for the server's command line run as root; its id is then the account that ran sudo.
-- Agent settings: `changed` names each setting that changed. `values` has `{ old, new }` for the plain settings only (name, handle, job, look, engine, model, autonomy, sandbox, budget, starters, managed). The instructions show as `{ sha256, length }`, never their text. Any other setting shows by name only.
+- Agent settings: `changed` names each setting that changed. `values` has `{ old, new }` for the plain settings only (name, handle, key, job, look, engine, model, autonomy, sandbox, budget, starters, managed). The instructions show as `{ sha256, length }`, never their text. Any other setting shows by name only.
 - The table, `audit_log`, has no foreign keys: deleting a person, an agent or a chat keeps its rows. Nothing in the server changes or deletes a row, and the database refuses an update, and a delete while the workspace has people. The hosted workspace delete (`POST /api/workspace/delete`) empties it with everything else.
 
 ### Internal apps
@@ -97,10 +97,10 @@ An internal app is a site of the team's own on its own address, such as a `repor
 | Method | Path | Role | Body or query | Notes |
 |---|---|---|---|---|
 | GET | `/api/agents` | Any | | All agents with live `status` and `monthCostMicros`. |
-| GET | `/api/agents/:id` | Any | | `{ agent, chats, memories }`. `:id` can be the id or the handle. |
-| POST | `/api/agents` | Builder | `{ name, handle?, roleTitle?, style?, colour?, engine?, model?, instructions?, autonomy?, sandbox?, budgetCents?, chats? }` | `engine` defaults to `hermes`, `autonomy` to `act`, `sandbox` to `docker`. `chats` is a list of chat ids to join. |
-| PATCH | `/api/agents/:id` | Builder | same fields | Changing `engine`, `model` or `sandbox` stops the process; it starts again on the next message. |
-| DELETE | `/api/agents/:id` | Admin | | Stops and archives the agent. Its handle is freed. |
+| GET | `/api/agents/:id` | Any | | `{ agent, chats, memories }`. `:id` can be the id, the handle or the key. |
+| POST | `/api/agents` | Builder | `{ name, handle?, roleTitle?, style?, colour?, engine?, model?, instructions?, autonomy?, sandbox?, budgetCents?, chats? }` | `engine` defaults to `hermes`, `autonomy` to `act`, `sandbox` to `docker`. `chats` is a list of chat ids to join. Without `handle`, the name gives it. A name that gives the same handle as another agent's name is refused. |
+| PATCH | `/api/agents/:id` | Builder; Admin for `name` | same fields but `handle` | A new `name` changes the handle to match: see [Names, mentions and keys](#names-mentions-and-keys). Changing `engine`, `model` or `sandbox` stops the process; it starts again on the next message. |
+| DELETE | `/api/agents/:id` | Admin | | Stops and archives the agent. Its handle and key are freed. |
 | POST | `/api/agents/:id/pause` | Builder | | Stops the process. |
 | POST | `/api/agents/:id/wake` | Builder | | Starts the process. |
 | POST | `/api/agents/:id/restart` | Builder | | Stops and starts the process. |
@@ -115,6 +115,7 @@ Agent fields:
 | Field | Values |
 |---|---|
 | `handle` | 2 to 30 characters, starts with a letter, `a-z 0-9 _ -`. Not `all`, `everyone`, `agents` or `here`. |
+| `key` | Read only: the agent's permanent key, or null. |
 | `autonomy` | `ask`, `act`, `auto` |
 | `sandbox` | `docker`, `local` |
 | `engine` | `hermes`, `openclaw`, `claude`, `opencode`, `codex`, `gemini`, `goose` (and `mock` for tests) |
@@ -122,6 +123,22 @@ Agent fields:
 | `budgetCents` | Monthly budget in cents. `0` means none. |
 | `style` | `classic`, `twin`, `curly`, `spring`, `heart`, `leafy`, `bulb`, `trio`, `stubby`, `halo`, `nightlight`, `huggy`, `feelers` |
 | `colour` | `coral`, `peach`, `butter`, `mint`, `green`, `sky`, `lilac`, `pink`, `cloud`, `midnight` |
+
+### Names, mentions and keys
+
+An agent has a name, a handle and, if the server's operator gave it one, a key.
+
+- **The mention follows the name.** An admin or the owner renames an agent, a managed one too, with `PATCH /api/agents/:id` `{ name }`. The handle changes with it, in one transaction: lower case, with each run of anything but `a-z` and `0-9` one hyphen, and none at the end. "Kit Two" is `@kit-two`. An agent whose handle doesn't match its name keeps it until its first rename. A handle can't be changed on its own.
+- **A name is refused** (400, with the reason) when it gives no handle of 2 to 30 characters that starts with a letter, or one that is kept for mentioning every agent, a person's username, or another agent's handle or key, or that another agent's name gives.
+- **Old names aren't reserved.** An agent or a person may take one at once. Typing one reaches whoever has it now, or nobody.
+- **Old messages keep their meaning.** A message with an @mention has `mentioned`: `{ <handle as typed, lower case>: <agent id> }`, the agent each mention named when the message was sent. A mention of a person, or of nobody, isn't in it. For a message from before this, the server works it out from who had the handle then.
+- **A key never changes.** It is 2 to 37 of `a-z`, `0-9` and `-`, starting with a letter, and unique. `cli.ts agent-key` sets it, once. A program outside the server can keep it as the agent's name: it works wherever an agent's handle does in the API, the tools, the service routes, the gateway's route and the CLI. It is no @mention. No handle or username may be another agent's key.
+
+What a service gets, a program that drives agents from outside:
+
+- `GET /api/service/agents`: `{ agents: [{ id, key, handle, name }] }`. `GET /api/service/me`: `agents` is the list of handles, and `agentList` the same list as `/api/service/agents`.
+- `GET /api/service/chats` and `/api/service/chats/:id`: each agent in `members` is `{ type: "agent", id, key, handle, name }`. A person is `{ type: "user", handle }`.
+- A request, and the reply to a private instruction: `agent` is the agent's handle now, `agentId` its id and `agentKey` its key or null. A request `from` an agent has `agentId` and `agentKey` too.
 
 ## Chats and messages
 
@@ -320,7 +337,7 @@ A separate listener, only with `CIRCLECHAT_GATEWAY_PORT` set (see [Configuration
 | Method | Path | Body | Notes |
 |---|---|---|---|
 | GET | `/gateway/tasks/:id` | | `{ task, status, settings, open }`. `open` is false for a done, cancelled or archived task, or one in an archived chat. 404 for no such task. |
-| GET | `/gateway/agents/:handle/tasks` | | `{ tasks: [ids] }`: the open tasks assigned to the agent in the chat of the turn it has running now. Empty when the agent is idle or unknown. |
+| GET | `/gateway/agents/:handle/tasks` | | `:handle` is the agent's handle or its key. `{ tasks: [ids] }`: the open tasks assigned to the agent in the chat of the turn it has running now. Empty when the agent is idle or unknown. |
 | GET | `/gateway/agents/:handle/tasks/:id` | | `{ on }`: true when the agent created the task or is assigned to it. |
 | POST | `/gateway/tasks/:id/cloud-switch` | `{ n, reason }` | The only write. `n`: a whole number from 1, the gateway's count of moves for the task; `reason`: `stalled` or `cloud_from_start`; no other fields. 201 when recorded: a system line in the task's chat, with the server's text, and the `task` event. 200 `{ duplicate: true }` when that `n` is already recorded, and nothing changes. 400 for a bad body, 404 for no such task, 409 for a done, cancelled or archived task. |
 
@@ -418,6 +435,7 @@ Connect to `/ws` with the session cookie, or `?token=<session token>`. The serve
 | `message` | `chatId`, `message` |
 | `message_updated` | `chatId`, `message` (for example an approval card or a plan card that changed) |
 | `chat` | `chat` (created, renamed or members changed) |
+| `agent_renamed` | `agentId`, `name`, `handle` (to everyone; the list of agents and the server's own chat names follow) |
 | `typing` | `chatId`, `agentId`, `on` |
 | `agent_status` | `agentId`, `status` (busy or idle for everyone; the detail and `chatId` only for people in that chat, and a status with no chat keeps its detail for admins only) |
 | `agent_activity` | `agentId`, `chatId`, `entry`, `append?` (an entry with no chat, engine output outside any turn, goes to admins only) |

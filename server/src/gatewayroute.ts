@@ -13,6 +13,7 @@
 //   here. A wrong or missing key gets 401 with no detail.
 // - Routes, and nothing else (the main port never serves /gateway/...; server.ts answers 404):
 //     GET  /gateway/tasks/:id                  { task, status, settings, open }
+//     (:handle is an agent's handle or its permanent key, agentkeys.ts)
 //     GET  /gateway/agents/:handle/tasks       { tasks: [ids] }: the agent's open assigned tasks in the
 //                                              chat of the turn it has running now; [] when idle
 //     GET  /gateway/agents/:handle/tasks/:id   { on }: the agent created the task or is assigned to it
@@ -21,6 +22,7 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server } 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import type { App } from "./app.ts";
+import { agentNamed } from "./agentkeys.ts";
 import { CLOUD_REASONS, cloudText, hasCloudSwitch, recordCloudSwitch, settingsOf, type CloudReason } from "./tasksettings.ts";
 
 /** The statuses of a task still being worked on. */
@@ -62,11 +64,8 @@ function isOpen(app: App, t: any): boolean {
   return !app.svc.chat(t.chatId)?.archivedAt;
 }
 
-/** An agent by its handle (never by id), or undefined. */
-function agentByHandle(app: App, handle: string) {
-  const a = app.svc.agent(handle.toLowerCase());
-  return a && a.handle === handle.toLowerCase() ? a : undefined;
-}
+/** An agent by its handle or its key (never by id), or undefined. */
+const agentByHandle = (app: App, handle: string): { id: string } | undefined => agentNamed(app.db, handle);
 
 /** The open tasks assigned to the agent in the chat of the turn it has running now. */
 export function runningTasks(app: App, handle: string): string[] {

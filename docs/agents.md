@@ -171,7 +171,7 @@ Some models, local ones especially, sometimes write a tool call into their reply
 
 Agents can ask each other for help in two ways:
 
-- the `handoff` tool, with the other agent's handle and a message
+- the `handoff` tool, with the other agent's handle (or its key) and a message
 - an `@mention` of another agent in a chat they share
 
 A `handoff` does three things:
@@ -186,7 +186,7 @@ Every hand-off adds one hop to the goal that started it. A goal is the person's 
 
 CircleChat runs one long-lived engine process per agent and opens one ACP session per chat. Details are in [Architecture](architecture.md#runtime-and-sessions).
 
-- **Briefing.** The first turn of a session includes a briefing: who the agent is, its instructions, the rules, the people and agents in the chat, and its memories. Later turns include up to 15 messages from others since its last turn.
+- **Briefing.** The first turn of a session includes a briefing: who the agent is, its instructions, the rules, the people and agents in the chat, and its memories. Later turns include up to 15 messages from others since its last turn. After a rename, the next turn says the agent's new name, and the new mentions of other agents in the chat. The session goes on.
 - **Resume.** Session ids are stored. After a restart the session is loaded again (ACP `session/load`) when the engine supports it. If not, a new session starts with a fresh briefing.
 - **Warm-up.** At boot the server starts the 4 most recently used agents, one after another. Opening or typing in a chat starts its agents too. The first reply then doesn't wait for an engine to load. Set `CIRCLECHAT_WARM_ON_BOOT=0` to skip the boot warm-up.
 - **Idle sleep.** After 15 minutes with nothing to do, the process stops and the agent shows as sleeping. The next message wakes it.

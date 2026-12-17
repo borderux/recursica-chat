@@ -556,7 +556,7 @@ test("a hand-off: the agent's own post, routed to the agent it @mentions, throug
     const reqs = (await review("GET", "/api/service/requests")).json.requests;
     assert.equal(reqs.length, 1);
     const q = reqs[0];
-    assert.deepEqual([q.agent, q.chatId, q.from, q.text, q.messageId, q.hop], ["reviewer", chat.id, { type: "agent", handle: "designer" }, msg.body, msg.id, 1]);
+    assert.deepEqual([q.agent, q.chatId, q.from, q.text, q.messageId, q.hop], ["reviewer", chat.id, { type: "agent", handle: "designer", agentId: msg.authorId, agentKey: null }, msg.body, msg.id, 1]);
     assert.match(q.goalId, /^goal_/, "a new goal");
     assert.deepEqual((await s.service("GET", "/api/service/requests")).json.requests, []);
     assert.equal(count(h, "deliveries"), before.deliveries, "no turn: a driven agent's request goes to its service");
