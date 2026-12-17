@@ -13,7 +13,7 @@
 // - At most 5 MB a file.
 // - Read only by the people and agents in the chat: an admin who isn't in it doesn't download one.
 // - The server never parses a zip's files, and the web app never opens or shows any of these files: a
-//   download is always an attachment (files.ts). Whoever reads them, such as an agent's service through
+//   download is always an attachment (attachfiles.ts). Whoever reads them, such as an agent's service through
 //   GET /api/service/files/:id, checks their contents itself.
 import type { DB } from "./db.ts";
 
@@ -66,7 +66,7 @@ export function sniffDesign(name: string, data: Buffer, refuse: (msg: string) =>
 
 /**
  * Why a design zip is refused, read from its table of contents alone, or undefined. Stricter than
- * files.ts's checkZip, which takes agents' zips: no folders at all, and .json and .css entries only.
+ * attachfiles.ts's checkZip, which takes agents' zips: no folders at all, and .json and .css entries only.
  */
 export function zipRefusal(buf: Buffer): string | undefined {
   let eocd = -1;

@@ -3,6 +3,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { sharedTables } from "./sharedtables.ts";
 
 export type DB = DatabaseSync;
 
@@ -139,6 +140,7 @@ export function openDb(path: string): DB {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  sharedTables(db); // files and task_comments, which upstream has too: before the schema (sharedtables.ts)
   db.exec(SCHEMA);
   migrateArchive(db);
   return db;

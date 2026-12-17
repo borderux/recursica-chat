@@ -14,7 +14,7 @@ import type { App } from "./app.ts";
 import { now, setSetting, getSetting, json } from "./db.ts";
 import { id, hashPassword, hmac, safeEqual, token as randomToken } from "./crypto.ts";
 import { ENGINES, agentDirs } from "./agents/engines.ts";
-import { fileTables } from "./files.ts";
+import { fileTables } from "./attachfiles.ts";
 import { agentDirectMessages } from "./agentdms.ts";
 
 const execFileP = promisify(execFile);

@@ -90,7 +90,7 @@ Connected apps and MCP servers add more tools where they are granted.
 
 ### Attached files
 
-`attach_files` posts one message with files a person can download (`server/src/files.ts`).
+`attach_files` posts one message with files a person can download (`server/src/attachfiles.ts`).
 
 - **Each file is text the agent writes, or a file in the agent's own work folder.** The server copies the bytes into `data/files/`, so later changes in the work folder never reach the copy. A path stays inside the work folder, and a link anywhere on the path, or a file with more than one hard link, is refused.
 - **`markdown: true` on a `.txt` file also attaches a `.md` copy,** with the first paragraph as a heading and each speaker line's name in bold. The `.txt` holds the text exactly as written.

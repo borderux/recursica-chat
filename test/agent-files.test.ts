@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// attach_files and the download route (server/src/files.ts): a safe copy from the agent's own work
+// attach_files and the download route (server/src/attachfiles.ts): a safe copy from the agent's own work
 // folder, the limits, zips in and out, files on a task, bundling an agent's own earlier files, the
 // .md copy, downloads that are always attachments, and backups. Then a document written in parts:
 // parts on the task alone, joined into one file, and a plan's last step bundling the set.
@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startApp, setupOwner, mockAgent, type Harness, type Client } from "./helpers.ts";
-import { checkZip, fileTables, joinText, makeZip, safeName, sweepFiles, transcriptMarkdown, LIMITS } from "../server/src/files.ts";
+import { checkZip, fileTables, joinText, makeZip, safeName, sweepFiles, transcriptMarkdown, LIMITS } from "../server/src/attachfiles.ts";
 import { DatabaseSync } from "node:sqlite";
 import { memberSession } from "../server/src/clisession.ts";
 import { agentDirs } from "../server/src/agents/engines.ts";

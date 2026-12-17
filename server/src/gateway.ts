@@ -41,7 +41,7 @@ export interface ToolDef {
   preview?(args: any): Promise<string>;
 }
 
-// the files a message holds, with their ids, so an agent can bundle its own files later (files.ts)
+// the files a message holds, with their ids, so an agent can bundle its own files later (attachfiles.ts)
 const filesNote = (meta: any) =>
   Array.isArray(meta?.files) && meta.files.length ? ` [files: ${meta.files.map((f: any) => `${f.name} (${f.id})`).join(", ")}]` : "";
 
@@ -235,7 +235,7 @@ export class Gateway {
     return tools.filter((t) => this.decide(t, ctx.chatId) !== "off");
   }
 
-  /** Core tools from other modules, such as attach_files (files.ts). */
+  /** Core tools from other modules, such as attach_files (attachfiles.ts). */
   private extraCore: ToolDef[] = [];
   addCoreTool(t: ToolDef): void {
     this.extraCore.push({ ...t, category: "core" });

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Files on messages and tasks, an agent's (server/src/files.ts) or a person's upload
+// Files on messages and tasks, an agent's (server/src/attachfiles.ts) or a person's upload
 // (server/src/uploads.ts): a download link each. The server sends every file as an attachment, so
 // the browser saves the file and never shows or runs it. A PNG or JPEG also shows as a picture above
 // its link, from the image route, which serves only those by their bytes (filepicture.tsx); nothing

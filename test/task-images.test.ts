@@ -12,7 +12,7 @@ import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { setArchived } from "../server/src/archive.ts";
 import { decodeBase64, IMAGE_MAX_BYTES, pictureType } from "../server/src/taskimages.ts";
-import { FileRefusal } from "../server/src/files.ts";
+import { FileRefusal } from "../server/src/attachfiles.ts";
 import { isPicture, pictureSrc } from "../web/src/filepicture.ts";
 
 const svcCall = (h: Harness, t: string) => async (method: string, path: string, body?: unknown) => {

@@ -20,7 +20,7 @@
 // - The service writes lines in the agent's Watch view (its activity), for the detail people don't
 //   need in the chat.
 // - The service attaches text files to a task for the agent, on the task alone and as the agent's
-//   own, with attach_files's names, types and limits (files.ts's attachTaskText), zips the agent's
+//   own, with attach_files's names, types and limits (attachfiles.ts's attachTaskText), zips the agent's
 //   files of a plan onto a task (zipTaskFiles), and deletes such files of its agents, never anyone
 //   else's (deleteTaskFile). It attaches a PNG or JPEG to a task the same way (taskimages.ts).
 // - The service archives and restores the tasks of the agents it drives (archive.ts).
@@ -51,7 +51,7 @@ import { now } from "./db.ts";
 import { id } from "./crypto.ts";
 import { personHandle } from "./profile.ts";
 import { eventVisible, statusSeenBy } from "./eventfilter.ts";
-import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zipTaskFiles } from "./files.ts";
+import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zipTaskFiles } from "./attachfiles.ts";
 import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";

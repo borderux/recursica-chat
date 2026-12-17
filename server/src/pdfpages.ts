@@ -26,7 +26,7 @@ import type { DB } from "./db.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
 import { dockerArgs, PDF_IMAGE } from "./uploads.ts";
 import { pictureSize, pictureType } from "./taskimages.ts";
-import { filesDir } from "./files.ts";
+import { filesDir } from "./attachfiles.ts";
 
 export const PAGES = {
   maxPage: 300,

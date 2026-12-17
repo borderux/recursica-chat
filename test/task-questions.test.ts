@@ -440,7 +440,8 @@ test("an older task_comments table gains the columns in place, once", () => {
     old.exec("PRAGMA foreign_keys = OFF");
     old.prepare("INSERT INTO tasks(id, chat_id, title, created_at, updated_at) VALUES('t_1', 'c_1', 'Draft the landing page', 1, 1)").run();
     // the table as the first release of comments made it
-    old.exec(`CREATE TABLE task_comments (
+    old.exec(`DROP TABLE task_comments;
+    CREATE TABLE task_comments (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
       author_type TEXT NOT NULL CHECK (author_type IN ('user','agent')),

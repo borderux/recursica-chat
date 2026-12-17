@@ -49,6 +49,7 @@ import { crc32 } from "node:zlib";
 import type { Hono } from "hono";
 import type { DB } from "./db.ts";
 import { getSetting, now } from "./db.ts";
+import { sharedFiles } from "./sharedtables.ts";
 import { id } from "./crypto.ts";
 import type { Services } from "./services.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
@@ -77,42 +78,10 @@ export const TYPES: Record<string, string> = {
 const TEXT_TYPES = new Set(["txt", "md", "csv", "json", "vtt"]);
 
 const ready = new WeakSet<object>();
-/** Creates the table once per database. */
+/** Makes the table, or brings an older one up to date, once per database (sharedtables.ts). */
 export function fileTables(db: DB): void {
   if (ready.has(db)) return;
-  db.exec(`
-CREATE TABLE IF NOT EXISTS files (
-  id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-  message_id TEXT REFERENCES messages(id) ON DELETE CASCADE, task_id TEXT NOT NULL DEFAULT '',
-  agent_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS files_task ON files(task_id);
-CREATE INDEX IF NOT EXISTS files_chat ON files(chat_id);`);
-  // A task-only file has no message. A table from before task_only has message_id NOT NULL:
-  // rebuilt once, with every row kept.
-  const col = (db.prepare("PRAGMA table_info(files)").all() as any[]).find((c) => c.name === "message_id");
-  if (col?.notnull) {
-    // SQLite's way to change a column: foreign keys off around the rebuild, then on again
-    const fk = (db.prepare("PRAGMA foreign_keys").get() as any)?.foreign_keys;
-    db.exec("PRAGMA foreign_keys = OFF");
-    try {
-      db.exec(`BEGIN;
-CREATE TABLE files_new (
-  id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-  message_id TEXT REFERENCES messages(id) ON DELETE CASCADE, task_id TEXT NOT NULL DEFAULT '',
-  agent_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, created_at INTEGER NOT NULL
-);
-INSERT INTO files_new(id, chat_id, message_id, task_id, agent_id, name, size, sha256, created_at)
-  SELECT id, chat_id, message_id, task_id, agent_id, name, size, sha256, created_at FROM files;
-DROP TABLE files;
-ALTER TABLE files_new RENAME TO files;
-CREATE INDEX IF NOT EXISTS files_task ON files(task_id);
-CREATE INDEX IF NOT EXISTS files_chat ON files(chat_id);
-COMMIT;`);
-    } finally {
-      if (fk) db.exec("PRAGMA foreign_keys = ON");
-    }
-  }
+  sharedFiles(db);
   ready.add(db);
 }
 

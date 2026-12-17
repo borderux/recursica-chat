@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Starters (server/src/starters.ts, web/src/starters.ts): the suggestions an empty chat with an agent
+// Starters (server/src/starters.ts, web/src/agentstarters.ts): the suggestions an empty chat with an agent
 // shows. A managed agent's come from its repository through cli.ts agent-set; the API returns them
 // and changes them for no one; an agent with none shows the generic ones.
 import { test } from "node:test";
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { startApp, setupOwner, mockAgent } from "./helpers.ts";
 import { agentGet, agentSet, manage, parseSettings } from "../server/src/managed.ts";
 import { MAX_STARTERS, parseStarters } from "../server/src/starters.ts";
-import { GENERIC_STARTERS, allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../web/src/starters.ts";
+import { GENERIC_STARTERS, allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../web/src/agentstarters.ts";
 
 const STARTERS = [
   "Quick test: one short interview about a hobby",
@@ -97,7 +97,7 @@ test("the chat screen: a starter without placeholders sends at once; one with th
   const chats = readFileSync(new URL("../web/src/screens/Chats.tsx", import.meta.url), "utf8");
   assert.match(chats, /if \(placeholdersIn\(idea\)\.length\) return setFilling\(idea\);\n    const body = prefix \+ idea;/, "no placeholders: sent at once");
   assert.match(chats, /startersFor\(lead\)\.map/);
-  assert.doesNotMatch(chats, /What can you do for our team\?/, "the generic starters live in web/src/starters.ts alone");
+  assert.doesNotMatch(chats, /What can you do for our team\?/, "the generic starters live in web/src/agentstarters.ts alone");
   const dialog = chats.slice(chats.indexOf("function StarterDialog"), chats.indexOf("function Conversation"));
   assert.match(dialog, /const ready = allFilled\(labels, values\) && !busy;/);
   assert.match(dialog, /disabled=\{!ready\} data-testid="starter-send"/, "Send disabled until every field is filled");

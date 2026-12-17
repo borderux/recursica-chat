@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { App } from "./app.ts";
 import type { CallContext, ToolDef } from "./gateway.ts";
-import { filesDir } from "./files.ts";
+import { filesDir } from "./attachfiles.ts";
 import { pictureType } from "./taskimages.ts";
 import { isPictureName, readFileTool } from "./uploads.ts";
 import { engineById, type ModelProvider } from "./agents/engines.ts";
