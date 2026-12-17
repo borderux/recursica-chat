@@ -97,6 +97,8 @@ test("a rename shows on a page that was already open, and an old mention keeps i
   await other.goto(`${h.url}/chats/${chat.id}`, { waitUntil: "networkidle0" });
   // the test agent repeats the message in its reply, so the chat has the mention twice
   await waitFor(async () => (await other.$$(".mention")).length === 2, "the message and the reply", 20_000, 100);
+  // in front again: a click waits for the button to show, which a tab behind another never reports
+  await page.bringToFront();
   await page.goto(`${h.url}/agents/${ids.designer}`, { waitUntil: "networkidle0" });
   const box = await page.waitForSelector('input[aria-label="Name"]');
   await box!.click({ count: 3 });
@@ -112,6 +114,7 @@ test("a rename shows on a page that was already open, and an old mention keeps i
   // the old name goes to another agent: the old comments still mean the first one
   const second = await owner.post("/api/agents", { name: "Designer", handle: "designer", engine: "mock", sandbox: "local", roleTitle: "Agent" });
   assert.equal(second.status, 200, JSON.stringify(second.json));
+  await card.bringToFront();
   await card.reload({ waitUntil: "networkidle0" });
   await card.waitForSelector(".tc-body .mention");
   assert.deepEqual(await inComments(), [["@designer", "Kit Two (Agent)"], ["@designer", "Kit Two (Agent)"]], "after someone else takes the name");
