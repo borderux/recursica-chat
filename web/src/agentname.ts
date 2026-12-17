@@ -31,7 +31,7 @@ type Mentioned = Named & { id: string; handle: string };
 
 /**
  * The agent a mention names: the one it named when the message was sent, by `mentioned` (the message's
- * own record), or where there is no record, such as a comment, the one with that handle now.
+ * or comment's own record), or where there is no record, such as instructions, the one with that handle now.
  */
 export function mentionedAgent<A extends Mentioned>(agents: A[], handle: string, mentioned?: Record<string, string>): A | undefined {
   return mentioned ? agents.find((a) => a.id === mentioned[handle]) : agents.find((a) => a.handle === handle);

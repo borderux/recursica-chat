@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
 import { manage } from "../server/src/managed.ts";
+import { addComment } from "../server/src/taskcomments.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 let h: Harness, browser: Browser, page: Page, owner: Client;
@@ -85,17 +86,35 @@ test("Chats: \"+\" is the one way to start a chat, and a chat with one agent nee
 test("a rename shows on a page that was already open, and an old mention keeps its text, with the new name as its tooltip", async () => {
   const chat = (await owner.post("/api/chats", { name: "Launch", agents: [ids.designer] })).json.chat;
   await owner.post(`/api/chats/${chat.id}/messages`, { body: "@designer please start" });
+  // a task comment with the same mention, as a person's plain text and as an agent's Markdown
+  const t = h.app.svc.createTask({ chatId: chat.id, title: "Draft the landing page", assigneeType: "agent", assigneeId: ids.designer, createdBy: ids.designer });
+  await owner.post(`/api/tasks/${t.id}/comments`, { body: "@designer use the blue palette" });
+  addComment(h.app, t.id, { type: "agent", id: ids.designer }, "Noted by @designer.");
+  const card = await browser.newPage();
+  await card.goto(`${h.url}/board?task=${t.id}`, { waitUntil: "networkidle0" });
+  await card.waitForSelector(".tc-body .mention");
   const other = await browser.newPage();
   await other.goto(`${h.url}/chats/${chat.id}`, { waitUntil: "networkidle0" });
-  await other.waitForSelector(".mention");
+  // the test agent repeats the message in its reply, so the chat has the mention twice
+  await waitFor(async () => (await other.$$(".mention")).length === 2, "the message and the reply", 20_000, 100);
   await page.goto(`${h.url}/agents/${ids.designer}`, { waitUntil: "networkidle0" });
   const box = await page.waitForSelector('input[aria-label="Name"]');
-  await box!.click({ clickCount: 3 });
+  await box!.click({ count: 3 });
   await box!.type("Kit Two");
   assert.equal(await page.$eval("[data-new-mention]", (e) => (e as HTMLElement).innerText), "People will mention it as @kit-two.");
   await (await page.waitForSelector("xpath/.//button[normalize-space()='Save name']"))!.click();
   await waitText(page, /@kit-two · joined/, "the new mention on the agent's page");
   await waitText(other, /Kit Two/, "the new name on the open chat");
-  assert.deepEqual(await other.$$eval(".mention", (l) => l.map((e) => [(e as HTMLElement).innerText, e.getAttribute("title")])), [["@designer", "Kit Two (Agent)"]]);
+  assert.deepEqual(await other.$$eval(".mention", (l) => l.map((e) => [(e as HTMLElement).innerText, e.getAttribute("title")])), [["@designer", "Kit Two (Agent)"], ["@designer", "Kit Two (Agent)"]]);
+  const inComments = () => card.$$eval(".tc-body .mention", (l) => l.map((e) => [(e as HTMLElement).innerText, e.getAttribute("title")]));
+  await waitFor(async () => (await inComments()).every(([, tip]) => tip === "Kit Two (Agent)"), "the new name on the open task's comments", 10_000, 100);
+  assert.deepEqual(await inComments(), [["@designer", "Kit Two (Agent)"], ["@designer", "Kit Two (Agent)"]]);
+  // the old name goes to another agent: the old comments still mean the first one
+  const second = await owner.post("/api/agents", { name: "Designer", handle: "designer", engine: "mock", sandbox: "local", roleTitle: "Agent" });
+  assert.equal(second.status, 200, JSON.stringify(second.json));
+  await card.reload({ waitUntil: "networkidle0" });
+  await card.waitForSelector(".tc-body .mention");
+  assert.deepEqual(await inComments(), [["@designer", "Kit Two (Agent)"], ["@designer", "Kit Two (Agent)"]], "after someone else takes the name");
+  await card.close();
   await other.close();
 });

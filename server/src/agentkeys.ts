@@ -16,7 +16,8 @@
 //   in the API carries them as `mentioned`, { <handle as typed, lowercase>: <agent id> }, so a message
 //   keeps its meaning when the name goes to someone else. A mention with no row, such as any from before
 //   this, is worked out from who had the handle when the message was sent. One that named no agent is
-//   left out.
+//   left out. A task's comment keeps its own the same way, in a column of its row (taskcomments.ts).
+//   An agent that reads an old mention is told that agent's mention now (mentionsNow).
 //
 // - Told names (agent_told_names): the name each of an agent's sessions was last told (agentnames.ts).
 //
@@ -106,15 +107,40 @@ function agentsAt(db: DB, handles: string[], ts: number): Record<string, string>
 
 /** Keeps the agent each of these handles names now, in place of what the message had. Returns them. */
 export function keepMentions(db: DB, messageId: string, handles: string[]): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out = agentsNow(db, handles);
   db.prepare("DELETE FROM message_mentions WHERE message_id = ?").run(messageId);
+  for (const [h, agentId] of Object.entries(out)) db.prepare("INSERT INTO message_mentions(message_id, handle, agent_id) VALUES(?,?,?)").run(messageId, h, agentId);
+  return out;
+}
+
+/** The agent each of these handles names now. A handle no agent has is left out. */
+export function agentsNow(db: DB, handles: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
   for (const h of handles) {
     const a = db.prepare("SELECT id FROM agents WHERE handle = ?").get(h) as { id: string } | undefined;
-    if (!a) continue;
-    db.prepare("INSERT INTO message_mentions(message_id, handle, agent_id) VALUES(?,?,?)").run(messageId, h, a.id);
-    out[h] = a.id;
+    if (a) out[h] = a.id;
   }
   return out;
+}
+
+/** What a task's comment keeps of its mentions, as JSON for its row: null when it names no agent. */
+export function commentMentions(db: DB, handles: string[]): string | null {
+  const now = agentsNow(db, handles);
+  return Object.keys(now).length ? JSON.stringify(now) : null;
+}
+
+/** The agent each handle in a task's comment named when it was posted: as kept, or by who had it then. */
+export function mentionedInComment(db: DB, kept: string | null, handles: string[], ts: number): Record<string, string> {
+  return { ...agentsAt(db, handles, ts), ...(kept ? (JSON.parse(kept) as Record<string, string>) : {}) };
+}
+
+/** For an agent that reads old text: " [@designer is now @kit]" for each mention whose agent has another handle now, or "". */
+export function mentionsNow(db: DB, mentioned: Record<string, string> | undefined): string {
+  const moved = Object.entries(mentioned ?? {}).flatMap(([h, agentId]) => {
+    const a = db.prepare("SELECT handle FROM agents WHERE id = ? AND archived = 0").get(agentId) as { handle: string } | undefined;
+    return a && a.handle !== h ? [`@${h} is now @${a.handle}`] : [];
+  });
+  return moved.length ? ` [${moved.join(", ")}]` : "";
 }
 
 /** The agent each of these handles named when the message was sent: as kept, or by who had it then. */

@@ -132,6 +132,80 @@ test("a name is refused, with the reason, and then nothing changes", async () =>
   }
 });
 
+test("a task comment keeps the agent its mention named, through renames and after the name goes to another agent", async () => {
+  const h = await startApp();
+  try {
+    const owner = await setupOwner(h);
+    const a = await mockAgent(owner, "designer");
+    const b = await mockAgent(owner, "writer");
+    const call = service(h, "writer");
+    const chat = (await owner.post("/api/chats", { name: "Group", agents: [a.id, b.id] })).json.chat;
+    const t = h.app.svc.createTask({ chatId: chat.id, title: "Draft the landing page", assigneeType: "agent", assigneeId: b.id, createdBy: a.id });
+    const path = `/api/tasks/${t.id}/comments`;
+    const post = async (body: string) => (await owner.post(path, { body })).json.comment;
+    const stored = async (cid: string) => (await owner.get(path)).json.comments.find((c: any) => c.id === cid);
+    const kept = (cid: string) => (h.app.db.prepare("SELECT mentions FROM task_comments WHERE id = ?").get(cid) as any).mentions;
+    const reader = h.app.svc.agent(b.id)!;
+    const tool = async (name: string, args: Record<string, unknown>) => (await h.app.gateway.call(name, args, { agent: reader, chatId: chat.id, requester: {} } as any)).text;
+
+    const first = await post("@Designer please check the hero, with @nobody");
+    assert.deepEqual(first.mentioned, { designer: a.id }, "on the new comment");
+    assert.deepEqual(JSON.parse(kept(first.id)), { designer: a.id }, "kept by the agent's id");
+    const asked = (await call("POST", `/api/service${path.slice(4)}`, { body: "Should @designer go on?", choices: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }] })).json.comment;
+    assert.deepEqual(asked.mentioned, { designer: a.id }, "a question too");
+    assert.doesNotMatch(await tool("task_comments", { task_id: t.id }), /is now/, "nothing to add before a rename");
+
+    await owner.patch(`/api/agents/${a.id}`, { name: "Kit" });
+    await owner.patch(`/api/agents/${b.id}`, { name: "Designer" });
+    const taken = await post("@designer over to you");
+    assert.deepEqual((await stored(first.id)).mentioned, { designer: a.id }, "the first comment still names the first agent");
+    assert.equal((await stored(first.id)).body, "@Designer please check the hero, with @nobody", "as typed");
+    assert.deepEqual((await stored(asked.id)).mentioned, { designer: a.id });
+    assert.deepEqual((await stored(taken.id)).mentioned, { designer: b.id }, "a new one names who has it now");
+    const forService = (await call("GET", `/api/service${path.slice(4)}`)).json.comments;
+    assert.deepEqual(forService.map((c: any) => c.mentioned), [{ designer: a.id }, { designer: a.id }, { designer: b.id }], "a service gets them");
+
+    // an agent that reads the comments is told who an old mention is now
+    const read = await tool("task_comments", { task_id: t.id });
+    assert.match(read, /@Designer please check the hero, with @nobody \[@designer is now @kit\]/);
+    assert.match(read, /@designer over to you$/m, "a mention that still holds gets no note");
+
+    // a second rename, and a comment with no record, as from before this: by who had the handle then
+    await owner.patch(`/api/agents/${a.id}`, { name: "Kit Two" });
+    assert.match(await tool("task_comments", { task_id: t.id }), /with @nobody \[@designer is now @kit-two\]/);
+    h.app.db.exec("UPDATE task_comments SET mentions = NULL");
+    assert.deepEqual((await stored(first.id)).mentioned, { designer: a.id });
+    assert.deepEqual((await stored(taken.id)).mentioned, { designer: b.id });
+
+    const plain = await post("no mention");
+    assert.equal("mentioned" in plain, false);
+    assert.equal(kept(plain.id), null);
+    const gone = await post("@kit-two one more thing");
+    assert.ok(kept(gone.id));
+    assert.equal((await owner.del(`${path}/${gone.id}`)).status, 204);
+    assert.equal(kept(gone.id), null, "a deleted comment keeps no mention");
+    assert.equal("mentioned" in (await stored(gone.id)), false);
+  } finally {
+    await h.close();
+  }
+});
+
+test("an agent that reads the chat's history is told who an old mention is now", async () => {
+  const h = await startApp();
+  try {
+    const owner = await setupOwner(h);
+    const a = await mockAgent(owner, "designer");
+    const chat = (await owner.post("/api/chats", { dmAgent: a.id })).json.chat;
+    h.app.svc.insertMessage({ chatId: chat.id, authorType: "system", authorId: "", kind: "system", body: "@designer drew it", meta: {} });
+    await owner.patch(`/api/agents/${a.id}`, { name: "Kit" });
+    const reader = h.app.svc.agent(a.id)!;
+    const read = await h.app.gateway.call("chat_history", {}, { agent: reader, chatId: chat.id, requester: {} } as any);
+    assert.match(read.text, /@designer drew it \[@designer is now @kit\]/);
+  } finally {
+    await h.close();
+  }
+});
+
 test("mentions after a rename: the new one works at once, the old one reaches nobody or its new owner, and an old message keeps its agent", async () => {
   const h = await startApp();
   try {

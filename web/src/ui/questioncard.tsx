@@ -26,6 +26,7 @@ import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
 import { DESIGN_ACCEPT, size } from "./files.tsx";
 import { useStore } from "../store.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { MentionedAgents } from "./mention.tsx";
 import { LocalTime } from "./localtime.tsx";
 import { AnswerSentence, usePersonName } from "./answersentence.tsx";
 import { useMyRoles } from "./workroles.tsx";
@@ -124,7 +125,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
   return (
     <section className="bt-answer q-card" aria-label={q.title || `${name} needs you`} data-open-question={q.id}>
       {!said && <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>}
-      <div className="q-body">{q.author.type === "agent" ? <Markdown text={q.body} /> : q.body}</div>
+      <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={q.body} /></MentionedAgents.Provider> : q.body}</div>
       {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
       <table className="q-options">
         <tbody>

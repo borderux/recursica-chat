@@ -4,6 +4,9 @@
 //
 // - Storage: the task_comments table, one row per comment, in a shape upstream's code can read too
 //   (sharedtables.ts). There are no edits. A delete is soft: the row stays, its body is cleared, and it shows as "Comment deleted".
+// - Mentions: a comment keeps the agent each @mention named when it was posted, by the agent's id, in one
+//   more nullable column, mentions (agentkeys.ts), so an old mention still means that agent after a rename.
+//   The JSON has them as `mentioned`, as a chat message does. They go with the body on a delete.
 // - The body is plain text, 1 to 4000 characters after trimming. The web app renders it the way it
 //   renders a chat message, with no HTML.
 // - Who: anyone who can see the task's chat, by the same rule as GET /api/tasks (chatsForUser), reads
@@ -74,6 +77,8 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
+import { commentMentions, mentionedInComment, mentionsNow } from "./agentkeys.ts";
+import { mentions } from "./services.ts";
 import { answerFileIds, answerFilesJson, type AnswerFile } from "./designfiles.ts";
 import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
@@ -126,6 +131,8 @@ export interface TaskComment {
   taskId: string;
   author: Author;
   body: string;
+  /** The agent each @mention named when it was posted, by the handle as typed (agentkeys.ts). Absent with no mention. */
+  mentioned?: Record<string, string>;
   createdAt: number;
   deleted: boolean;
   /** A question's choices; null on any other comment, and on a deleted question. */
@@ -153,7 +160,7 @@ function table(db: DB): void {
   sharedTaskComments(db); // the table itself (sharedtables.ts)
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -266,11 +273,13 @@ const authorOf = (db: DB, type: string, aid: string): Author => ({ type: type as
 function toJson(db: DB, r: any, answerRow?: any): TaskComment {
   const deleted = r.deleted_at !== null && r.deleted_at !== undefined;
   const choices = deleted ? null : storedChoices(r.choices);
+  const handles = deleted ? [] : mentions(r.body);
   return {
     id: r.id,
     taskId: r.task_id,
     author: authorOf(db, r.author_type, r.author_id),
     body: deleted ? "" : r.body,
+    ...(handles.length ? { mentioned: mentionedInComment(db, r.mentions, handles, r.created_at) } : {}),
     createdAt: r.created_at,
     deleted,
     choices,
@@ -385,8 +394,8 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
   const cid = id("tcm_");
   app.db
-    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null);
+    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)));
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   if (choices) holdForQuestion(app, taskId);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
@@ -430,7 +439,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const trains = parseTrains(rawTrains, q.training);
   const cid = id("tcm_");
   // the unique index on answer_to stands behind the check above
-  db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files, trains) VALUES(?,?,?,?,?,?,?,?,?,?)").run(
+  db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files, trains, mentions) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
     cid,
     taskId,
     "user",
@@ -441,6 +450,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     picked.value,
     files ? JSON.stringify(files) : null,
     trains,
+    commentMentions(db, mentions(picked.label)),
   );
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts)
   if (!("note" in picked && picked.note) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
@@ -475,7 +485,7 @@ export function deleteComment(app: App, taskId: string, commentId: string, by: {
   if (!(r.author_type === "user" && r.author_id === by.id) && !by.admin) throw new CommentRefusal(403, "Only the comment's author or an admin can delete it");
   if (r.deleted_at !== null) return;
   // a question's choices go with its body; an answer keeps answer_to and choice, so its question stays answered
-  app.db.prepare("UPDATE task_comments SET body = '', choices = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?").run(at, by.id, commentId);
+  app.db.prepare("UPDATE task_comments SET body = '', choices = NULL, mentions = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?").run(at, by.id, commentId);
   announce(app, taskId, commentId);
 }
 
@@ -631,7 +641,7 @@ export function taskCommentTools(app: App): ToolDef[] {
       run: async (a: any, ctx: CallContext) => {
         const t = agentTask(a.task_id, ctx);
         const list = commentsOf(db, t.id);
-        const lines = list.map((c) => `[${new Date(c.createdAt).toISOString()}] ${who(c.author)}: ${text(c)}`);
+        const lines = list.map((c) => `[${new Date(c.createdAt).toISOString()}] ${who(c.author)}: ${text(c)}${mentionsNow(db, c.mentioned)}`);
         return `Comments on "${t.title}" (${t.id}), oldest first:\n${lines.join("\n") || "(no comments)"}`;
       },
     },

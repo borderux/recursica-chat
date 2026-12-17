@@ -200,6 +200,8 @@ export interface TaskComment {
   taskId: string;
   author: { type: "user" | "agent"; id: string; name: string; handle?: string };
   body: string;
+  /** the agent each @mention named when it was posted, by the handle as typed (server/src/agentkeys.ts) */
+  mentioned?: Record<string, string>;
   createdAt: number;
   deleted: boolean;
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
