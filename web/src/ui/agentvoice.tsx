@@ -6,7 +6,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, tintVars } from "./ui.tsx";
-import { answered, answerRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, statusView, voiceOf, type StatusHelper } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, shownLine, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { nameLine } from "../agentname.ts";
 import "../agentvoice.css";
@@ -115,6 +115,7 @@ function StatusMessage({ m }: { m: Message }) {
   const { agent, go, fail } = useStore();
   const a = agent(m.authorId)!;
   const view = statusView(m.meta);
+  const shown = shownLine(view.line, view.done);
   const [busy, setBusy] = useState("");
   const stop = async (h: StatusHelper) => {
     setBusy(h.id);
@@ -132,8 +133,8 @@ function StatusMessage({ m }: { m: Message }) {
       <div className="stackm">
         <span className="name">{nameLine(a)}</span>
         <div className="bub agent">
-          <div className={"voice-line" + (view.done ? " done" : "")}>
-            <WithTimes text={view.line} />
+          <div className={"voice-line" + (shown.ellipsis ? " voice-going" : "")}>
+            <WithTimes text={shown.text} />
           </div>
           {view.rows.length > 0 && (
             <ul className="voice-helpers">

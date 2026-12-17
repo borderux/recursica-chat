@@ -53,6 +53,17 @@ export function statusView(meta: Record<string, any> | undefined): { line: strin
   };
 }
 
+/**
+ * A status line as it shows: while the work goes on, it ends in an ellipsis in place of its full stop
+ * ("I'm waiting for a person to approve the map…", never "map.…"); a line that ends in ?, ! or … keeps
+ * its own mark and gets none. Done, it shows as written.
+ */
+export function shownLine(line: string, done: boolean): { text: string; ellipsis: boolean } {
+  if (done) return { text: line, ellipsis: false };
+  const text = line.replace(/\.\s*$/, "");
+  return { text, ellipsis: text !== "" && !/[?!…:]\s*$/.test(text) };
+}
+
 /** Whether a helper's row offers Stop: while it runs or waits, the message isn't done and no stop is asked. */
 export const helperControls = (h: Pick<StatusHelper, "state" | "request">, done: boolean) => !done && (h.state === "running" || h.state === "waiting") && h.request !== "stop";
 
