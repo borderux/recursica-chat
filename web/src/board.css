@@ -36,6 +36,7 @@
 .board-who { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: center; font-size: 12.5px; }
 .board-who dt { color: var(--ink-3); }
 .board-who dd { min-width: 0; color: var(--ink-2); }
+.board-who .board-card-plan { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-foot > span { white-space: nowrap; }
 .board-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .board-empty { height: 100%; }

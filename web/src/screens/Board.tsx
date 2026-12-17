@@ -3,8 +3,9 @@
 // GET /api/board, server/src/board.ts). The filters live in the address, so a filtered board can be
 // bookmarked, and back and forward work. A card opens its task in a window over the board
 // (screens/BoardTask.tsx), with ?task=… in the address. A card is for reading at a glance: its title, one
-// label for what it needs from people, its progress, its assignee, when it changed and its comments, and
-// its chat unless the board is filtered to one chat (two chats' cards can share a title). It has no
+// label for what it needs from people, its progress, its plan group (or its plan, when it's in none), so a
+// title needn't say it, its assignee, when it changed and its comments, and its chat unless the board is
+// filtered to one chat (two chats' cards can share a title). It has no
 // status control: a task moves only by the status in its open task, through PATCH /api/tasks/:id like
 // the Tasks screen: it moves at once, and goes back if the server says no. Its settings, chat and plan
 // show in the open task too.
@@ -13,7 +14,7 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
-import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, filterCount, groupOfPlan, planMenu, readQuery, readTask, shownColumns, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
+import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, cardPlan, filterCount, groupOfTask, planMenu, readQuery, readTask, shownColumns, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
 import { PlanMenu } from "../ui/planmenu.tsx";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
@@ -131,6 +132,7 @@ export function BoardScreen({ search }: { search: string }) {
 
   const tasks = (data?.tasks ?? []).map((t) => (moving[t.id] ? { ...t, status: moving[t.id] } : t)).sort((a, b) => b.updatedAt - a.updatedAt);
   const n = filterCount(q);
+  const opened = tasks.find((t) => t.id === taskId);
 
   return (
     <div className="board-screen">
@@ -183,7 +185,7 @@ export function BoardScreen({ search }: { search: string }) {
                 </header>
                 <div className="board-cards">
                   {list.map((t) => (
-                    <Card key={t.id} t={t} showChat={!q.chat} onOpen={() => openTask(t.id)} />
+                    <Card key={t.id} t={t} part={cardPlan(t, data?.planGroups ?? [], data?.plans ?? {})} showChat={!q.chat} onOpen={() => openTask(t.id)} />
                   ))}
                   {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : col.key === "needs_you" && q.column ? "Nothing needs you right now" : "Nothing here"}</div>}
                 </div>
@@ -196,10 +198,10 @@ export function BoardScreen({ search }: { search: string }) {
         <TaskModal
           key={taskId}
           id={taskId}
-          task={tasks.find((t) => t.id === taskId)}
+          task={opened}
           moving={moving[taskId]}
           plans={data?.plans ?? {}}
-          planGroup={groupOfPlan(data?.planGroups ?? [], tasks.find((t) => t.id === taskId)?.planId ?? "") ?? data?.planGroups?.find((g) => g.id && g.id === tasks.find((t) => t.id === taskId)?.planGroupId)}
+          planGroup={opened && groupOfTask(data?.planGroups ?? [], opened)}
           onMove={move}
           onClose={closeTask}
         />
@@ -302,9 +304,9 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
   );
 }
 
-/** `showChat`: the board shows more than one chat, so the card says which chat it's in (two chats' cards can share a title). */
-function Card(props: { t: Task; showChat: boolean; onOpen: () => void }) {
-  const { t } = props;
+/** `part`: the plan group or plan the task is part of, if any. `showChat`: the board shows more than one chat, so the card says which chat it's in (two chats' cards can share a title). */
+function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boolean; onOpen: () => void }) {
+  const { t, part } = props;
   const { agent, chat } = useStore();
   const c = props.showChat ? chat(t.chatId) : undefined;
   const aid = cardAgent(t, (id) => !!agent(id));
@@ -328,7 +330,7 @@ function Card(props: { t: Task; showChat: boolean; onOpen: () => void }) {
         }
       }}
       tabIndex={0}
-      aria-label={`${title}${need ? `. ${need}` : ""}. Open the task`}
+      aria-label={`${title}${need ? `. ${need}` : ""}${part ? `. ${part.label}: ${part.name}` : ""}. Open the task`}
       aria-haspopup="dialog"
     >
       <div className="board-card-t">
@@ -370,6 +372,14 @@ function Card(props: { t: Task; showChat: boolean; onOpen: () => void }) {
             <dt>Agent</dt>
             <dd>
               <Who av={<AgentAv a={a} size={20} dot={false} />} name={a.name} />
+            </dd>
+          </>
+        )}
+        {part && (
+          <>
+            <dt>{part.label}</dt>
+            <dd className="board-card-plan" title={part.name}>
+              {part.name}
             </dd>
           </>
         )}

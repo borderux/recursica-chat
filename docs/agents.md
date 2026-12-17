@@ -141,6 +141,8 @@ Before multi-step work an agent can call `propose_plan`. It posts a checklist ca
 
 Tasks have five states: `todo`, `working`, `needs_you`, `checking`, `done`. People see all tasks from their chats on the **Tasks** screen and can add their own. While a task's agent is working in that task's chat, the task shows a live **Working** mark on the board and on the plan card.
 
+A card on the Board names the plan group its task is part of, or its plan when that plan is in no group. A task's title doesn't need to repeat either name.
+
 ## Routing
 
 Routing decides which agents get a message. The rules are in `Services.post` (`server/src/services.ts`). There is no background chatter: an agent only works when a message is routed to it, a trigger fires, or another agent hands it work.
