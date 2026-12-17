@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
+import { attachPlan, ensureGroup, renameGroup } from "../server/src/plangroups.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHOTS = process.env.BOARD_SHOTS ?? "";
@@ -189,6 +190,22 @@ test("live: a change on the server moves the card, and a new task appears", asyn
   await waitColumn(page, ids.hero, "todo", "moved live");
   const t = h.app.svc.createTask({ chatId: ids.launch, title: "A task added just now", createdBy: ids.designer });
   await waitColumn(page, t.id, "todo", "new task live");
+});
+
+test("a card says its plan, then its plan group once it's in one, live; a task on its own says neither", async () => {
+  const part = (id: string) => page.$eval(`[data-task="${id}"] .board-card-plan`, (e) => `${e.previousElementSibling?.textContent}: ${e.textContent}`).catch(() => "");
+  assert.equal(await part(ids.publish), "Task list: Launch plan");
+  assert.equal(await part(ids.budget), "", "a task in no plan");
+  const name = "The spring launch of the example app, with its landing page and its emails";
+  const g = ensureGroup(h.app.db, { key: "example:launch", name }).group;
+  attachPlan(h.app, g.id, "plan_launch", ids.launch);
+  await waitFor(async () => (await part(ids.publish)) === `Goal: ${name}`, "the group, live", 10_000, 100);
+  assert.match((await page.$eval(`[data-task="${ids.publish}"]`, (e) => e.getAttribute("aria-label"))) ?? "", /^Publish the page\. Goal: The spring launch/, "a screen reader hears it too");
+  const line = await page.$eval(`[data-task="${ids.publish}"] .board-card-plan`, (e) => ({ cut: e.scrollWidth > e.clientWidth, title: e.getAttribute("title"), inside: e.getBoundingClientRect().right <= e.closest("[data-task]")!.getBoundingClientRect().right }));
+  assert.deepEqual(line, { cut: true, title: name, inside: true }, "a long name is cut to one line, whole on hover");
+  await shot("card-goal");
+  renameGroup(h.app, g.id, "Spring launch");
+  await waitFor(async () => (await part(ids.publish)) === "Goal: Spring launch", "its new name, live", 10_000, 100);
 });
 
 test("clicking a card opens its task over the board, not its chat (more in board-task.e2e.ts)", async () => {

@@ -10,8 +10,9 @@ import { join } from "node:path";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { nameFromKey, parseGroupKey, parseGroupName, parseGroupRequest } from "../server/src/plangroups.ts";
-import { NO_FILTERS, PLAN_MENU_TEXT, filterCount, openGroups, pickGroup, pickPlan, planMenu, planMenuLabel, readQuery } from "../web/src/board.ts";
+import { NO_FILTERS, PLAN_MENU_TEXT, cardPlan, filterCount, openGroups, pickGroup, pickPlan, planMenu, planMenuLabel, readQuery } from "../web/src/board.ts";
 import { PLAN_GROUP_WORD, PLAN_GROUP_WORDS, planGroupWord, planGroupWords } from "../web/src/plangroupword.ts";
+import { PLAN_WORD } from "../web/src/planword.ts";
 
 const svcCall = (h: Harness, t: string) => async (method: string, path: string, body?: unknown) => {
   const r = await fetch(h.url + path, {
@@ -80,6 +81,19 @@ test("the plan menu: groups newest first with their plans, then the plans in non
   assert.equal(planMenuLabel({ group: "", plan: "p_gone" }, menu), PLAN_MENU_TEXT.missing);
   assert.equal(filterCount(readQuery("?group=pg_new")), 1);
   assert.deepEqual(NO_FILTERS, { agent: "", chat: "", person: "", plan: "", group: "", column: "" });
+});
+
+test("what a card says its task is part of: its plan group, else its plan, else nothing", () => {
+  const titles = { p1: "Draft", p3: "Loose plan" };
+  const groups = [
+    { id: "pg_new", name: "Example page", createdAt: 20, plans: [] },
+    { id: "pg_old", name: "Example study", createdAt: 10, plans: ["p1"] },
+  ];
+  assert.deepEqual(cardPlan({ planId: "p1", planGroupId: "" }, groups, titles), { label: PLAN_GROUP_WORD, name: "Example study" }, "its plan's group");
+  assert.deepEqual(cardPlan({ planId: "", planGroupId: "pg_new" }, groups, titles), { label: PLAN_GROUP_WORD, name: "Example page" }, "added to the group straight away");
+  assert.deepEqual(cardPlan({ planId: "p3", planGroupId: "" }, groups, titles), { label: PLAN_WORD, name: "Loose plan" }, "a plan in no group");
+  assert.equal(cardPlan({ planId: "", planGroupId: "" }, groups, titles), null, "on its own");
+  assert.equal(cardPlan({ planId: "p_unseen", planGroupId: "pg_unseen" }, groups, titles), null, "nothing the person may not see");
 });
 
 test("the word people see lives in one module, and the menu's text comes from it", () => {

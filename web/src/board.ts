@@ -2,7 +2,7 @@
 // The Board's columns, its address and its moves (screens/Board.tsx; the data: server/src/board.ts).
 import type { Task } from "./api.ts";
 import { PLAN_GROUP_WORD, PLAN_GROUP_WORDS, planGroupWord, planGroupWords } from "./plangroupword.ts";
-import { PLAN_WORDS, planWord, planWords } from "./planword.ts";
+import { PLAN_WORD, PLAN_WORDS, planWord, planWords } from "./planword.ts";
 
 export type Status = Task["status"];
 export type ColumnKey = "needs_you" | "todo" | "progress" | "done";
@@ -184,3 +184,15 @@ export function planMenuLabel(q: Pick<BoardQuery, "group" | "plan">, menu: PlanM
 
 /** The plan group a plan is in, among the board's, if any. */
 export const groupOfPlan = (groups: PlanGroupInfo[], planId: string) => (planId ? groups.find((g) => g.plans.includes(planId)) : undefined);
+
+/** A task's plan group, among the board's: its plan's, else the one a person added the task to (server/src/newtask.ts). */
+export const groupOfTask = (groups: PlanGroupInfo[], t: Pick<Task, "planId" | "planGroupId">) =>
+  groupOfPlan(groups, t.planId) ?? (t.planGroupId ? groups.find((g) => g.id === t.planGroupId) : undefined);
+
+/** What a card says its task is part of: its plan group, else its plan, else nothing (null). */
+export function cardPlan(t: Pick<Task, "planId" | "planGroupId">, groups: PlanGroupInfo[], plans: Record<string, string>): { label: string; name: string } | null {
+  const g = groupOfTask(groups, t);
+  if (g?.name) return { label: PLAN_GROUP_WORD, name: g.name };
+  const plan = plans[t.planId];
+  return plan ? { label: PLAN_WORD, name: plan } : null;
+}

@@ -59,4 +59,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: node --test --test-concurrency=1 e2e/agent-page.e2e.ts e2e/task-comments.e2e.ts e2e/task-questions.e2e.ts
+      - run: node --test --test-concurrency=1 e2e/agent-page.e2e.ts e2e/board.e2e.ts e2e/task-comments.e2e.ts e2e/task-questions.e2e.ts
