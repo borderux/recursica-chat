@@ -14,6 +14,8 @@ import { sandboxProblem } from "./agents/sandboxes.ts";
 import { neverByName } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, passwordRefusal, registerGoogleSignIn } from "./google.ts";
 import { handleTaken, registerProfile } from "./profile.ts";
+import { keyOf } from "./agentkeys.ts";
+import { handleFor, nameAsked, NameRefusal, renameOnPage, sameName } from "./agentnames.ts";
 import { registerFiles } from "./attachfiles.ts";
 import { registerFileImages } from "./taskimages.ts";
 import { registerServiceAccounts } from "./serviceaccounts.ts";
@@ -46,7 +48,7 @@ import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
 import { registerChatStory } from "./chatstory.ts";
 import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
-import { registerAudit } from "./auditlog.ts";
+import { personWho, registerAudit } from "./auditlog.ts";
 import { registerModelMetrics } from "./modelmetrics.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
@@ -117,6 +119,7 @@ export function buildApi(app: App): Hono<Env> {
 
   api.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status as any);
+    if (err instanceof NameRefusal) return c.json({ error: err.message }, 400); // a name an agent can't have (agentnames.ts)
     console.error(err);
     return c.json({ error: err.message || "server error" }, 500);
   });
@@ -347,7 +350,7 @@ export function buildApi(app: App): Hono<Env> {
     const u = tryGetContext<Env>()?.get("user");
     return statusSeenBy(app.runtime.statusOf(aid), (cid) => !!u && seesChat(u, cid), !!u && isAdmin(u));
   };
-  const agentOut = (a: any) => ({ ...a, status: statusFor(a.id), monthCostMicros: svc.monthCostMicros(a.id), managed: managedSince(db, a.id) !== null, starters: startersOf(db, a.id) });
+  const agentOut = (a: any) => ({ ...a, key: keyOf(db, a.id), status: statusFor(a.id), monthCostMicros: svc.monthCostMicros(a.id), managed: managedSince(db, a.id) !== null, starters: startersOf(db, a.id) });
   api.get("/api/agents", (c) => c.json({ agents: svc.agents().map(agentOut) }));
   api.get("/api/agents/:id", (c) => {
     const a = svc.agent(c.req.param("id"));
@@ -372,7 +375,7 @@ export function buildApi(app: App): Hono<Env> {
     const out: any = {};
     if (!partial || b.name !== undefined) out.name = String(need(b.name, "name")).slice(0, 40);
     if (b.handle !== undefined || !partial) {
-      const h = String(b.handle ?? b.name ?? "")
+      const h = String(b.handle ?? handleFor(b.name ?? ""))
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, "")
         .slice(0, 30);
@@ -413,6 +416,8 @@ export function buildApi(app: App): Hono<Env> {
     const b = await c.req.json();
     const f = validAgentFields(b, false);
     if (svc.agent(f.handle) || handleTaken(db, f.handle)) throw bad(`@${f.handle} is taken`);
+    const same = sameName(db, f.name);
+    if (same) throw bad(same);
     const aid = id("a_");
     const style = f.style ?? STYLES[Math.floor(Math.random() * STYLES.length)];
     const colour = f.colour ?? COLOURS[Math.floor(Math.random() * COLOURS.length)]; // new agents get a random colour
@@ -449,8 +454,10 @@ export function buildApi(app: App): Hono<Env> {
     const refused = managedRefusal(db, a.id, body);
     if (refused) throw new HttpError(403, refused);
     const f = validAgentFields(body, true);
-    if (f.handle && f.handle !== a.handle && (svc.agent(f.handle) || handleTaken(db, f.handle))) throw bad(`@${f.handle} is taken`);
-    const keys = Object.keys(f);
+    const name = nameAsked(a, f); // a rename, which changes the mention too, is an admin's (agentnames.ts)
+    if (name !== null && !isAdmin(c.get("user"))) throw new HttpError(403, "Only admins can rename an agent");
+    if (name !== null) renameOnPage(app, a.id, name, f, personWho(db, c.get("user").id)!); // sets the rest too, all or nothing
+    const keys = name === null ? Object.keys(f) : [];
     if (keys.length) db.prepare(`UPDATE agents SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...keys.map((k) => f[k]), a.id);
     // engine, model or sandbox changes need a fresh process
     if (f.engine || f.model !== undefined || f.sandbox) await app.runtime.worker(a.id).stop();
@@ -527,12 +534,14 @@ export function buildApi(app: App): Hono<Env> {
       throw bad((e as Error).message);
     }
     const handle =
-      String(b.handle ?? found.name)
+      String(b.handle ?? handleFor(found.name))
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, "")
         .slice(0, 30) || "imported";
     if (MENTION_ALL.has(handle)) throw bad(`@${handle} is kept for mentioning every agent in a chat. Pick another handle.`);
     if (svc.agent(handle) || handleTaken(db, handle)) throw bad(`@${handle} is taken`);
+    const same = sameName(db, b.name ?? found.name);
+    if (same) throw bad(same);
     const problem = sandboxProblem(b.sandbox ?? "docker");
     if (problem) throw bad(problem);
     const aid = id("a_");

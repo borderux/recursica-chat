@@ -8,8 +8,10 @@
 //                                                        the old token stops working at once
 //   sudo node server/src/cli.ts service-revoke <name>   ends its token; service-token starts it again
 //   sudo node server/src/cli.ts service-list            names, agents and dates, never a token (stdout)
-//   sudo node server/src/cli.ts service-drive <name> <agent handle>   the service drives that agent
-//   sudo node server/src/cli.ts service-undrive <agent handle>        the agent answers for itself again
+//   sudo node server/src/cli.ts service-drive <name> <agent>   the service drives that agent
+//   sudo node server/src/cli.ts service-undrive <agent>        the agent answers for itself again
+//
+// <agent> is the agent's handle or its permanent key (agentkeys.ts).
 //
 // An agent a service drives gets no message from anyone but that service: every message that would
 // wake it goes to the service instead, and the service decides what the agent is asked
@@ -31,6 +33,7 @@ import { createHash } from "node:crypto";
 import type { Hono } from "hono";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
+import { agentNamed } from "./agentkeys.ts";
 import { id, token } from "./crypto.ts";
 
 export const SERVICE_TOKEN_PREFIX = "ccsvc_";
@@ -115,14 +118,11 @@ export function revokeService(db: DB, name: string): void {
   db.prepare("DELETE FROM service_agents WHERE service_id = ?").run(s.id);
 }
 
-const agentByHandle = (db: DB, handle: string): { id: string; handle: string } | undefined =>
-  db.prepare("SELECT id, handle FROM agents WHERE handle = ? AND archived = 0").get(handle.replace(/^@/, "").toLowerCase()) as any;
-
 /** The service drives the agent from now on. */
 export function driveAgent(db: DB, name: string, handle: string): void {
   const s = serviceByName(db, name);
   if (!s) throw new Error(`no service ${name}`);
-  const a = agentByHandle(db, handle);
+  const a = agentNamed(db, handle);
   if (!a) throw new Error(`no agent @${handle.replace(/^@/, "")}`);
   const other = db.prepare("SELECT service_id FROM service_agents WHERE agent_id = ?").get(a.id) as any;
   if (other && other.service_id !== s.id) throw new Error(`@${a.handle} is driven by ${serviceById(db, other.service_id)?.name ?? "another service"}: undrive it first`);
@@ -132,7 +132,7 @@ export function driveAgent(db: DB, name: string, handle: string): void {
 /** The agent answers for itself again. Returns false when no service drove it. */
 export function undriveAgent(db: DB, handle: string): boolean {
   serviceTables(db);
-  const a = agentByHandle(db, handle);
+  const a = agentNamed(db, handle);
   if (!a) throw new Error(`no agent @${handle.replace(/^@/, "")}`);
   return db.prepare("DELETE FROM service_agents WHERE agent_id = ?").run(a.id).changes > 0;
 }
@@ -148,10 +148,10 @@ export function setServiceRedo(db: DB, sid: string, on: boolean): void {
   db.prepare("UPDATE service_accounts SET can_redo = ? WHERE id = ?").run(on ? 1 : 0, sid);
 }
 
-/** The agents a service drives. */
-export function drivenAgents(db: DB, sid: string): { id: string; handle: string; name: string }[] {
+/** The agents a service drives, each with its permanent key, or null (agentkeys.ts). */
+export function drivenAgents(db: DB, sid: string): { id: string; key: string | null; handle: string; name: string }[] {
   return db
-    .prepare("SELECT a.id, a.handle, a.name FROM agents a JOIN service_agents s ON s.agent_id = a.id WHERE s.service_id = ? AND a.archived = 0 ORDER BY a.handle")
+    .prepare("SELECT a.id, k.key, a.handle, a.name FROM agents a JOIN service_agents s ON s.agent_id = a.id LEFT JOIN agent_keys k ON k.agent_id = a.id WHERE s.service_id = ? AND a.archived = 0 ORDER BY a.handle")
     .all(sid) as any[];
 }
 
@@ -193,7 +193,8 @@ export function registerServiceAccounts(api: Hono<any>, db: DB, extend?: (svcApi
   });
   api.get("/api/service/me", (c) => {
     const s = c.get("service") as ServiceAccount;
-    return c.json({ service: { name: s.name, createdAt: s.createdAt, agents: drivenAgents(db, s.id).map((a) => a.handle), redo: !!serviceById(db, s.id)?.canRedo } });
+    const agents = drivenAgents(db, s.id);
+    return c.json({ service: { name: s.name, createdAt: s.createdAt, agents: agents.map((a) => a.handle), agentList: agents, redo: !!serviceById(db, s.id)?.canRedo } });
   });
   // the service says whether it can redo a finished task: then a person may reopen one its agents ran
   api.put("/api/service/redo", async (c) => {
@@ -218,7 +219,7 @@ export const SERVICE_COMMANDS = ["service-create", "service-token", "service-rev
 /** Runs a service-* command. Returns what goes to stdout (the token only) and to stderr. Throws with a message. */
 export function serviceCommand(db: DB, cmd: string, args: string[]): { stdout?: string; stderr?: string } {
   const one = () => {
-    if (args.length !== 1 || !args[0]) throw new Error(`usage: cli.ts ${cmd} <${cmd === "service-undrive" ? "agent handle" : "name"}>`);
+    if (args.length !== 1 || !args[0]) throw new Error(`usage: cli.ts ${cmd} <${cmd === "service-undrive" ? "agent" : "name"}>`);
     return args[0];
   };
   if (cmd === "service-create") {
@@ -236,7 +237,7 @@ export function serviceCommand(db: DB, cmd: string, args: string[]): { stdout?: 
     return { stderr: `Ended the token of ${name}, and it drives no agent now. A new token starts it again: cli.ts service-token ${name}` };
   }
   if (cmd === "service-drive") {
-    if (args.length !== 2 || !args[0] || !args[1]) throw new Error("usage: cli.ts service-drive <name> <agent handle>");
+    if (args.length !== 2 || !args[0] || !args[1]) throw new Error("usage: cli.ts service-drive <name> <agent>");
     driveAgent(db, args[0], args[1]);
     return { stderr: `${args[0]} drives @${args[1].replace(/^@/, "")}: every message that would wake it goes to ${args[0]}.` };
   }

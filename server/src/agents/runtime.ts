@@ -12,6 +12,7 @@ import { AcpConnection, type PermissionRequest, type PermissionOutcome } from ".
 import { engineById, agentDirs, sandboxMemory, type ModelProvider } from "./engines.ts";
 import type { Services, Agent, Delivery } from "../services.ts";
 import { MENTION_ALL, mentions } from "../services.ts";
+import { namesToTell } from "../agentnames.ts";
 import type { Gateway } from "../gateway.ts";
 import type { Bus, AgentStatus, ActivityEntry, AgentState } from "../bus.ts";
 import { appendToolCall } from "../toollog.ts";
@@ -495,7 +496,9 @@ export class AgentWorker {
     this.replyBuf.set(session.sessionId, "");
     this.setState("working", firstLine(d.text), d.chatId);
     this.svc.bus.emitEvent({ type: "typing", chatId: d.chatId, agentId: a.id, on: true });
-    const text = this.compose(a, d, session, quiet);
+    // a session learns the names once, in its briefing: after a rename, this turn says the new ones (agentnames.ts)
+    const names = marked?.fresh ? null : namesToTell(this.svc.db, a, d.chatId, this.svc.chatAgents(d.chatId), session.primed);
+    const text = this.compose(a, d, session, quiet, names?.note);
     this.log({ kind: "prompt", text: `${this.rt.gateway.authorName(d.fromType === "trigger" ? "system" : d.fromType, d.fromId)}: ${d.text}` }, d.chatId);
     session.primed = true;
     session.lastSeenTs = now();
@@ -509,6 +512,7 @@ export class AgentWorker {
         }, this.rt.opts.turnTimeoutMs);
       });
       let r = await Promise.race([turn, timeout]);
+      names?.told();
       let reply = (this.replyBuf.get(session.sessionId) ?? "").trim();
       let textCall = false;
       // A tool call written out as text: nothing ran. Ask once more in the same session.
@@ -579,7 +583,7 @@ export class AgentWorker {
   }
 
   /** What the CLI agent actually receives. The briefing goes in once per session. */
-  private compose(a: Agent, d: Delivery, s: SessionInfo, quiet = false): string {
+  private compose(a: Agent, d: Delivery, s: SessionInfo, quiet = false, names = ""): string {
     const parts: string[] = [];
     const chat = this.svc.chat(d.chatId);
     if (!s.primed) {
@@ -616,6 +620,7 @@ export class AgentWorker {
         mem.length ? `What you remember:\n${mem.join("\n")}` : "",
       );
     } else {
+      if (names) parts.push(names);
       // Show what happened in the chat since the agent last looked, so it isn't blind to others.
       const since = this.svc
         .messages(d.chatId, undefined, 30)

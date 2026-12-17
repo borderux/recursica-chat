@@ -12,6 +12,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - **Model proxy.** Engines call their model through CircleChat with a stand-in token, so provider keys never enter a sandbox (Gemini CLI excepted).
 - **Tool calls written as text** are spotted and the agent is asked once more, instead of posting the markup.
 - **Live Working mark** on a task while its agent works in the task's chat.
+- **Rename an agent** on its page, as an admin: its @mention follows the name, every open page shows it at once, and old messages still show the agent they reached. An agent can have a permanent key for programs outside the server (`cli.ts agent-key`).
 - Dependabot with a 7-day cool-down.
 
 ### Changed

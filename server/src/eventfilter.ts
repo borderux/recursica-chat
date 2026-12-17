@@ -12,6 +12,7 @@
 //   - agent_status: everyone sees whether an agent is busy, but the detail (the start of the message
 //     the agent is working on) and the chat go only to people who can see that chat. A status with
 //     no chat, such as an engine's crash, keeps its detail for admins only.
+// An agent_renamed event goes to everyone, as the list of agents does.
 // An agent_activity entry names the chat it happened in. One with no chat, engine output outside any
 // turn, goes to admins only, like GET /api/agents/:id/activity.
 import type { AgentStatus, BusEvent } from "./bus.ts";

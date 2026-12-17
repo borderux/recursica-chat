@@ -14,6 +14,7 @@ import { answeredOf } from "./taskanswered.ts";
 import { taskDetailsOf } from "./newtask.ts";
 import { commentCountOf, openApprovalsOf, openQuestionOf, openQuestionsOf } from "./taskcomments.ts";
 import { NOT_QUIET } from "./agentvoice.ts";
+import { keepMentions, mentionedIn } from "./agentkeys.ts";
 
 export const MAX_HOPS = 5;
 
@@ -26,6 +27,8 @@ export interface Message {
   body: string;
   meta: Record<string, any>;
   ts: number;
+  /** The agent each @mention named when it was sent, by the handle as typed (agentkeys.ts). Absent with no mention. */
+  mentioned?: Record<string, string>;
 }
 
 export function rowToMessage(r: any): Message {
@@ -128,8 +131,11 @@ export class Services {
   }
 
   // ---------------------------------------------------------------- agents
+  /** An agent by its id, its handle or its key (agentkeys.ts). */
   agent(idOrHandle: string): Agent | undefined {
-    const r = this.db.prepare("SELECT * FROM agents WHERE (id = ? OR handle = ?) AND archived = 0").get(idOrHandle, idOrHandle.toLowerCase());
+    const r = this.db
+      .prepare("SELECT * FROM agents WHERE (id = ?1 OR handle = ?2 OR id IN (SELECT agent_id FROM agent_keys WHERE key = ?2)) AND archived = 0")
+      .get(idOrHandle, idOrHandle.toLowerCase());
     return r ? rowToAgent(r) : undefined;
   }
   agents(): Agent[] {
@@ -235,11 +241,15 @@ export class Services {
     const rows = this.db
       .prepare("SELECT * FROM messages WHERE chat_id = ? AND ts < ? ORDER BY ts DESC LIMIT ?")
       .all(cid, before ?? Number.MAX_SAFE_INTEGER, limit) as any[];
-    return rows.reverse().map(rowToMessage);
+    return rows.reverse().map((r) => this.withMentioned(rowToMessage(r)));
   }
   message(mid: string): Message | undefined {
     const r = this.db.prepare("SELECT * FROM messages WHERE id = ?").get(mid);
-    return r ? rowToMessage(r) : undefined;
+    return r ? this.withMentioned(rowToMessage(r)) : undefined;
+  }
+  private withMentioned(m: Message): Message {
+    const handles = handlesIn(m);
+    return handles.length ? { ...m, mentioned: mentionedIn(this.db, m.id, handles, m.ts) } : m;
   }
   insertMessage(m: Omit<Message, "id" | "ts"> & { ts?: number }): Message {
     const msg: Message = { id: id("m_"), ts: m.ts ?? now(), ...m } as Message;
@@ -249,6 +259,8 @@ export class Services {
     this.db
       .prepare("INSERT INTO messages(id, chat_id, author_type, author_id, kind, body, meta, ts) VALUES(?,?,?,?,?,?,?,?)")
       .run(msg.id, msg.chatId, msg.authorType, msg.authorId, msg.kind, msg.body, JSON.stringify(msg.meta ?? {}), msg.ts);
+    const handles = handlesIn(msg);
+    if (handles.length) msg.mentioned = keepMentions(this.db, msg.id, handles);
     this.bus.emitEvent({ type: "message", chatId: msg.chatId, message: msg });
     return msg;
   }
@@ -597,6 +609,12 @@ export function mentions(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/(^|[^\w@])@([a-z][a-z0-9_-]{1,30})/gi)) out.add(m[2].toLowerCase());
   return [...out];
+}
+
+/** Every handle a message names: its mentions, and the agent a service's note is for (meta.agent). */
+export function handlesIn(m: { body: string; meta?: Record<string, any> }): string[] {
+  const note = m.meta?.agent;
+  return [...new Set([...mentions(m.body), ...(typeof note === "string" && note ? [note] : [])])];
 }
 
 export function looksSecret(text: string): boolean {

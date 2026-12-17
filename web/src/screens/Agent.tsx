@@ -28,6 +28,7 @@ import { ChatAvatar, chatTitle, openDm } from "./Chats.tsx";
 import { AgentChannelModal, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { ProviderModal } from "./Settings.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
+import { handleFor } from "../agentname.ts";
 import { engineLabel, engineVersion } from "../engineversion.ts";
 import { agentProblems, noProblems, problemsSummary, saveError } from "../agentformcheck.ts";
 import { planWord } from "../planword.ts";
@@ -153,7 +154,12 @@ export function ProfileScreen({ id }: { id: string }) {
       });
     // only when switching agents or after a save
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a?.id, a?.instructions, a?.engine, a?.model, a?.sandbox, a?.budgetCents, a?.name, a?.roleTitle]);
+  }, [a?.id, a?.instructions, a?.engine, a?.model, a?.sandbox, a?.budgetCents, a?.roleTitle]);
+  // a rename can come from someone else's page at any time: it leaves the rest of the draft alone
+  useEffect(() => {
+    if (a) setDraft((d) => ({ ...d, name: a.name }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a?.name]);
 
   if (!a)
     return (
@@ -218,10 +224,12 @@ export function ProfileScreen({ id }: { id: string }) {
     </button>
   );
   const engineDirty = draft.engine !== a.engine || draft.model !== a.model || draft.sandbox !== a.sandbox;
-  // a managed agent's name, job, instructions, model, autonomy, sandbox and budget come from the repository: shown
-  // as plain text, with one line that says so, never as controls that refuse a change
+  // a managed agent's job, instructions, model, autonomy, sandbox and budget come from the repository: shown
+  // as plain text, with one line that says so, never as controls that refuse a change. Its name is an
+  // admin's to change, like any agent's, and the mention follows it (server/src/agentnames.ts)
   const locked = !!a.managed;
   const canSet = isBuilder && !locked;
+  const renamed = isAdmin && !!draft.name.trim() && draft.name.trim() !== a.name;
   const engineList = engines.some((e) => e.id === a.engine) ? engines : [{ id: a.engine, name: a.engine.startsWith("mock") ? "Test engine" : a.engine } as EngineInfo, ...engines];
   const current = engineList.find((e) => e.id === draft.engine);
   const engineHover = current ? engineVersion(current.version ?? "").full : "";
@@ -275,7 +283,7 @@ export function ProfileScreen({ id }: { id: string }) {
 
           {locked && (
             <p className="small muted from-repo" data-from-repo-note>
-              The repository sets this agent's name, job, instructions, how much it does on its own, its model, sandbox and monthly budget.
+              The repository sets this agent's job, instructions, how much it does on its own, its model, sandbox and monthly budget.
             </p>
           )}
           <div className="sect">About</div>
@@ -283,12 +291,17 @@ export function ProfileScreen({ id }: { id: string }) {
             <div className="field-row">
               <div>
                 <label className="label">Name</label>
-                {locked ? (
-                  <div className="small" data-from-repo>
-                    {a.name}
-                  </div>
+                {isAdmin ? (
+                  <>
+                    <input className="input sm" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={40} aria-label="Name" />
+                    {renamed && (
+                      <div className="hint" data-new-mention>
+                        People will mention it as <b>@{handleFor(draft.name)}</b>.
+                      </div>
+                    )}
+                  </>
                 ) : (
-                  <input className="input sm" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} disabled={!isBuilder} />
+                  <div className="small">{a.name}</div>
                 )}
               </div>
               <div>
@@ -312,12 +325,19 @@ export function ProfileScreen({ id }: { id: string }) {
             ) : (
               <textarea className="input" style={{ minHeight: 120 }} value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} disabled={!canSet} placeholder="How it works, what it should never do, who to ask." />
             )}
+            {locked && isAdmin && (
+              <div className="row" style={{ marginTop: 10, justifyContent: "flex-end" }}>
+                <button className="btn primary sm" disabled={!renamed} onClick={() => patch({ name: draft.name }, "Name changed")}>
+                  Save name
+                </button>
+              </div>
+            )}
             {isBuilder && !locked && (
               <div className="row" style={{ marginTop: 10, justifyContent: "flex-end" }}>
                 <button
                   className="btn primary sm"
-                  disabled={draft.instructions === a.instructions && draft.name === a.name && draft.roleTitle === a.roleTitle}
-                  onClick={() => patch({ instructions: draft.instructions, name: draft.name, roleTitle: draft.roleTitle })}
+                  disabled={draft.instructions === a.instructions && !renamed && draft.roleTitle === a.roleTitle}
+                  onClick={() => patch({ instructions: draft.instructions, roleTitle: draft.roleTitle, ...(renamed ? { name: draft.name } : {}) })}
                 >
                   Save
                 </button>
@@ -952,7 +972,7 @@ export function AddAgentScreen() {
 
   // the handle follows the name; if it's taken, add a number (kit, kit2, kit3…)
   const autoHandle = useMemo(() => {
-    const base = f.name.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 28);
+    const base = handleFor(f.name).slice(0, 28);
     if (!base) return "";
     const taken = new Set(agents.map((a) => a.handle));
     let h = base,
@@ -982,6 +1002,7 @@ export function AddAgentScreen() {
     { name: f.name, handle, engine: f.engine },
     {
       taken: agents.map((a) => a.handle),
+      names: agents.map((a) => a.name),
       engine: engine && { id: engine.id, name: engine.name, installed: !!engine.installed, installing: installing.includes(engine.id) },
       canInstall: isAdmin,
     },

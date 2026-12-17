@@ -84,7 +84,8 @@ import type { ServiceAccount } from "./serviceaccounts.ts";
 import { serviceForToken } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
 import { id } from "./crypto.ts";
-import { mentions } from "./services.ts";
+import { handlesIn, mentions } from "./services.ts";
+import { keepMentions } from "./agentkeys.ts";
 import { chatQuestion } from "./chatquestions.ts";
 import { trainingChoice } from "./trainingchoice.ts";
 
@@ -258,6 +259,12 @@ function statusBody(app: App, mid: string): { messageId: string; line: string; d
   return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers };
 }
 
+/** The agents a message's new text names, kept with it (agentkeys.ts). */
+const mentionsNow = (app: App, mid: string, m: { body: string; meta: Record<string, any> }) => {
+  const handles = handlesIn(m);
+  return { mentioned: handles.length ? keepMentions(app.db, mid, handles) : undefined };
+};
+
 /** Writes a status message's line, helpers (with their kept requests) and done, and sends message_updated if anything changed. */
 function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean }): void {
   const m = app.svc.message(mid);
@@ -272,7 +279,7 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
   const body = meta.line;
   if (body === m.body && JSON.stringify(meta) === JSON.stringify(m.meta)) return;
   app.db.prepare("UPDATE messages SET body = ?, meta = ? WHERE id = ?").run(body, JSON.stringify(meta), mid);
-  app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, body, meta } });
+  app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, body, meta, ...mentionsNow(app, mid, { body, meta }) } });
 }
 
 /**
@@ -295,7 +302,7 @@ function endAsAnswer(app: App, mid: string, line: string, text: string, helpers:
   if (m.meta.planId) meta.planId = m.meta.planId;
   if (question) meta.question = question;
   app.db.prepare("UPDATE messages SET kind = 'text', body = ?, meta = ? WHERE id = ?").run(text, JSON.stringify(meta), mid);
-  app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta } });
+  app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta, ...mentionsNow(app, mid, { body: text, meta }) } });
 }
 
 const json = async (c: any): Promise<any> => {

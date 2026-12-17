@@ -23,6 +23,7 @@ import { serviceById } from "./serviceaccounts.ts";
 import { TASK_STATUSES } from "./archive.ts";
 import { previewText, withPreviews } from "./toolpreview.ts";
 import { heldStatus } from "./taskwaiting.ts";
+import { mentionsNow } from "./agentkeys.ts";
 import { isSlackUrl, slackOff, SLACK_OFF } from "./slack.ts";
 
 export type Decision = "allow" | "ask" | "block" | "off";
@@ -253,7 +254,7 @@ export class Gateway {
         run: async (a, ctx) =>
           svc
             .messages(ctx.chatId, undefined, Math.min(Number(a.limit) || 30, 100))
-            .map((m) => `[${new Date(m.ts).toISOString()}] ${this.authorName(m.authorType, m.authorId)}: ${m.body}${filesNote(m.meta)}`)
+            .map((m) => `[${new Date(m.ts).toISOString()}] ${this.authorName(m.authorType, m.authorId)}: ${m.body}${mentionsNow(svc.db, m.mentioned)}${filesNote(m.meta)}`)
             .join("\n") || "(no messages)",
       },
       {
