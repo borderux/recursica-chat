@@ -31,6 +31,7 @@ import type { DB } from "./db.ts";
 import { personMayWrite, DM_CLOSED } from "./agentdms.ts";
 import { deactivatedIds } from "./deactivate.ts";
 import { planCard, planGroupTables } from "./plangroups.ts";
+import { planWord } from "./planword.ts";
 
 export const MAX_TITLE = 500;
 export const MAX_DESCRIPTION = 10_000;
@@ -117,9 +118,9 @@ export function checkNewTask(app: App, userId: string, b: any): Refusal | { chat
   if (no) return { status: 400, error: no };
   const planId = typeof b.planId === "string" ? b.planId : "";
   const planGroupId = typeof b.planGroupId === "string" ? b.planGroupId : "";
-  if (planId && planGroupId) return { status: 400, error: "Link the task to a plan group or a plan, not both." };
-  if (planId && planCard(app.db, planId)?.chatId !== chat.id) return { status: 400, error: "That plan isn't in this chat." };
-  if (planGroupId && !groupsIn(app.db, chat.id).some((g) => g.id === planGroupId)) return { status: 400, error: "That plan group has no plan in this chat." };
+  if (planId && planGroupId) return { status: 400, error: `Link the task to a plan group or a ${planWord}, not both.` };
+  if (planId && planCard(app.db, planId)?.chatId !== chat.id) return { status: 400, error: `That ${planWord} isn't in this chat.` };
+  if (planGroupId && !groupsIn(app.db, chat.id).some((g) => g.id === planGroupId)) return { status: 400, error: `That plan group has no ${planWord} in this chat.` };
   return { chat, title, description, assignee: a ? { type: a.type, id: a.id } : null, planId, planGroupId };
 }
 

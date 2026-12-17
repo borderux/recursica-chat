@@ -27,7 +27,7 @@
 // - The service reads a task's comments, and comments as the agent the task belongs to (taskcomments.ts).
 // - The service posts a plan as one of its agents, its steps given, as propose_plan would (serviceplans.ts).
 // - The service reads the text of a file in its chats, such as a PDF a person attached (uploads.ts),
-//   and each request lists the files on its message.
+//   and each request lists the files on its message. It gets a PDF's page as a PNG (pdfpages.ts).
 // - A request nobody has picked up after two minutes gets one note in its chat, so people know the
 //   agent isn't ignoring them.
 //
@@ -55,13 +55,16 @@ import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zi
 import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
+import { heldStatus } from "./taskwaiting.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
 import { registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
+import { registerServicePages } from "./pdfpages.ts";
 import { forService } from "./verifieddomain.ts";
-import { registerServiceWorkRoles, rolesForService } from "./workroles.ts";
+import { registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
+import { QuestionsInChat } from "./questionsinchat.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
 const STATES = ["pending", "taken", "done", "declined"] as const;
@@ -115,10 +118,13 @@ export class DrivenAgents {
   private requests = new EventEmitter();
   private timer: ReturnType<typeof setInterval> | null = null;
   private wss = new WebSocketServer({ noServer: true });
+  /** Each agent's question on a task, in the task's chat too (questionsinchat.ts). */
+  readonly questions: QuestionsInChat;
 
   constructor(app: App) {
     this.app = app;
     requestTables(app);
+    this.questions = new QuestionsInChat(app);
     this.requests.setMaxListeners(0);
     app.svc.divert = (d) => this.take(d);
     app.svc.instruction = (deliveryId) => {
@@ -130,10 +136,12 @@ export class DrivenAgents {
   start(): void {
     this.timer = setInterval(() => this.noteWaiting(), 30_000);
     this.timer.unref?.();
+    this.questions.start();
   }
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.questions.stop();
     for (const ws of this.wss.clients) ws.terminate();
   }
 
@@ -162,7 +170,8 @@ export class DrivenAgents {
       agent: a?.handle ?? "",
       chatId: r.chat_id,
       chatKind: chat?.kind ?? "",
-      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id) },
+      // a person's work roles, for services only (workroles.ts)
+      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id), ...senderRoles(this.app.db, r.from_type, r.from_id) },
       text: r.text,
       messageId: r.message_id,
       // the files a person attached to the message (uploads.ts), with whether each one's text is ready
@@ -321,7 +330,8 @@ export class DrivenAgents {
         const patch: { status?: string; title?: string; assigneeType?: string; assigneeId?: string } = {};
         if (b.status !== undefined) {
           if (!TASK_STATUSES.includes(String(b.status))) throw new HttpRefusal(400, `status is ${TASK_STATUSES.join(", ")}`);
-          patch.status = String(b.status);
+          // a task that waits on a person's answer stays at Needs you (taskwaiting.ts)
+          patch.status = heldStatus(db, t.id, String(b.status));
         }
         if (b.title !== undefined) {
           const title = String(b.title).trim().slice(0, 200);
@@ -404,6 +414,8 @@ export class DrivenAgents {
       if (!r || !this.chatIds(me(c).id).has(r.chat_id)) return c.json({ error: "no such file" }, 404);
       return c.json(this.app.uploads.text(r.id));
     });
+    // a PDF's page as a PNG, drawn in the PDF reader's container (pdfpages.ts)
+    registerServicePages(api, db, this.app.uploads.pages, (sid) => this.chatIds(sid));
     api.get("/api/service/files/:id", (c) => {
       const r = db.prepare("SELECT * FROM files WHERE id = ?").get(c.req.param("id")) as any;
       if (!r || !this.chatIds(me(c).id).has(r.chat_id)) return c.json({ error: "no such file" }, 404);

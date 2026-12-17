@@ -18,10 +18,10 @@ import { agentVoice, NOT_QUIET, VOICE_OFF } from "./agentvoice.ts";
 
 export const MAX_STORY = 500;
 
-/** A chat's status messages, oldest first: the latest `limit`, and whether older ones were left out. */
+/** A chat's status messages, oldest first, with those that ended as the agent's answer (agentvoice.ts): the latest `limit`, and whether older ones were left out. */
 export function storyOf(app: App, chatId: string, limit = MAX_STORY) {
   const rows = app.db
-    .prepare(`SELECT * FROM messages WHERE chat_id = ? AND kind = 'status' AND ${NOT_QUIET} ORDER BY ts DESC, rowid DESC LIMIT ?`)
+    .prepare(`SELECT * FROM messages WHERE chat_id = ? AND (kind = 'status' OR (kind = 'text' AND json_extract(meta, '$.answer') = 1)) AND ${NOT_QUIET} ORDER BY ts DESC, rowid DESC LIMIT ?`)
     .all(chatId, limit + 1) as any[];
   const more = rows.length > limit;
   return { messages: rows.slice(0, limit).reverse().map(rowToMessage), more };

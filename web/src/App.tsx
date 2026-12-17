@@ -13,7 +13,9 @@ import { MemoryScreen } from "./screens/Memory.tsx";
 import { PeopleScreen } from "./screens/People.tsx";
 import { ProfileScreen, WatchScreen, AddAgentScreen } from "./screens/Agent.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
+import { setSlack } from "./slack.ts";
 import { SearchScreen } from "./screens/Search.tsx";
+import { MetricsScreen } from "./screens/Metrics.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
 import { PlanGroupNaming } from "./ui/plangroupnaming.tsx";
 import { NeedsRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
@@ -21,6 +23,8 @@ import { NEEDS_YOU_BOARD } from "./board.ts";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
+import { AppLinks, setAppLinks } from "./ui/applinks.tsx";
+import { rememberBack, takeBack } from "./signinback.ts";
 
 interface Boot {
   setupNeeded: boolean;
@@ -34,6 +38,10 @@ interface Boot {
   agentDirectMessages?: boolean;
   /** the agents a service drives speak as themselves (server/src/agentvoice.ts) */
   agentVoice?: boolean;
+  /** Slack, on or off for the server (server/src/slack.ts) */
+  slack?: "on" | "off";
+  /** internal apps this person may open, with a work role (server/src/apptickets.ts) */
+  appLinks?: { name: string; label: string }[];
 }
 
 export function App() {
@@ -41,13 +49,18 @@ export function App() {
   const [err, setErr] = useState("");
   const [tries, setTries] = useState(0);
   const [path, go] = usePath();
+  useState(() => rememberBack(location.search)); // a route that sent a signed-out person to sign in (signinback.ts)
   const load = useCallback(() => {
     api
       .get<Boot>("/api/state")
       .then((b) => {
+        const back = b.user ? takeBack() : null;
+        if (back) return location.replace(back);
         setErr("");
         setAgentDirectMessages(b.agentDirectMessages);
         setAgentVoice(b.agentVoice);
+        setSlack(b.slack);
+        setAppLinks(b.appLinks);
         setBoot(b);
       })
       .catch((e) => {
@@ -149,6 +162,10 @@ function Routes() {
     case "search":
       body = <SearchScreen q={params.get("q") ?? ""} />;
       break;
+    case "metrics": // how each model performed (screens/Metrics.tsx)
+      rail = "metrics";
+      body = <MetricsScreen />;
+      break;
     default:
       body = <ChatsScreen />;
   }
@@ -196,6 +213,8 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
         {item("board", "layers", "Board", "/board")}
         {item("memory", "memory", "Memory", "/memory")}
         {item("people", "users", "People and agents", "/people")}
+        {item("metrics", "signal", "Metrics", "/metrics")}
+        <AppLinks />
         <div className="bottom">
           {item("settings", "gear", "Settings", lowCredits ? "/settings/credits" : "/settings/server", lowCredits ? 1 : 0)}
           <span className="me" title={`${who(me.id)} (you)`} onClick={() => go("/settings/server")}>

@@ -21,6 +21,7 @@ import { now } from "./db.ts";
 import { MAX_PLAN_TEXT } from "./serviceplans.ts";
 import { groupById, parseGroupName, renameGroup } from "./plangroups.ts";
 import { answeredByRename } from "./plangroupnaming.ts";
+import { planWord } from "./planword.ts";
 
 export const MAX_SUBJECT = 120;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -71,10 +72,10 @@ export function registerPlanRenames(api: Hono<any>, app: App): void {
     const pid = c.req.param("id");
     const cards = db.prepare("SELECT id, chat_id FROM messages WHERE kind = 'plan' AND json_extract(meta, '$.planId') = ?").all(pid) as any[];
     const seen = visibleChats(app, c.get("user").id);
-    if (!cards.some((m) => seen.has(m.chat_id))) return c.json({ error: "no such plan" }, 404);
+    if (!cards.some((m) => seen.has(m.chat_id))) return c.json({ error: `no such ${planWord}` }, 404);
     const b = await body(c);
     if (b === undefined) return c.json({ error: "the body must be JSON" }, 400);
-    const title = parseGroupName(b?.title, "the plan's title");
+    const title = parseGroupName(b?.title, `the ${planWord}'s title`);
     if (title === undefined) return c.json({ error: `title is missing: text, 1 to ${MAX_PLAN_TEXT} characters` }, 400);
     if (typeof title === "object") return c.json({ error: title.error }, 400);
     // one name per plan: every card of it, each sent live where it shows

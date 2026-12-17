@@ -29,6 +29,8 @@ import { AgentChannelModal, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { ProviderModal } from "./Settings.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
 import { engineLabel, engineVersion } from "../engineversion.ts";
+import { agentProblems, noProblems, problemsSummary, saveError } from "../agentformcheck.ts";
+import { planWord } from "../planword.ts";
 import "../agentrepo.css";
 
 interface EngineInfo {
@@ -216,7 +218,7 @@ export function ProfileScreen({ id }: { id: string }) {
     </button>
   );
   const engineDirty = draft.engine !== a.engine || draft.model !== a.model || draft.sandbox !== a.sandbox;
-  // a managed agent's instructions, model, autonomy, sandbox and budget come from the repository: shown
+  // a managed agent's name, job, instructions, model, autonomy, sandbox and budget come from the repository: shown
   // as plain text, with one line that says so, never as controls that refuse a change
   const locked = !!a.managed;
   const canSet = isBuilder && !locked;
@@ -273,7 +275,7 @@ export function ProfileScreen({ id }: { id: string }) {
 
           {locked && (
             <p className="small muted from-repo" data-from-repo-note>
-              The repository sets {a.name}'s instructions, how much it does on its own, its model, sandbox and monthly budget.
+              The repository sets this agent's name, job, instructions, how much it does on its own, its model, sandbox and monthly budget.
             </p>
           )}
           <div className="sect">About</div>
@@ -281,20 +283,25 @@ export function ProfileScreen({ id }: { id: string }) {
             <div className="field-row">
               <div>
                 <label className="label">Name</label>
-                <input className="input sm" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} disabled={!isBuilder} />
+                {locked ? (
+                  <div className="small" data-from-repo>
+                    {a.name}
+                  </div>
+                ) : (
+                  <input className="input sm" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} disabled={!isBuilder} />
+                )}
               </div>
               <div>
                 <label className="label">Job</label>
-                <input className="input sm" value={draft.roleTitle} onChange={(e) => setDraft({ ...draft, roleTitle: e.target.value })} disabled={!isBuilder} />
+                {locked ? (
+                  <div className="small" data-from-repo>
+                    {a.roleTitle || <span className="muted">None</span>}
+                  </div>
+                ) : (
+                  <input className="input sm" value={draft.roleTitle} onChange={(e) => setDraft({ ...draft, roleTitle: e.target.value })} disabled={!isBuilder} />
+                )}
               </div>
             </div>
-            {locked && isBuilder && (
-              <div className="row" style={{ marginTop: 10, justifyContent: "flex-end" }}>
-                <button className="btn primary sm" disabled={draft.name === a.name && draft.roleTitle === a.roleTitle} onClick={() => patch({ name: draft.name, roleTitle: draft.roleTitle })}>
-                  Save
-                </button>
-              </div>
-            )}
             <label className="label" style={{ marginTop: 14 }}>
               What should {a.name} know?
             </label>
@@ -607,7 +614,7 @@ function TermLine({ l }: { l: Line }) {
       body = <span className="tc">● {l.text}</span>;
       break;
     case "plan":
-      body = <span className="tc">plan {l.text}</span>;
+      body = <span className="tc">{planWord} {l.text}</span>;
       break;
     case "error":
       body = <span className="tr">✕ {l.text}</span>;
@@ -968,7 +975,23 @@ export function AddAgentScreen() {
     }
   };
 
+  // after an Add that can't go through, say what's missing next to each field and by the button (agentformcheck.ts)
+  const [tried, setTried] = useState(false);
+  const [saveErr, setSaveErr] = useState("");
+  const problems = agentProblems(
+    { name: f.name, handle, engine: f.engine },
+    {
+      taken: agents.map((a) => a.handle),
+      engine: engine && { id: engine.id, name: engine.name, installed: !!engine.installed, installing: installing.includes(engine.id) },
+      canInstall: isAdmin,
+    },
+  );
+  const shown = tried ? problems : {};
+
   const create = async () => {
+    setTried(true);
+    setSaveErr("");
+    if (!noProblems(problems)) return;
     setBusy(true);
     try {
       const r = await api.post("/api/agents", {
@@ -988,7 +1011,7 @@ export function AddAgentScreen() {
       toast(`${r.agent.name} joined${f.chats.length ? ` ${f.chats.length} ${f.chats.length === 1 ? "chat" : "chats"}` : ""}`);
       go(`/agents/${r.agent.id}`);
     } catch (e) {
-      fail(e);
+      setSaveErr(saveError(e));
     } finally {
       setBusy(false);
     }
@@ -1000,7 +1023,6 @@ export function AddAgentScreen() {
       </div>
     );
 
-  const engineReady = !!engine?.installed;
   const groups = chats.filter((c) => c.kind === "group");
   return (
     <div className="main solo">
@@ -1020,7 +1042,8 @@ export function AddAgentScreen() {
           <div className="field-row">
             <div>
               <label className="label">Name</label>
-              <input className="input" value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Kit" autoFocus />
+              <input className="input" value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Kit" autoFocus aria-invalid={!!shown.name} />
+              {shown.name && <div className="err-msg">{shown.name}</div>}
             </div>
             <div>
               <label className="label">Job</label>
@@ -1052,6 +1075,7 @@ export function AddAgentScreen() {
               </>
             )}
           </div>
+          {shown.handle && <div className="err-msg">{shown.handle}</div>}
 
           <div className="row" style={{ justifyContent: "space-between", marginTop: 24 }}>
             <label className="label" style={{ margin: 0 }}>
@@ -1115,9 +1139,10 @@ export function AddAgentScreen() {
             })}
             {engines.length === 0 && <span className="small muted">Loading engines…</span>}
           </div>
-          {engine && !engine.installed && !installing.includes(engine.id) && !isAdmin && (
+          {engine && !engine.installed && !installing.includes(engine.id) && !isAdmin && !shown.engine && (
             <div className="hint">Ask an admin to install {engine.name}.</div>
           )}
+          {shown.engine && <div className="err-msg">{shown.engine}</div>}
 
           <label className="label" style={{ marginTop: 22 }}>
             Model
@@ -1211,13 +1236,18 @@ export function AddAgentScreen() {
           )}
 
           <div className="row" style={{ marginTop: 32, gap: 10 }}>
-            <button className="btn primary lg" disabled={busy || !f.name.trim() || !handle || (!engineReady && !installing.includes(f.engine))} onClick={create}>
+            <button className="btn primary lg" disabled={busy} onClick={create}>
               Add {f.name.trim() || "agent"}
             </button>
             <button className="btn ghost lg" onClick={() => history.back()}>
               Cancel
             </button>
           </div>
+          {(saveErr || !noProblems(shown)) && (
+            <div className="err-msg" role="alert" style={{ marginTop: 10 }}>
+              {saveErr || problemsSummary(shown)}
+            </div>
+          )}
           {engine && installing.includes(engine.id) && <div className="hint">{engine.name} is still installing. {f.name.trim() || "The agent"} will start once it's ready.</div>}
         </div>
         <div style={{ background: "var(--bg)", display: "grid", placeItems: "center", padding: 24, position: "sticky", top: 0, height: "100vh" }}>

@@ -17,10 +17,14 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import { now } from "./db.ts";
 import { agentDirectMessages } from "./agentdms.ts";
+import { planWord } from "./planword.ts";
 
 export const TASK_STATUSES: readonly string[] = ["todo", "working", "needs_you", "checking", "done", "cancelled"];
 
 export type ArchiveKind = "task" | "plan" | "chat";
+
+/** A kind as a person reads it in a refusal: a plan by the word in planword.ts. */
+const said = (kind: ArchiveKind) => (kind === "plan" ? planWord : kind);
 
 /** An archive request refused: the status to answer with, and why. */
 export class ArchiveRefusal extends Error {
@@ -44,7 +48,7 @@ export function chatOf(app: App, kind: ArchiveKind, id: string): string {
       ? db.prepare("SELECT chat_id FROM tasks WHERE id = ?").get(id)
       : db.prepare("SELECT chat_id FROM tasks WHERE plan_id = ? AND plan_id != '' LIMIT 1").get(id)
   ) as any;
-  if (!r) throw new ArchiveRefusal(404, `no such ${kind}`);
+  if (!r) throw new ArchiveRefusal(404, `no such ${said(kind)}`);
   return r.chat_id;
 }
 
@@ -70,7 +74,7 @@ export function setArchived(app: App, kind: ArchiveKind, id: string, archive: bo
   const ids = (
     kind === "task" ? db.prepare("SELECT id FROM tasks WHERE id = ?").all(id) : db.prepare("SELECT id FROM tasks WHERE plan_id = ? AND plan_id != ''").all(id)
   ) as any[];
-  if (!ids.length) throw new ArchiveRefusal(404, `no such ${kind}`);
+  if (!ids.length) throw new ArchiveRefusal(404, `no such ${said(kind)}`);
   let n = 0;
   const plans = new Set<string>();
   for (const { id: tid } of ids) {
@@ -112,7 +116,7 @@ export function registerArchive(api: Hono<any>, app: App, isAdmin: (u: any) => b
           const u = c.get("user");
           const id = c.req.param("id");
           const chatId = chatOf(app, kind, id);
-          if (!may(u, chatId)) throw new ArchiveRefusal(403, `only an admin or a person in its chat may ${action} this ${kind}`);
+          if (!may(u, chatId)) throw new ArchiveRefusal(403, `only an admin or a person in its chat may ${action} this ${said(kind)}`);
           const changed = setArchived(app, kind, id, action === "archive", u.id);
           return c.json({ ok: true, changed });
         }),

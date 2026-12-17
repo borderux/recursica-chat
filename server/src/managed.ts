@@ -7,12 +7,19 @@
 //   sudo node server/src/cli.ts agent-set <handle> [--check]  sets them from JSON on stdin
 //   sudo node server/src/cli.ts agent-models                  prints each agent's handle and model
 //
+// The name is the one people see in the chat, such as "Ada", and roleTitle is the agent's job, such as
+// "Researcher": the chat shows "Ada (Researcher)" over the agent's messages, and the job as the name's
+// tooltip elsewhere (web/src/agentname.ts). The handle never changes here. Each is checked as the API
+// checks it, but one over the limit is refused, not cut.
+//
 // agent-set also takes "starters", the suggestions an empty chat with the agent shows (starters.ts).
 // The API returns them and changes them for no one, so they need no refusal.
 //
 // - Only root may run these, like `session` (clisession.ts).
 // - For a managed agent, the API refuses a change to any of MANAGED_FIELDS from every session, the
 //   owner's included, and the web app shows them read-only. The CLI is the one way to change them.
+// - manage, unmanage and an agent-set that changes something each add an agent_settings_changed row
+//   to the audit log (auditlog.ts); --check adds none.
 // - agent-set changes only a managed agent, and only the fields that differ. It refuses a model that
 //   names a provider the server does not have. The server restarts an agent whose engine, model or
 //   sandbox changed before the agent's next turn (runtime.ts).
@@ -20,12 +27,17 @@ import { createHash } from "node:crypto";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import { parseStarters, setStarters, startersOf } from "./starters.ts";
+import { agentSettings, agentWho, cliWho, recordAudit, settingsDetail } from "./auditlog.ts";
 
 /** The settings a managed agent's repository owns, by their names in the API. */
-export const MANAGED_FIELDS = ["instructions", "model", "autonomy", "sandbox", "budgetCents"] as const;
+export const MANAGED_FIELDS = ["name", "roleTitle", "instructions", "model", "autonomy", "sandbox", "budgetCents"] as const;
 type Field = (typeof MANAGED_FIELDS)[number];
-const COLUMN: Record<Field, string> = { instructions: "instructions", model: "model", autonomy: "autonomy", sandbox: "sandbox", budgetCents: "budget_cents" };
+const COLUMN: Record<Field, string> = { name: "name", roleTitle: "role_title", instructions: "instructions", model: "model", autonomy: "autonomy", sandbox: "sandbox", budgetCents: "budget_cents" };
 export const MAX_INSTRUCTIONS = 20_000;
+/** The longest name the API keeps (api.ts validAgentFields). */
+export const MAX_NAME = 40;
+/** The longest job the API keeps (api.ts validAgentFields). */
+export const MAX_ROLE_TITLE = 60;
 /** What agent-set takes: the managed fields, and the starters. */
 export type Settings = Partial<Record<Field, string | number>> & { starters?: string[] };
 
@@ -47,7 +59,7 @@ export function managedSince(db: DB, agentId: string): number | null {
 export function managedRefusal(db: DB, agentId: string, body: Record<string, unknown>): string | null {
   if (managedSince(db, agentId) === null) return null;
   const hit = MANAGED_FIELDS.filter((f) => body[f] !== undefined);
-  return hit.length ? `This agent is managed: its ${hit.join(", ")} come from the repository, and can't be changed here.` : null;
+  return hit.length ? `This agent is managed: the repository sets its ${hit.join(", ")}, which can't be changed here.` : null;
 }
 
 function agentRow(db: DB, handle: string): any {
@@ -63,8 +75,12 @@ function agentRow(db: DB, handle: string): any {
 export function manage(db: DB, handle: string, on: boolean): "managed" | "already managed" | "unmanaged" | "was not managed" {
   managedTables(db);
   const a = agentRow(db, handle);
-  if (on) return db.prepare("INSERT OR IGNORE INTO managed_agents(agent_id, since) VALUES(?, ?)").run(a.id, now()).changes ? "managed" : "already managed";
-  return db.prepare("DELETE FROM managed_agents WHERE agent_id = ?").run(a.id).changes ? "unmanaged" : "was not managed";
+  const changed = on
+    ? db.prepare("INSERT OR IGNORE INTO managed_agents(agent_id, since) VALUES(?, ?)").run(a.id, now()).changes
+    : db.prepare("DELETE FROM managed_agents WHERE agent_id = ?").run(a.id).changes;
+  if (changed) recordAudit(db, cliWho(), "agent_settings_changed", agentWho(db, a.id)!, settingsDetail({ managed: !on }, { managed: on })!);
+  if (on) return changed ? "managed" : "already managed";
+  return changed ? "unmanaged" : "was not managed";
 }
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -74,6 +90,8 @@ export function agentGet(db: DB, handle: string): Record<string, unknown> {
   const a = agentRow(db, handle);
   return {
     handle: a.handle,
+    name: a.name,
+    roleTitle: a.role_title,
     managed: managedSince(db, a.id) !== null,
     model: a.model,
     autonomy: a.autonomy,
@@ -102,6 +120,16 @@ export function parseSettings(text: string, providerIds: string[]): Settings {
   const out: Settings = {};
   for (const k of Object.keys(v))
     if (k !== "starters" && !(MANAGED_FIELDS as readonly string[]).includes(k)) throw new Error(`${k} is not a managed setting (${[...MANAGED_FIELDS, "starters"].join(", ")})`);
+  if (v.name !== undefined) {
+    if (typeof v.name !== "string" || !v.name.trim() || /[\r\n]/.test(v.name)) throw new Error("name must be one line of text");
+    if (v.name.trim().length > MAX_NAME) throw new Error(`name is ${v.name.trim().length} characters, over ${MAX_NAME}`);
+    out.name = v.name.trim();
+  }
+  if (v.roleTitle !== undefined) {
+    if (typeof v.roleTitle !== "string" || /[\r\n]/.test(v.roleTitle)) throw new Error("roleTitle must be one line of text");
+    if (v.roleTitle.trim().length > MAX_ROLE_TITLE) throw new Error(`roleTitle is ${v.roleTitle.trim().length} characters, over ${MAX_ROLE_TITLE}`);
+    out.roleTitle = v.roleTitle.trim();
+  }
   if (v.instructions !== undefined) {
     if (typeof v.instructions !== "string") throw new Error("instructions must be text");
     if (v.instructions.length > MAX_INSTRUCTIONS) throw new Error(`instructions are ${v.instructions.length} characters, over ${MAX_INSTRUCTIONS}`);
@@ -135,7 +163,11 @@ export function agentSet(db: DB, handle: string, settings: Settings, { check = f
   if (managedSince(db, a.id) === null) throw new Error(`@${a.handle} is not managed. Mark it first: cli.ts manage ${a.handle}`);
   const { starters, ...fields } = settings;
   const changed = (Object.keys(fields) as Field[]).filter((f) => a[COLUMN[f]] !== fields[f]);
+  const before = { ...agentSettings(db, a.id), starters: startersOf(db, a.id) };
   if (changed.length && !check)
     db.prepare(`UPDATE agents SET ${changed.map((f) => `${COLUMN[f]} = ?`).join(", ")} WHERE id = ?`).run(...changed.map((f) => fields[f]!), a.id);
-  return starters !== undefined && setStarters(db, a.id, starters, { check }) ? [...changed, "starters"] : changed;
+  const done = starters !== undefined && setStarters(db, a.id, starters, { check }) ? [...changed, "starters" as const] : changed;
+  const detail = check ? null : settingsDetail(before, { ...agentSettings(db, a.id), starters: startersOf(db, a.id) });
+  if (detail) recordAudit(db, cliWho(), "agent_settings_changed", agentWho(db, a.id)!, detail);
+  return done;
 }

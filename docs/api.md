@@ -21,12 +21,14 @@ These need no session.
 
 | Method | Path | Body or query | Notes |
 |---|---|---|---|
-| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages, agentVoice }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. `agentVoice` is false when `CIRCLECHAT_AGENT_VOICE=off` (see [Agent voice](#agent-voice)). |
+| GET | `/api/state` | | `{ setupNeeded, workspace, user, version, hosted, agentDirectMessages, agentVoice, slack }`. `user` is set when signed in. `agentDirectMessages` is false when `CIRCLECHAT_AGENT_DIRECT_MESSAGES=off`: `POST /api/chats` with `dmAgent` then answers 403, and a person's message or file in an existing direct message to an agent answers 403. `agentVoice` is false when `CIRCLECHAT_AGENT_VOICE=off` (see [Agent voice](#agent-voice)). `slack` is `"off"` when `CIRCLECHAT_SLACK=off`: `POST /api/bridges`, turning a bridge on, and a connection to Slack then answer 403. `appLinks` appears only for a signed-in person who holds a work role while [internal apps](#internal-apps) are on. |
 | POST | `/api/setup` | `{ workspace, name, email, password }` | Creates the owner. Only while there are no users, else 409. Password at least 8 characters. Signs in. |
 | POST | `/api/login` | `{ email, password }` | Signs in. 401 on a wrong password, 429 when the limit is reached. |
+| POST | `/api/password-key` | `{ key, password }` | Uses a one-time key from `cli.ts password-key`: sets that account's password (at least 8 characters), ends its other sessions and signs it in. 400 when the key doesn't work (expired, used, replaced or never made: one answer for all), 403 when that account may not sign in with a password, 429 after 20 wrong keys from one address in 15 minutes. |
 | POST | `/api/logout` | | Ends the session. |
 | GET | `/sso?token=...` | | Hosted installs: one-time sign-in from the control plane. Redirects to `/`. |
 | GET | `/healthz` | | `200 ok`. |
+| GET | `/api/apps/:name/open?next=` | | Opens an [internal app](#internal-apps) with a signed ticket. Signed out, it sends you to sign in first. |
 | POST | `/hooks/:triggerId` | any body | Webhook triggers. See [Integrations](integrations.md#webhooks). Not under `/api`. |
 | POST | `/mcp/:token` | MCP (streamable HTTP) | The agents' tool endpoint. The token is issued per agent session. |
 
@@ -41,6 +43,7 @@ These need no session.
 | PATCH | `/api/users/:id` | Admin | `{ role }` | The owner's role can't be changed. |
 | GET | `/api/work-roles` | Any | | `{ workRoles: { roles } }`, the install's [work roles](#work-roles), or `{ workRoles: null }` while they're off. |
 | PUT | `/api/users/:id/work-roles` | Admin | `{ workRoles }` | Sets a person's [work roles](#work-roles), any number from the list, replacing the ones they hold. Returns `{ workRoles }`. 400 for a name not on the list, 403 for anyone but an admin or the owner, 404 while work roles are off. |
+| GET | `/api/audit` | Admin | `?before=<id>&limit=<n>` | The [audit log](#audit-log), newest first: `{ entries, next }`. `limit` is 1 to 200 (default 50); pass `next` as `before` for the next page. `next` is null at the end. |
 
 ### Work roles
 
@@ -51,7 +54,43 @@ Work roles say what a person does on the team, such as `"Reviewer"` or `"Approve
 - Each account created while the feature is on gets the file's `newPeople` roles, whatever creates it.
 - No role means no permission. While the feature is on, a person who holds no work role answers no question at all. Nothing falls back to "anyone may answer".
 - The server keeps them in a table of its own, `user_work_roles`, one row per role a person holds. A role taken out of the file stays in the table but is ignored: it isn't shown, it lets nobody answer a question, and it can't be given. It counts again if it comes back. Deleting a person (`cli.ts delete-person`) removes their rows.
-- A service sees a person's roles on their comments and answers, and can ask a question that only some roles may answer: see [Questions for some roles](#questions-on-a-task).
+- A service sees a person's roles on their comments and answers, and on their requests to an agent it drives (see [Task comments](#task-comments)). It can ask a question that only some roles may answer: see [Questions for some roles](#questions-on-a-task).
+
+### Audit log
+
+The server keeps one row for each of these, with who did it, the target's name as it was, and when (ms). It records a change only after it's made, so a refused or empty change adds nothing.
+
+| Event | From | `detail` |
+|---|---|---|
+| `member_removed_from_chat` | `POST /api/chats/:id/members` with `remove` | `{ chat: { id, name } }` |
+| `member_deactivated`, `member_reactivated` | `POST /api/users/:id/deactivate`, `/reactivate` | |
+| `member_deleted` | `cli.ts delete-person` | `{ removed }`, what went with the account |
+| `chat_archived`, `chat_restored` | `POST /api/chats/:id/archive`, `/restore`. The server never deletes a chat. | |
+| `agent_deleted` | `DELETE /api/agents/:id` | |
+| `role_changed` | `PATCH /api/users/:id` | `{ old, new }` |
+| `work_roles_changed` | `PUT /api/users/:id/work-roles` | `{ old, new }` |
+| `agent_settings_changed` | `PATCH /api/agents/:id`, and `cli.ts agent-set`, `manage`, `unmanage` | `{ changed, values }` |
+
+- Each entry is `{ id, at, actor, event, target, detail }`. `actor` and `target` are `{ type, id, name, handle }`. An actor's type is `user`, or `cli` for the server's command line run as root; its id is then the account that ran sudo.
+- Agent settings: `changed` names each setting that changed. `values` has `{ old, new }` for the plain settings only (name, handle, job, look, engine, model, autonomy, sandbox, budget, starters, managed). The instructions show as `{ sha256, length }`, never their text. Any other setting shows by name only.
+- The table, `audit_log`, has no foreign keys: deleting a person, an agent or a chat keeps its rows. Nothing in the server changes or deletes a row, and the database refuses an update, and a delete while the workspace has people. The hosted workspace delete (`POST /api/workspace/delete`) empties it with everything else.
+
+### Internal apps
+
+An internal app is a site of the team's own on its own address, such as a `reports` app, that people with a [work role](#work-roles) open from the sidebar. The app learns who they are from a short-lived ticket this server signs, checks it with the public key, and keeps its own session. It never sees this server's cookie. An install lists its apps in `CIRCLECHAT_APP_TICKETS` and names the signing key's file in `CIRCLECHAT_APP_TICKET_KEY` (see [Configuration](configuration.md#app-ticket-key)). With either unset, there are no links and the route answers 404.
+
+- **Links:** `GET /api/state` carries `appLinks: [{ name, label }]` for a signed-in person who holds a work role, and nothing for anyone else. The apps' addresses aren't sent. Each link opens `/api/apps/<name>/open` in a new tab.
+- **`GET /api/apps/:name/open?next=<path>`:**
+  - Signed out: a 302 to `/?back=<this route>`. After signing in, by password or with Google, the web app comes back to the route.
+  - An unknown app: 404. No work role (and while work roles are off, nobody holds one): 403, a plain page with no ticket. More than 30 tickets a minute for one person: 429.
+  - Otherwise: 200, an HTML page that POSTs `ticket`, and `next` when there is one, to `<app url>/auth`, and submits itself. It has a button in case its script doesn't run. Headers: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and a CSP of `default-src 'none'`, the page's one script and style by hash, `form-action <app url>`, `base-uri 'none'` and `frame-ancestors 'none'`.
+  - The ticket is only in that page's body: never in a URL, nor in a log line.
+  - `next` is kept only when it starts with `/` and not `//`, and has no `\` or control character. Otherwise it's dropped.
+- **The ticket:** compact JWS. Each part is base64url with no padding, of compact UTF-8 JSON.
+  - Header: `{"alg":"EdDSA","typ":"app-ticket","kid":"<kid>"}`. `kid` is the first 16 hex characters of the SHA-256 of the public key's SPKI DER.
+  - Payload: `{"iss","aud","sub","handle","roles","iat","exp","jti","next"?}`. `iss` is the first address in `CIRCLECHAT_PUBLIC_URL`, or the request's own origin while that's unset. `aud` is the app's name. `sub` is the user id and `handle` their username. `roles` are their work roles. `iat` and `exp` are Unix seconds, with `exp` = `iat` + 60. `jti` is 16 random bytes in base64url.
+  - Signature: Ed25519 over the ASCII bytes of `base64url(header) "." base64url(payload)`.
+- **What the app checks:** the signature against a public key it knows by `kid`, `alg` and `typ` exactly as above, `aud` its own name, `iss` the chat's address, `exp` not passed and `iat` not in the future (allowing for clock skew), `exp - iat` small, `roles` not empty, and each `jti` used once.
 
 ## Agents
 
@@ -151,7 +190,7 @@ A task is **agent-run** when it's assigned to an agent (`assigneeType` is `agent
 
 | The task | A person (admins too) | The agent's tools, a service's routes |
 |---|---|---|
-| Agent-run, not finished (`todo`, `working`, `checking`, `needs_you`) | Only `cancelled`. Any other status is refused with 403: `This task is run by <agent>: you can cancel it or answer it, not move it.` A task that needs you is answered in its chat: the web app posts an @mention to the agent, and the agent changes the status. | Any status, as before. |
+| Agent-run, not finished (`todo`, `working`, `checking`, `needs_you`) | Only `cancelled`. Any other status is refused with 403: `This task is run by <agent>: you can cancel it or answer it, not move it.` A task that needs you is answered in its chat: the web app posts an @mention to the agent, and the agent changes the status. | Any status, as before, except that `todo`, `working` or `checking` on a task that waits on a person's answer is stored as `needs_you` (see [Waiting on a person](#questions-on-a-task)). |
 | Agent-run, `done` or `cancelled` | No status: 403. `POST /api/tasks/:id/reopen` instead. | Any status, as before. |
 | A person's, or no one's | Any status, as before. | Any status, as before. |
 
@@ -180,6 +219,8 @@ A service reads the comments on any task in the chats its agents are in, `GET /a
 **Verified domain.** In the service's comment routes and its `task_comment` events, a person's `author`, and a question's `answer.by`, carry `verifiedDomain` when the person has one: the Google Workspace domain of their last sign-in with Google, from the ID token's `hd` claim, lowercase, such as `"example.com"`. Google verified the account's address and that the account is that domain's. The field is absent for a person whose last Google sign-in had no `hd` (a personal Google account), for one who never signed in with Google, and on an agent. Each Google sign-in replaces it, so a domain that changes or goes away is followed. The server keeps only the domain and when it was verified, in a table of its own (`user_verified_domains`), never the email address, and a service never sees the address. People's routes and sockets never carry the field.
 
 **Work roles.** In the same places, a person's `author` and a question's `answer.by` carry `workRoles`, the [work roles](#work-roles) the person holds now, when they hold any. The field is absent for a person with none, while the feature is off, and on an agent. People's routes and sockets never carry it on an author.
+
+A request to an agent a service drives carries them too. When a person @mentions the agent or sends it a direct message, the request's `from` is `{ type: "user", handle, workRoles }`, on the socket's `service_request` event and in `GET /api/service/requests` and `GET /api/service/requests/:id`. `workRoles` are the roles the person holds when the service reads the request, so a service can check who asked before it acts. The field is absent for a person with none, while the feature is off, and on a request from an agent or a trigger.
 
 Agents read and leave comments with two core tools, `task_comments { task_id }` and `task_comment { task_id, body }`, only for a task in a chat the agent is in (see [Agents](agents.md#tools-every-agent-has)). An agent's comment has the same limits and sends the same events.
 
@@ -214,8 +255,16 @@ The server keeps them in three nullable columns of `task_comments`: `choices` (t
   - 400: `trains` on a question without `training` (or while the setting is off), or a `trains` that isn't `true` or `false`.
 
   Beside `choice`, `text` or `files`, an answer may take `trains: true | false`: whether the person's answer may train the agent, from the question's [training choice](#questions-on-a-task) checkbox. The server keeps it in one more nullable column, `trains`. The question's `answer` then carries `trains` in every route and event, for people and services, whatever the setting says later. Without it, the answer has no `trains`.
-- **Moving on**: when a person answers a question on a task at `needs_you` and no other question still waits on it, the server moves the task to `working` at once, so it leaves Needs you. A choice marked `note: true` waits instead: the task moves when the person writes their next comment on it (people's `POST /api/tasks/:id/comments`), the first one after the answer. The move clears the task's progress line, written while it waited, and goes out in the answer's (or the comment's) `task` event; it doesn't set `statusBy`. A task at any other status keeps it. The task JSON, everywhere `openQuestions` is, carries `answered`: `null`, or `{ by: { type: "user", id, name }, label, at }`, who answered, the label they picked and when, while the move stands: the task is still `working` and no question was asked on it since. The web app shows it on the card and in the task's window: 'Person A answered "Approve" today at 8:44 PM. Designer is on it.' Setting the task to `working` again changes nothing; asking a new question at `needs_you` puts it back in Needs you. The server keeps one row per task, the answer that last moved it, in a table of its own (`task_answered`).
+- **Moving on**: when a person answers a question on a task at `needs_you` and no other question still waits on it, the server moves the task to `working` at once, so it leaves Needs you. A choice marked `note: true` waits instead: the task moves when the person writes their next comment on it (people's `POST /api/tasks/:id/comments`), the first one after the answer. The move clears the task's progress line, written while it waited, and goes out in the answer's (or the comment's) `task` event; it doesn't set `statusBy`. A task at any other status keeps it. The task JSON, everywhere `openQuestions` is, carries `answered`: `null`, or `{ by: { type: "user", id, name }, label, at }`, who answered, the label they picked and when, while the move stands: the task is still `working` and no question was asked on it since. The web app shows it on the card and in the task's window: 'Person A answered "Approve" today at 8:44 PM. Designer is on it.' Setting the task to `working` again changes nothing; asking a new question puts it back in Needs you. An answer moves the task only when nothing else waits on it by the rule below, so a note still to come on the latest question keeps it at Needs you. The server keeps one row per task, the answer that last moved it, in a table of its own (`task_answered`).
+- **Waiting on a person**: a task waits on a person while one of its questions waits for an answer, or while its latest question was answered with a `note: true` choice and the person hasn't written the comment it waits for. Such a task is at `needs_you`, whatever its agent last set (server/src/taskwaiting.ts):
+  - The agents' `task_update` tool and `PATCH /api/service/tasks/:id` store `needs_you` when they set `todo`, `working` or `checking` on it, and answer with the stored task, so the caller sees `needs_you`. `done` and `cancelled` always pass as asked, and a finished task is never reopened by an old question.
+  - A question a service asks moves a task at `todo`, `working` or `checking` to `needs_you`, in the question's `task` event, and refreshes its plan card. A question on a `done` or `cancelled` task changes no status.
+  - When the server starts, one pass moves every task at `todo`, `working` or `checking` that waits on a person, not archived and in a chat that isn't archived, to `needs_you`, and logs how many. That fixes a task stored at another status, such as in a save put back. A task its agent stopped (`PUT /api/service/tasks/:id/stopped`) keeps its stop and stays at `todo`, since its card asks for Try again.
+  - A person's own status changes (`PATCH /api/tasks/:id`, reopen) and a stop don't come through this rule.
+
+  A program that drives an agent can set the task to `working` when it starts again after a restart, as it always does: the server keeps the task at Needs you until the answer comes.
 - **The yellow box** in the task's window, while the task is at Needs you: the waiting question and its buttons; a note box when an answer waits for its note (sent as the person's comment); the latest question, answered, when the agent asked nothing since; and the free-text Answer box only when the agent asked an open question: the task has no question at all, or the agent wrote a comment after the last answer.
+- **In the chat too**: every question a service asks for an agent reaches the task's chat, not only the Board. A service usually says it there itself, with an agent message that carries the question (`question` on `POST /api/service/chats/:id/agent-messages`). When no message in the chat carries a question 30 seconds after it was asked, the server posts one as the agent: "A question for you: " and the question's title, or its first line, carrying the question, with `meta.reason` `"question_in_chat"`. It skips a question that is answered or deleted, a task that is done, cancelled or archived, and an agent no longer in the chat. It wakes no one. Only with agent voice on (`CIRCLECHAT_AGENT_VOICE`), as questions in the chat are (server/src/questionsinchat.ts). The server looks back 5 minutes when it starts, so a question older than that, such as one in a database put back from a save, waits for the root-only CLI command `post-open-questions` ([deployment.md](deployment.md)), which posts each open question the chat lacks, with the same rules and words. The server and the command check and post each question in one write transaction, so a question never gets two messages.
 - **Deleting**: questions and answers follow the comment rules (the author, or an admin). Deleting an answer does not reopen its question: the question keeps its `answer`, and the deleted answer keeps `answerTo` and `choice` with an empty `body`. Deleting a question clears its `body` and `choices`, so it can't be answered.
 
 The agents' `task_comments` tool shows a question's choices and its answer, for example `What next? [question: choices write-again (Write it again), leave-out (Leave it out)] answered by @person-a: Leave it out`, and an answer as `Leave it out [answer: leave-out]`.
@@ -254,6 +303,16 @@ A service attaches a file to a task for the agent it drives: `POST /api/service/
 
 People see such a picture with `GET /api/files/:id/image`, with the download's access rule: anyone who can see the file's chat, else 404. It serves only a file named `.png` or `.jpg` whose bytes are a PNG or a JPEG, inline: `content-type` `image/png` or `image/jpeg` from its bytes, `content-disposition: inline`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`, `cross-origin-resource-policy: same-origin` and `cache-control: private, max-age=300`. Anything else is 404 there. `GET /api/files/:id` is unchanged: every file, a picture included, downloads as an attachment, `application/octet-stream`. The web app shows each PNG or JPEG on a message or a task as a picture above its download link, and opens it full size on a click.
 
+### A PDF's pages
+
+A service gets one page of a PDF in its chats as a PNG: `GET /api/service/files/:id/pages/:n?dpi=100`, with the same access rule as `GET /api/service/files/:id`. The page is drawn by poppler's `pdftoppm` in the PDF reader's container (no network), then kept with the file, so it is drawn once.
+
+- `n` is 1 to 300, and never past the PDF's last page when its page count is known; `dpi` is 50 to 200, 100 by default.
+- 200 is the PNG: `content-type: image/png`, `content-disposition: inline; filename="<name>-page-<n>.png"`, `x-content-type-options: nosniff`, and `x-page-count` with the PDF's page count when it is known (from its text reader, even for a scan).
+- 400 `{ error }` for a page or dpi out of range, or a file that isn't a PDF; 404 for no such file in the service's chats, or a page past the last (`"the PDF has 3 pages"`); 422 with the reason the page couldn't be drawn (damaged or encrypted, too slow, over 5 MB or 4,096 pixels a side at that dpi: ask for a lower one, or the reader isn't available).
+
+A person's picture on a message (`.png`, `.jpg`) is listed in the request's `files` with no `text`, as an agent's file is. Its bytes are at `GET /api/service/files/:id`, and its text route says `{ state: "none", reason: "it's a picture: look at it with view_file" }`.
+
 ### The gateway route
 
 A separate listener, only with `CIRCLECHAT_GATEWAY_PORT` set (see [Configuration](configuration.md)), for one program: a model gateway in front of the agents. Every request needs `Authorization: Bearer <key>` with the key in `CIRCLECHAT_GATEWAY_KEY_FILE`; anything else gets 401 with no detail. The main port answers 404 for all of these.
@@ -264,6 +323,14 @@ A separate listener, only with `CIRCLECHAT_GATEWAY_PORT` set (see [Configuration
 | GET | `/gateway/agents/:handle/tasks` | | `{ tasks: [ids] }`: the open tasks assigned to the agent in the chat of the turn it has running now. Empty when the agent is idle or unknown. |
 | GET | `/gateway/agents/:handle/tasks/:id` | | `{ on }`: true when the agent created the task or is assigned to it. |
 | POST | `/gateway/tasks/:id/cloud-switch` | `{ n, reason }` | The only write. `n`: a whole number from 1, the gateway's count of moves for the task; `reason`: `stalled` or `cloud_from_start`; no other fields. 201 when recorded: a system line in the task's chat, with the server's text, and the `task` event. 200 `{ duplicate: true }` when that `n` is already recorded, and nothing changes. 400 for a bad body, 404 for no such task, 409 for a done, cancelled or archived task. |
+
+### Model metrics
+
+How each model performed, for the **Metrics** page. Every signed-in person may read it. The server asks the model gateway named by `CIRCLECHAT_METRICS_URL` (see [Configuration](configuration.md)) for `GET /metrics/v1/summary?range=&bucket=[&agent=]` with `Authorization: Bearer <key>`, and passes on only the fields below. The key never reaches the browser.
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/metrics/models?range=24h\|7d\|30d&bucket=hour\|day&agent=<name>` | | `range` defaults to `24h`; `bucket` to `hour` for `24h` and `day` otherwise; `agent` is optional, 1 to 64 of letters, digits, `.`, `-` and `_`. `{ configured: false }` when the settings are unset or the gateway has no metrics key. Otherwise `{ configured: true, range, bucket, generatedAt, agents, rows, totals }`: `rows` per bucket `start`, `route` and `model`; `totals` per `route` and `model` over the range; each with `calls`, `failed`, `tokensIn`, `tokensOut`, `tpsMedian` and `tpsP10` (output tokens per second, the median and the slowest 10%), `ttftMedianMs` and `ttftP90Ms` (time to first token). Any number may be `null`. 400 for another range, bucket or agent, without asking the gateway. 502 with a plain sentence when the gateway fails, refuses the key or doesn't answer within 8 seconds. |
 
 ## Integrations
 

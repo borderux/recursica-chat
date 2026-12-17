@@ -18,6 +18,8 @@
 // - A group may start from a person's message: messageId, with the key, names that message (a
 //   person's, in a chat the service sees; 404 or 400 otherwise). When the group is new, the message's
 //   author is asked to name it, once (plangroupnaming.ts). Until they answer, the name is the one given.
+// - A plan posted or put in a group with a name keeps the group's name in its titles: the group's name
+//   now, in place of the one sent, and the new one when it's renamed (plangrouptitles.ts).
 // - Live: a `plan_group` event in the plan's chat when a plan joins a group, or its group is renamed,
 //   so an open Board reloads.
 //
@@ -30,6 +32,7 @@ import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
 import { askToName, namingTables, startMessage, type StartMessage } from "./plangroupnaming.ts";
+import { groupTitleTables, joinWithGroupName, renameInTitles } from "./plangrouptitles.ts";
 
 export const MAX_GROUP_KEY = 120;
 export const MAX_GROUP_NAME = 200;
@@ -60,6 +63,7 @@ export function planGroupTables(db: DB): void {
     );
     CREATE INDEX IF NOT EXISTS plan_group_plans_group ON plan_group_plans(group_id);`);
   namingTables(db);
+  groupTitleTables(db);
 }
 
 const groupOut = (r: any): PlanGroup => ({ id: r.id, key: r.key, name: r.name, createdAt: r.created_at });
@@ -127,6 +131,8 @@ export function joinGroup(app: App, checked: { req: GroupRequest; start?: StartM
 /** A new name for a group; each chat of its plans hears of it. */
 export function renameGroup(app: App, gid: string, name: string): PlanGroup | undefined {
   app.db.prepare("UPDATE plan_groups SET name = ? WHERE id = ?").run(name, gid);
+  // titles that hold its name follow it (plangrouptitles.ts)
+  renameInTitles(app, gid, name);
   const chats = app.db.prepare("SELECT DISTINCT chat_id FROM plan_group_plans WHERE group_id = ?").all(gid) as any[];
   for (const r of chats) app.bus.emitEvent({ type: "plan_group", chatId: r.chat_id, groupId: gid });
   return groupById(app.db, gid);
@@ -238,6 +244,7 @@ export function registerServicePlanGroups(api: Hono<any>, app: App, scope: Servi
       const checked = checkGroupRequest(app, scope, s, req);
       if ("error" in checked) return c.json({ error: checked.error }, checked.status);
       const { group, created } = joinGroup(app, checked, s, { id: c.req.param("id"), chatId: card.chatId });
+      joinWithGroupName(app, group.id, c.req.param("id"), checked.req.name, group.name);
       return c.json({ group, created, plan: { id: c.req.param("id"), messageId: card.messageId } });
     }),
   );

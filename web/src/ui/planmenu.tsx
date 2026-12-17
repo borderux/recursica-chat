@@ -10,6 +10,7 @@
 // button. The group toggles say whether they're open (aria-expanded); the chosen entry is pressed.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "./ui.tsx";
+import { planWord, planWords } from "../planword.ts";
 import { PLAN_MENU_TEXT, openGroups, pickGroup, pickPlan, planMenuLabel, type BoardQuery, type PlanMenu as Menu } from "../board.ts";
 
 type Choice = Pick<BoardQuery, "group" | "plan">;
@@ -125,12 +126,12 @@ function Panel({ q, menu, choose, onEscape }: { q: Choice; menu: Menu; choose: (
         return (
           <div key={g.id} className="pm-group" data-group={g.id}>
             <div className="pm-row">
-              <button type="button" className="pm-toggle" aria-expanded={isOpen} aria-controls={list} aria-label={`${g.name}: ${isOpen ? "hide" : "show"} its plans`} onClick={() => toggle(g.id)}>
+              <button type="button" className="pm-toggle" aria-expanded={isOpen} aria-controls={list} aria-label={`${g.name}: ${isOpen ? "hide" : "show"} its ${planWords}`} onClick={() => toggle(g.id)}>
                 <Icon n={isOpen ? "down" : "right"} size="sm" />
               </button>
               <button type="button" className="pm-item" aria-pressed={q.group === g.id} onClick={() => choose(pickGroup(g.id))}>
                 <span>{g.name}</span>
-                <span className="pm-n num" aria-label={`${g.plans.length} ${g.plans.length === 1 ? "plan" : "plans"}`}>
+                <span className="pm-n num" aria-label={`${g.plans.length} ${g.plans.length === 1 ? planWord : planWords}`}>
                   {g.plans.length}
                 </span>
                 {q.group === g.id && <Icon n="check" size="sm" />}

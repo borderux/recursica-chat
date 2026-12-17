@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { agentVoiceOn, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, answered, answerRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -34,6 +34,20 @@ test("on: a status message is the agent's, its plan card hidden, a service note 
   });
   assert.equal(voiceOf(msg("system", { reason: "hop_limit" }, "x"), plans, true), null);
   assert.equal(voiceOf(msg("text", {}, "hi"), plans, true), null);
+});
+
+test("an answer that was a status message: shown as the agent's text with its rows under it, its plan card still hidden", () => {
+  const rows = [{ id: "helper-a", name: "Summary", line: "All sections", state: "done" }];
+  const msgs = [msg("plan", { planId: "plan_a" }), msg("text", { answer: true, line: "I drafted the page.", helpers: rows, done: true, planId: "plan_a" }, "I drafted the page.\n\nThe report is on its card.")];
+  const plans = plansShownAsStatus(msgs, true);
+  assert.deepEqual([...plans], ["plan_a"]);
+  assert.deepEqual(voiceOf(msgs[0], plans, true), { as: "hidden" }, "the plan's card stays hidden");
+  assert.equal(voiceOf(msgs[1], plans, true), null, "the thread shows it as the agent's text message");
+  assert.equal(answered(msgs[1]), true);
+  assert.deepEqual(answerRows(msgs[1]), rows);
+  assert.deepEqual(answerRows(msg("text", { helpers: rows }, "hi")), [], "rows only on an answer");
+  assert.equal(answered(msg("status", { answer: true })), false);
+  assert.deepEqual([...plansShownAsStatus(msgs, false)], [], "off: as before");
 });
 
 test("off: every message as before", () => {

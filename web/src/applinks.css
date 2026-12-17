@@ -1,0 +1,3 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Internal apps in the sidebar (ui/applinks.tsx): below the other icons, after a thin line. */
+.rail .app-links { display: flex; flex-direction: column; gap: 6px; align-items: center; padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--line); }

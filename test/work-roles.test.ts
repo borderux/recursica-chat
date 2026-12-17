@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Work roles (server/src/workroles.ts, web/src/workroles.ts): the install's file and its checks, off
 // when unset or bad; the list for signed-in people and services only; new accounts' roles from any
-// path; an admin sets a person's roles; services see them on a person's comments and answers; no role
+// path; an admin sets a person's roles; services see them on a person's comments, answers and requests to
+// a driven agent; no role
 // means no answers, and a question for some roles takes an answer only from a person who holds one; a
 // question whose roles are gone takes none; delete-person removes the rows. Generic names only.
 import { test } from "node:test";
@@ -14,7 +15,7 @@ import { startApp, setupOwner, mockAgent, Client, waitFor, type Harness } from "
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { applySeed } from "../server/src/hosting.ts";
 import { deletePerson } from "../server/src/deleteperson.ts";
-import { NO_ROLE_TEXT, goneText, loadWorkRoles, parseWorkRoles, refusalText, rolesOfPerson, useWorkRoles, workRolesOf } from "../server/src/workroles.ts";
+import { NO_ROLE_TEXT, goneText, loadWorkRoles, parseWorkRoles, refusalText, rolesOfPerson, senderRoles, useWorkRoles, workRolesOf } from "../server/src/workroles.ts";
 import { mayAnswer, orList, rolesText, setWorkRoles, whoMayAnswer, workRolesList } from "../web/src/workroles.ts";
 import { needsYouBox, openQuestion } from "../web/src/needsyou.ts";
 import type { TaskComment } from "../web/src/api.ts";
@@ -358,6 +359,51 @@ test("services see a person's roles on author and answer.by, in routes and event
     }
     const people = (await s.b.c.get(`/api/tasks/${s.task.id}/comments`)).json.comments as any[];
     assert.equal(people.some((x) => "workRoles" in x.author || (x.answer && "workRoles" in x.answer.by)), false, "people's route: never on an author");
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    await h.close();
+  }
+});
+
+test("a request to a driven agent carries the person's roles on from, on the socket and in the routes; absent with none or off", async () => {
+  const h = await startApp();
+  const sockets: WebSocket[] = [];
+  try {
+    const db = h.app.db;
+    useWorkRoles(db, { roles: ROLES.roles, newPeople: [] });
+    const s = await seed(h);
+    await s.admin.c.put(`/api/users/${s.a.id}/work-roles`, { workRoles: ["Reviewer", "Role A"] });
+    const svcEvents = await listen(h.url.replace("http", "ws") + "/ws/service", { authorization: `Bearer ${s.token}` }, sockets);
+    await waitFor(() => svcEvents.find((e) => e.type === "hello"), "the service's hello");
+
+    await s.a.c.post(`/api/chats/${s.chat.id}/messages`, { body: "@designer approve the draft" });
+    await s.b.c.post(`/api/chats/${s.chat.id}/messages`, { body: "@designer a request from someone with none" });
+    const reqs = await waitFor(() => {
+      const got = svcEvents.filter((e) => e.type === "service_request").map((e) => e.request);
+      return got.length >= 2 ? got : null;
+    }, "two requests");
+    const fromA = reqs.find((r: any) => r.text === "@designer approve the draft");
+    const fromB = reqs.find((r: any) => r.text === "@designer a request from someone with none");
+    assert.deepEqual(fromA.from, { type: "user", handle: fromA.from.handle, workRoles: ["Role A", "Reviewer"] }, "on from, in the list's order");
+    assert.ok(fromA.from.handle, "the handle is still there");
+    assert.equal("workRoles" in fromB.from, false, "absent with none");
+
+    const listed = (await s.service("GET", "/api/service/requests")).json.requests as any[];
+    assert.deepEqual(listed.find((r) => r.id === fromA.id).from.workRoles, ["Role A", "Reviewer"], "in the list route");
+    assert.equal("workRoles" in listed.find((r) => r.id === fromB.id).from, false);
+    assert.deepEqual((await s.service("GET", `/api/service/requests/${fromA.id}`)).json.request.from.workRoles, ["Role A", "Reviewer"], "in the one-request route");
+
+    // the roles held when the service reads the request
+    await s.admin.c.put(`/api/users/${s.a.id}/work-roles`, { workRoles: ["Role A"] });
+    assert.deepEqual((await s.service("GET", `/api/service/requests/${fromA.id}`)).json.request.from.workRoles, ["Role A"]);
+
+    // never for an agent, a trigger or a service; nothing while off
+    assert.deepEqual(senderRoles(db, "agent", s.designer.id), {});
+    assert.deepEqual(senderRoles(db, "trigger", "nightly"), {});
+    assert.deepEqual(senderRoles(db, "user", s.a.id), { workRoles: ["Role A"] });
+    useWorkRoles(db, null);
+    assert.deepEqual(senderRoles(db, "user", s.a.id), {});
+    assert.equal("workRoles" in (await s.service("GET", `/api/service/requests/${fromA.id}`)).json.request.from, false, "off: absent");
   } finally {
     for (const ws of sockets) ws.terminate();
     await h.close();

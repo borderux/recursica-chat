@@ -21,7 +21,26 @@ export function AuthScreen({ setup, workspace, hosted, google, passwordSignIn = 
   const [f, setF] = useState({ workspace: "", name: "", email: "", password: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // a one-time key someone was given, to choose a password (server/src/passwordkeys.ts)
+  const [keyMode, setKeyMode] = useState(false);
+  const [k, setK] = useState({ key: "", password: "" });
+  const [keyDone, setKeyDone] = useState("");
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+
+  const submitKey = async (e: FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    setBusy(true);
+    try {
+      const r = await api.post<{ user: { email: string } }>("/api/password-key", k);
+      setK({ key: "", password: "" });
+      setKeyDone(r.user.email);
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -44,7 +63,7 @@ export function AuthScreen({ setup, workspace, hosted, google, passwordSignIn = 
         <div className="logo" style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 16 }}>
           <span className="wordmark">RecursicaChat</span>
         </div>
-        <form onSubmit={submit} style={{ margin: "auto 0", maxWidth: 420, width: "100%" }} className="form">
+        <form onSubmit={keyMode ? submitKey : submit} style={{ margin: "auto 0", maxWidth: 420, width: "100%" }} className="form">
           <div>
             <h1 style={{ fontSize: 44, lineHeight: 1.05, letterSpacing: "-.03em", fontWeight: 700 }}>
               {setup ? (
@@ -106,7 +125,44 @@ export function AuthScreen({ setup, workspace, hosted, google, passwordSignIn = 
               )}
             </>
           )}
-          {passwords && (
+          {passwords && !setup && keyMode && (
+            keyDone ? (
+              <>
+                <div className="hint" role="status">
+                  Your password is set, and you're signed in. Next time, sign in as <b>{keyDone}</b> with that password.
+                </div>
+                <button type="button" className="btn primary lg" style={{ width: "100%" }} onClick={onDone}>
+                  Continue
+                  <Icon n="arrow" />
+                </button>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="label" htmlFor="ky">
+                    One-time key
+                  </label>
+                  <input id="ky" className="input" value={k.key} onChange={(e) => setK({ ...k, key: e.target.value })} required autoFocus autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="npw">
+                    Choose a password
+                  </label>
+                  <input id="npw" className="input" type="password" value={k.password} onChange={(e) => setK({ ...k, password: e.target.value })} required minLength={8} autoComplete="new-password" />
+                  <div className="hint">At least 8 characters. The key works once.</div>
+                </div>
+                {err && <div className="err-msg">{err}</div>}
+                <button className="btn primary lg" style={{ width: "100%" }} disabled={busy}>
+                  Set my password
+                  <Icon n="arrow" />
+                </button>
+                <button type="button" className="btn lg" style={{ width: "100%" }} onClick={() => (setKeyMode(false), setErr(""))}>
+                  Back to sign in
+                </button>
+              </>
+            )
+          )}
+          {passwords && !keyMode && (
           <>
           <div>
             <label className="label" htmlFor="em">
@@ -136,6 +192,11 @@ export function AuthScreen({ setup, workspace, hosted, google, passwordSignIn = 
             {setup ? "Create workspace" : "Sign in"}
             <Icon n="arrow" />
           </button>
+          {!setup && (
+            <button type="button" className="btn lg" style={{ width: "100%" }} onClick={() => (setKeyMode(true), setErr(""))}>
+              I have a one-time key
+            </button>
+          )}
           </>
           )}
           <p className="small muted">{setup ? "Your server, your data." : `${workspace || "RecursicaChat"} · your server, your data`}</p>
