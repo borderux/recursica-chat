@@ -14,6 +14,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - **Live Working mark** on a task while its agent works in the task's chat.
 - **Rename an agent** on its page, as an admin: its @mention follows the name, every open page shows it at once, and old messages still show the agent they reached. An agent can have a permanent key for programs outside the server (`cli.ts agent-key`).
 - Dependabot with a 7-day cool-down.
+- **A mention of someone not in the chat** tells its sender at once, under the message, with a button to add them. Once added, they get the message as if just sent.
 
 ### Changed
 

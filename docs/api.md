@@ -148,11 +148,17 @@ What a service gets, a program that drives agents from outside:
 | POST | `/api/chats` | Any | `{ dmAgent }` or `{ name, users?, agents? }` | `dmAgent` finds or creates your DM with that agent. Otherwise creates a group with you in it. |
 | GET | `/api/chats/:id` | Member | | `{ chat, agents }`. Agents chats are readable by anyone. |
 | PATCH | `/api/chats/:id` | Member | `{ name }` | Renames the chat. |
-| POST | `/api/chats/:id/members` | Member | `{ type: "user" \| "agent", id, remove? }` | Adds or removes a member. |
+| POST | `/api/chats/:id/members` | Member | `{ type: "user" \| "agent", id, remove? }` | Adds or removes a member. A new member is handed each earlier message that named them while they weren't in the chat: see [A mention of someone not in the chat](#a-mention-of-someone-not-in-the-chat). |
 | GET | `/api/chats/:id/messages` | Member | `?before=<ts>&limit=100` | Up to 200 messages before a timestamp, oldest first. |
 | POST | `/api/chats/:id/messages` | Member | `{ body }` | Posts and routes a message (up to 20000 characters). Posting in an agents chat adds you to it. |
 | POST | `/api/chats/:id/warm` | Member | | Starts the chat's agents in the background. |
 | POST | `/api/chats/:id/read` | Member | | Marks the chat as read. |
+
+### A mention of someone not in the chat
+
+When a person's message in a group chat @mentions an agent or a person who isn't a member, the message keeps them in `meta.notInChat`: `[{ type: "agent" | "user", id, handle }]`, in the order named. This holds for `POST /api/chats/:id/messages` and for a message sent with files. `@all` and the other everyone-mentions name no one, nor does an archived agent or a deactivated person. A direct message and an agent's message never carry it. The web app shows its sender a line under the message, "@designer isn't in this chat, so they didn't get this message.", with **Add to chat** in a group chat that isn't archived.
+
+When one of them is added (`POST /api/chats/:id/members`, from that button or anywhere else), each earlier message that names them reaches them, oldest first, as if just sent. An agent is handed the message from its sender, as a new goal. A person gets a `mention` event, which only they receive, and the web app notifies them. The message's `meta.notInChat` then drops them, with a `message_updated` event, so it reaches them once (server/src/notinchat.ts).
 
 ### Times in a message
 
@@ -444,3 +450,4 @@ Connect to `/ws` with the session cookie, or `?token=<session token>`. The serve
 | `task_comment` | `chatId`, `taskId`, `comment` (a new or deleted comment on a task, or a question with its new answer) |
 | `memory` | `memory` |
 | `delivery` | `delivery` |
+| `mention` | `chatId`, `userId`, `message`: to that person only, just added to a chat whose earlier message named them (see [A mention of someone not in the chat](#a-mention-of-someone-not-in-the-chat)) |

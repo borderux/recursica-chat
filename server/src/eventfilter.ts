@@ -58,6 +58,8 @@ export function eventVisible(e: BusEvent, v: Viewer): boolean {
     }
     case "plan_group_naming":
       return e.userId === v.userId; // plangroupnaming.ts: only the person asked
+    case "mention":
+      return e.userId === v.userId; // notinchat.ts: only the person just added
     case "memory": {
       const m = e.memory as any;
       return m?.scope !== "chat" || v.seesChat(String(m.scopeId ?? ""));
