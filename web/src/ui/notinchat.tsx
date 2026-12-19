@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { api } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { ADD_LABEL, ADDED_TOAST, mayAddMembers, notInChatFor, notInChatText } from "../notinchat.ts";
+import { ADD_LABEL, addedToast, mayAddMembers, notInChatFor, notInChatText, type NotInChat } from "../notinchat.ts";
 import type { Message } from "../api.ts";
 import "../notinchat.css";
 
@@ -15,11 +15,11 @@ export function NotInChatNote({ m }: { m: Message }) {
   const list = notInChatFor(m, me.id);
   if (!list.length) return null;
   const canAdd = mayAddMembers(chat(m.chatId));
-  const add = async (type: string, id: string) => {
-    setBusy(id);
+  const add = async (x: NotInChat) => {
+    setBusy(x.id);
     try {
-      await api.post(`/api/chats/${m.chatId}/members`, { type, id });
-      toast(ADDED_TOAST);
+      await api.post(`/api/chats/${m.chatId}/members`, { type: x.type, id: x.id });
+      toast(addedToast(x, m.ts));
     } catch (e) {
       fail(e);
     } finally {
@@ -30,9 +30,9 @@ export function NotInChatNote({ m }: { m: Message }) {
     <div className="not-in-chat" role="status">
       {list.map((x) => (
         <span key={x.type + x.id} className="not-in-chat-line">
-          {notInChatText(x)}{" "}
+          {notInChatText(x, m.ts)}{" "}
           {canAdd && (
-            <button className="linkbtn" disabled={busy === x.id} onClick={() => add(x.type, x.id)}>
+            <button className="linkbtn" disabled={busy === x.id} onClick={() => add(x)}>
               {ADD_LABEL}
             </button>
           )}

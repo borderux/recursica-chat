@@ -161,7 +161,7 @@ More details:
 
 - Only people can use `@all` and the other everyone-mentions, so agents can't start a pile-on. When several agents get an `@all`, each is told to answer only the part that fits its job.
 - A mention is `@` followed by a letter and 1 to 30 letters, digits, `_` or `-`. It is not case sensitive. `name@example.com` is not a mention.
-- A person mentioning an agent that is not in the group chat sees at once that it isn't there, with a button to add it. Once it is added, it gets the message as if just sent. The same holds for a person. An agent mentioning an agent that is not in the chat does nothing. An agent mentioning itself is ignored.
+- A person mentioning an agent that is not in the group chat sees at once that it isn't there, with a button to add it. Once it is added, it gets the message as if just sent, when the message is at most a day old. A person gets it at any age. An agent mentioning an agent that is not in the chat does nothing. An agent mentioning itself is ignored.
 - System messages, approval cards, plan cards and other non-text messages are never routed.
 - Each agent runs one turn at a time. Messages that arrive while it is busy wait in its queue, across all its chats.
 

@@ -23,10 +23,26 @@ export function notInChatFor(m: { authorType: string; authorId: string; meta?: R
     : [];
 }
 
-/** The line's words. */
-export function notInChatText(x: NotInChat): string {
-  return `@${x.handle} isn't in this chat, so they didn't get this message.`;
+/** How long a mention waits for an agent to be added: a day, as the server holds it (server/src/notinchat.ts). */
+export const AGENT_WAIT_MS = 24 * 60 * 60 * 1000;
+
+/** Whether adding them now would send them the message: a person always, an agent within a day of it. */
+export function stillSends(x: NotInChat, sentAt: number, at: number = Date.now()): boolean {
+  return x.type === "user" || at - sentAt <= AGENT_WAIT_MS;
+}
+
+/** The line's words: an agent's says it gets the message only within a day, and once the day is over, that it won't. */
+export function notInChatText(x: NotInChat, sentAt: number, at: number = Date.now()): string {
+  const line = `@${x.handle} isn't in this chat, so they didn't get this message.`;
+  if (x.type === "user") return line;
+  return stillSends(x, sentAt, at) ? `${line} Added within a day of it, they get it.` : `${line} It's more than a day old, so adding them now won't send it.`;
+}
+
+/** The toast once they're added. */
+export function addedToast(x: NotInChat, sentAt: number, at: number = Date.now()): string {
+  return stillSends(x, sentAt, at) ? ADDED_TOAST : ADDED_LATE_TOAST;
 }
 
 export const ADD_LABEL = "Add to chat";
 export const ADDED_TOAST = "Added to the chat. They have your message now.";
+export const ADDED_LATE_TOAST = "Added to the chat. Your message is more than a day old, so it wasn't sent to them.";

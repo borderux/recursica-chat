@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, agentReply, waitFor, Client, type Harness } from "./helpers.ts";
 import { eventVisible } from "../server/src/eventfilter.ts";
-import { ADD_LABEL, mayAddMembers, notInChatFor, notInChatText } from "../web/src/notinchat.ts";
+import { ADD_LABEL, ADDED_LATE_TOAST, ADDED_TOAST, addedToast, AGENT_WAIT_MS as WEB_WAIT_MS, mayAddMembers, notInChatFor, notInChatText } from "../web/src/notinchat.ts";
+import { AGENT_WAIT_MS } from "../server/src/notinchat.ts";
 
 const PASSWORD = "correct horse battery";
 
@@ -32,13 +33,59 @@ test("the sender's line: only for their own message, with the button only where 
   assert.deepEqual(notInChatFor({ ...m, authorType: "agent" }, "u_me"), []);
   assert.deepEqual(notInChatFor({ ...m, meta: {} }, "u_me"), []);
   assert.deepEqual(notInChatFor({ ...m, meta: { notInChat: [{ type: "bot", id: "x", handle: "x" }, null] } }, "u_me"), []);
-  assert.equal(notInChatText({ type: "agent", id: "a_1", handle: "designer" }), "@designer isn't in this chat, so they didn't get this message.");
+  const agent = { type: "agent" as const, id: "a_1", handle: "designer" };
+  const T = Date.UTC(2026, 11, 19, 9);
+  assert.equal(notInChatText(agent, T, T + 60_000), "@designer isn't in this chat, so they didn't get this message. Added within a day of it, they get it.");
+  assert.equal(notInChatText({ type: "user", id: "u_a", handle: "person-a" }, T, T + 60_000), "@person-a isn't in this chat, so they didn't get this message.");
   assert.equal(ADD_LABEL, "Add to chat");
   assert.equal(mayAddMembers({ kind: "group" }), true);
   assert.equal(mayAddMembers({ kind: "group", archivedAt: 1 }), false);
   assert.equal(mayAddMembers({ kind: "dm" }), false);
   assert.equal(mayAddMembers({ kind: "agents" }), false);
   assert.equal(mayAddMembers(undefined), false);
+});
+
+test("the day an agent's mention waits: the line says so, and once it's over, that adding won't send it", () => {
+  assert.equal(WEB_WAIT_MS, AGENT_WAIT_MS, "the screen and the server hold the same day");
+  const agent = { type: "agent" as const, id: "a_1", handle: "designer" };
+  const person = { type: "user" as const, id: "u_a", handle: "person-a" };
+  const T = Date.UTC(2026, 11, 19, 9);
+  assert.equal(notInChatText(agent, T, T + AGENT_WAIT_MS), "@designer isn't in this chat, so they didn't get this message. Added within a day of it, they get it.");
+  assert.equal(notInChatText(agent, T, T + AGENT_WAIT_MS + 1), "@designer isn't in this chat, so they didn't get this message. It's more than a day old, so adding them now won't send it.");
+  assert.equal(notInChatText(person, T, T + 7 * AGENT_WAIT_MS), "@person-a isn't in this chat, so they didn't get this message.");
+  assert.equal(addedToast(agent, T, T + 60_000), ADDED_TOAST);
+  assert.equal(addedToast(agent, T, T + AGENT_WAIT_MS + 1), ADDED_LATE_TOAST);
+  assert.equal(addedToast(person, T, T + 7 * AGENT_WAIT_MS), ADDED_TOAST);
+});
+
+test("an agent added more than a day after the mention isn't handed it; one from the last day is; a person gets an old one", async () => {
+  const h = await startApp();
+  try {
+    const owner = await setupOwner(h);
+    const designer = await mockAgent(owner, "designer");
+    const a = await person(h, owner, "person-a@example.com");
+    const chat = (await owner.post("/api/chats", { name: "acme launch" })).json.chat;
+    const old = (await owner.post(`/api/chats/${chat.id}/messages`, { body: "@designer @person-a the plan, please" })).json.message;
+    const recent = (await owner.post(`/api/chats/${chat.id}/messages`, { body: "@designer and the colours" })).json.message;
+    // the first was sent a day and a minute ago
+    h.app.db.prepare("UPDATE messages SET ts = ? WHERE id = ?").run(Date.now() - AGENT_WAIT_MS - 60_000, old.id);
+    await owner.post(`/api/chats/${chat.id}/members`, { type: "agent", id: designer.id });
+    assert.deepEqual(deliveriesTo(h, designer.id).map((d) => d.text), ["@designer and the colours"]);
+    // dropped all the same, so it never reaches it later
+    assert.deepEqual(stored(h, old.id).meta.notInChat, [{ type: "user", id: a.id, handle: "person-a" }]);
+    assert.equal(stored(h, recent.id).meta.notInChat, undefined);
+    const events: any[] = [];
+    const off = h.app.bus.onEvent((e) => e.type === "mention" && events.push(e));
+    try {
+      await owner.post(`/api/chats/${chat.id}/members`, { type: "user", id: a.id });
+    } finally {
+      off();
+    }
+    assert.deepEqual(events.map((e) => e.message.id), [old.id], "a person is told of a mention of any age");
+    await settled(h);
+  } finally {
+    await h.close();
+  }
 });
 
 test("a mention event goes only to the person it's for", () => {

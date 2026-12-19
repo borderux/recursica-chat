@@ -11,14 +11,20 @@
 //   message (services.ts deliver), and a person gets a `mention` event, which only they receive
 //   (eventfilter.ts), so their screen notifies them. The message's meta then drops them, so it
 //   reaches them once.
+// - An agent gets only a mention from the last day (AGENT_WAIT_MS): an older one would start work on a
+//   request the sender may have moved on from. It's dropped from the meta all the same. A person gets
+//   every one, since they can read the chat's history once added. The line under the message says so.
 //
 // Only a person's message in a group chat counts. A direct message has no one to add, and a message
 // from an agent hands work on to agents already in the chat. @all and the words like it name no one.
 // An archived agent, or a deactivated person, is never named.
-import type { DB } from "./db.ts";
+import { now, type DB } from "./db.ts";
 import type { Bus } from "./bus.ts";
 import { ensureHandles } from "./profile.ts";
 import { MENTION_ALL, mentions, type Services } from "./services.ts";
+
+/** How long a mention waits for an agent to be added: a day. web/src/notinchat.ts says the same to the sender. */
+export const AGENT_WAIT_MS = 24 * 60 * 60 * 1000;
 
 export interface NotInChat {
   type: "agent" | "user";
@@ -54,7 +60,9 @@ export function notInChatMeta(db: DB, svc: Services, chat: { id: string; kind: s
 
 /**
  * Hands each earlier message of the chat that named this new member, while they weren't in it, to them
- * as if just sent, oldest first, and drops them from the message's `notInChat`. Returns how many.
+ * as if just sent, oldest first, and drops them from the message's `notInChat`. An agent gets only the
+ * messages from the last day (AGENT_WAIT_MS); an older one is dropped without being handed over. Returns
+ * how many were handed over.
  */
 export function deliverWaiting(db: DB, svc: Services, bus: Bus, chatId: string, type: "agent" | "user", memberId: string): number {
   const rows = db
@@ -67,6 +75,7 @@ export function deliverWaiting(db: DB, svc: Services, bus: Bus, chatId: string, 
     if (!m || !waiting.some((x) => x.type === type && x.id === memberId)) continue;
     const rest = waiting.filter((x) => !(x.type === type && x.id === memberId));
     svc.updateMessageMeta(m.id, { notInChat: rest.length ? rest : undefined });
+    if (type === "agent" && now() - m.ts > AGENT_WAIT_MS) continue;
     if (type === "agent")
       svc.deliver({ agentId: memberId, chatId, fromType: "user", fromId: m.authorId, text: m.body, hop: 0, goalId: m.id, sourceMessageId: m.id });
     else bus.emitEvent({ type: "mention", chatId, userId: memberId, message: m });
