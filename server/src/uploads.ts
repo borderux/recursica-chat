@@ -39,6 +39,7 @@ import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
 import { designType, membersOnly, sniffDesign } from "./designfiles.ts";
 import { pictureSize, pictureType } from "./taskimages.ts";
 import { PdfPages } from "./pdfpages.ts";
+import { notInChatMeta } from "./notinchat.ts";
 
 export const UPLOAD = {
   fileBytes: 10 * 1024 * 1024,
@@ -310,6 +311,8 @@ export class Uploads {
         body,
         meta: {
           files: stored.map((s, k) => ({ ...s, userId: a.userId, ...(kinds[k] === "image" ? {} : { text: kinds[k] === "pdf" ? "pending" : kinds[k] === "zip" ? "failed" : "ok" }) })),
+          // who it names that isn't in the chat (notinchat.ts)
+          ...notInChatMeta(this.deps.db, svc, svc.chat(a.chatId) ?? { id: a.chatId, kind: "" }, body),
         },
         agentText: (body ? body + "\n\n" : "") + attachedLines(stored, kinds),
         stored: (m) => rows(m.id),

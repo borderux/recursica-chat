@@ -274,7 +274,9 @@ export type BusEvent =
   | { type: "agent_renamed"; agentId: string; name: string; handle: string }
   | { type: "person"; userId: string; deactivated: boolean }
   | { type: "plan_group"; chatId: string; groupId: string }
-  | { type: "plan_group_naming"; userId: string; naming: PlanGroupNaming };
+  | { type: "plan_group_naming"; userId: string; naming: PlanGroupNaming }
+  // an earlier message that named this person before they were in its chat (server/src/notinchat.ts)
+  | { type: "mention"; chatId: string; userId: string; message: Message };
 
 /** A person asked to name a plan group their message started (server/src/plangroupnaming.ts). */
 export interface PlanGroupNaming {
