@@ -2,6 +2,7 @@
 // Chat list, conversation, composer with @mentions, group info drawer, new chat.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode } from "react";
 import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
+import { RemovedFiles } from "../ui/removedfiles.tsx";
 import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
@@ -678,6 +679,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
         {a && m.authorType === "agent" && <AnswerRows m={m} />}
         {a && m.authorType === "agent" && questionOf(m.meta) && <ChatQuestion q={questionOf(m.meta)!} chatId={m.chatId} agent={a} />}
         <FileChips files={m.meta?.files} />
+        <RemovedFiles files={m.meta?.removedFiles} />
         {last && (
           <span className="meta">
             <time title={fullTime(m.ts)}>{hhmm(m.ts)}</time>

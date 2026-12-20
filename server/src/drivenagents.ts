@@ -20,6 +20,7 @@
 // - The service writes lines in the agent's Watch view (its activity), for the detail people don't
 //   need in the chat.
 // - The service shows the agent's "…" in a chat while it works outside a turn (servicetyping.ts).
+// - The service removes a person's upload sent to its agent, leaving a note on the message (serviceremovefile.ts).
 // - The service attaches text files to a task for the agent, on the task alone and as the agent's
 //   own, with attach_files's names, types and limits (attachfiles.ts's attachTaskText), zips the agent's
 //   files of a plan onto a task (zipTaskFiles), and deletes such files of its agents, never anyone
@@ -68,6 +69,7 @@ import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceTyping } from "./servicetyping.ts";
+import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
 import { registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
 import { QuestionsInChat } from "./questionsinchat.ts";
@@ -480,6 +482,7 @@ export class DrivenAgents {
     // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
     registerServiceTyping(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
+    registerServiceRemoveFile(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 
     // archive or restore a task of an agent the service drives (archive.ts): it leaves every list, and stays
     for (const action of ["archive", "restore"] as const)
