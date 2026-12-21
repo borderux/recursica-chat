@@ -13,6 +13,7 @@ import { retryingOf, stoppedOf } from "./taskstopped.ts";
 import { answeredOf } from "./taskanswered.ts";
 import { taskDetailsOf } from "./newtask.ts";
 import { commentCountOf, openApprovalsOf, openQuestionOf, openQuestionsOf } from "./taskcomments.ts";
+import { isSpecial } from "./specialchats.ts";
 import { NOT_QUIET } from "./agentvoice.ts";
 import { keepMentions, mentionedIn } from "./agentkeys.ts";
 
@@ -155,7 +156,7 @@ export class Services {
     const c = this.db.prepare("SELECT * FROM chats WHERE id = ?").get(cid) as any;
     if (!c) return undefined;
     const members = this.db.prepare("SELECT member_type AS type, member_id AS id FROM chat_members WHERE chat_id = ?").all(cid);
-    return { id: c.id, kind: c.kind, name: c.name, createdAt: c.created_at, members, archivedAt: c.archived_at ?? null, archivedBy: c.archived_by ?? "" };
+    return { id: c.id, kind: c.kind, name: c.name, createdAt: c.created_at, members, archivedAt: c.archived_at ?? null, archivedBy: c.archived_by ?? "", special: isSpecial(this.db, c.id) };
   }
   isMember(cid: string, type: "user" | "agent", mid: string): boolean {
     return !!this.db.prepare("SELECT 1 FROM chat_members WHERE chat_id = ? AND member_type = ? AND member_id = ?").get(cid, type, mid);

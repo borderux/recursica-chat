@@ -89,6 +89,11 @@ export function BoardScreen({ search }: { search: string }) {
       later.current = window.setTimeout(() => load().catch(() => {}), 300);
       return;
     }
+    // a chat was marked special or unmarked, archived, or its members changed: its tasks leave the board or come onto it
+    if (e.type === "chat") {
+      clearTimeout(later.current);
+      later.current = window.setTimeout(() => load().catch(() => {}), 300);
+    }
     if (e.type !== "task") return;
     // the card changes in place at once; a reload a moment later brings new cards, and applies the filters
     setData((d) => d && { ...d, tasks: e.task.archivedAt ? d.tasks.filter((t) => t.id !== e.task.id) : d.tasks.map((t) => (t.id === e.task.id ? e.task : t)) });

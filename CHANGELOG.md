@@ -15,6 +15,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - **Rename an agent** on its page, as an admin: its @mention follows the name, every open page shows it at once, and old messages still show the agent they reached. An agent can have a permanent key for programs outside the server (`cli.ts agent-key`).
 - Dependabot with a 7-day cool-down.
 - **A mention of someone not in the chat** tells its sender at once, under the message, with a button to add them. Once added, they get the message as if just sent: an agent only a message from the last day, and the line says so.
+- **Special chats.** A group chat kept for one job, such as a nightly report, can keep its tasks off the Board: a switch in New chat and in the chat's info.
 
 ### Changed
 
@@ -23,6 +24,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 
 ### Fixed
 
+- A deactivated person is no longer offered when adding people to a chat or starting one, and the server refuses to add them.
 - Engine config is never written through a link the agent planted in its home, which could have overwritten server files such as the vault key.
 - Agent folders are private to the server's user (700, was 755).
 - Agent containers left behind by a crash are removed when the server starts.

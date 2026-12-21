@@ -31,6 +31,7 @@ import { APP_CATALOG, preset, presetConfig, checkPreset } from "./apps.ts";
 import { isSlackUrl, slackOff, slackSetting, SLACK_OFF } from "./slack.ts";
 import { registerArchive, TASK_STATUSES } from "./archive.ts";
 import { registerBoard } from "./board.ts";
+import { setSpecial } from "./specialchats.ts";
 import { assigneeRefusal, registerNewTask } from "./newtask.ts";
 import { registerPlanGroupNamings } from "./plangroupnaming.ts";
 import { registerPlanRenames } from "./planrenames.ts";
@@ -584,6 +585,11 @@ export function buildApi(app: App): Hono<Env> {
     if (chat.kind === "agents" || svc.isMember(cid, "user", u.id)) return chat;
     throw new HttpError(403, "You're not in that chat");
   };
+  const PERSON_OFF = "That person's account is deactivated.";
+  const markSpecial = (cid: string, on: boolean) => {
+    setSpecial(db, cid, on);
+    app.bus.emitEvent({ type: "chat", chat: svc.chat(cid) });
+  };
   api.get("/api/chats", (c) => c.json({ chats: svc.chatsForUser(c.get("user").id) }));
   api.post("/api/chats", async (c) => {
     const u = c.get("user");
@@ -592,10 +598,12 @@ export function buildApi(app: App): Hono<Env> {
       if (!agentDirectMessages()) throw new HttpError(403, NEW_DM_OFF);
       return c.json({ chat: svc.chat(svc.dmWith(u.id, String(b.dmAgent))) });
     }
+    if ((b.users ?? []).some((uid: unknown) => isDeactivated(db, String(uid)))) throw bad(PERSON_OFF);
     const members = [{ type: "user" as const, id: u.id }];
     for (const uid of b.users ?? []) if (userById(uid)) members.push({ type: "user", id: uid });
     for (const aid of b.agents ?? []) if (svc.agent(aid)) members.push({ type: "agent", id: svc.agent(aid)!.id } as any);
     const cid = svc.createChat("group", String(need(b.name, "name")).slice(0, 80), u.id, members);
+    if (b.special === true) markSpecial(cid, true); // specialchats.ts
     return c.json({ chat: svc.chat(cid) });
   });
   api.get("/api/chats/:id", (c) => {
@@ -605,6 +613,10 @@ export function buildApi(app: App): Hono<Env> {
   api.patch("/api/chats/:id", async (c) => {
     const chat = canSee(c.get("user"), c.req.param("id"));
     const b = await c.req.json();
+    if (typeof b.special === "boolean" && b.special !== chat.special) {
+      if (chat.kind !== "group") throw bad("Only a group chat can be kept off the Board.");
+      markSpecial(chat.id, b.special);
+    }
     if (b.name) db.prepare("UPDATE chats SET name = ? WHERE id = ?").run(String(b.name).slice(0, 80), chat.id);
     return c.json({ chat: svc.chat(chat.id) });
   });
@@ -614,6 +626,8 @@ export function buildApi(app: App): Hono<Env> {
     const type = b.type === "agent" ? "agent" : "user";
     const mid = type === "agent" ? svc.agent(String(b.id))?.id : userById(String(b.id))?.id;
     if (!mid) throw bad("not found");
+    // no one adds a deactivated person; one already in the chat can still be removed
+    if (!b.remove && type === "user" && isDeactivated(db, mid)) throw bad(PERSON_OFF);
     if (b.remove) svc.removeMember(chat.id, type, mid);
     else {
       svc.addMember(chat.id, type, mid);

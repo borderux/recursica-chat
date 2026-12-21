@@ -26,6 +26,7 @@ import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
 import { NotInChatNote } from "../ui/notinchat.tsx";
+import { peopleToAdd } from "../addpeople.ts";
 import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
@@ -36,6 +37,7 @@ import {
   MemberAv,
   Modal,
   StatusPill,
+  Toggle,
   UserAv,
   dayLabel,
   fullTime,
@@ -1193,6 +1195,8 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
 }
 
 // ================================================================ group info drawer
+/** A special chat (server/src/specialchats.ts), in the words of the New chat window and the chat's info. */
+const KEEP_OFF_BOARD = "Keep its tasks off the Board";
 function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
   const { agent, user, users, agents, me, go, fail, toast, who } = useStore();
   const [adding, setAdding] = useState<"" | "agent" | "user">("");
@@ -1228,6 +1232,7 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
       fail(e);
     }
   };
+  const keepOffBoard = (special: boolean) => api.patch(`/api/chats/${chat.id}`, { special }).then(() => toast(special ? "Its tasks are off the Board" : "Its tasks are on the Board"), fail);
   const open = tasks.filter((t) => t.status !== "done" && t.status !== "cancelled").length;
   const archiveChat = async (c: Chat, restore: boolean) => {
     try {
@@ -1354,6 +1359,17 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
               <Icon n="right" size="sm" />
             </span>
           </div>
+          {chat.kind === "group" && (
+            <div className="it">
+              <span className="ic">
+                <Icon n="board" />
+              </span>
+              {KEEP_OFF_BOARD}
+              <span className="right">
+                <Toggle on={!!chat.special} onChange={keepOffBoard} label={KEEP_OFF_BOARD} />
+              </span>
+            </div>
+          )}
           {chat.kind !== "dm" && (
             <div className="it" style={{ cursor: "pointer" }} onClick={() => archiveChat(chat, !!chat.archivedAt)}>
               <span className="ic">
@@ -1371,7 +1387,7 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
           options={
             adding === "agent"
               ? agents.filter((a) => !chat.members.some((m) => m.type === "agent" && m.id === a.id)).map((a) => ({ type: "agent" as const, id: a.id }))
-              : users.filter((u) => !chat.members.some((m) => m.type === "user" && m.id === u.id)).map((u) => ({ type: "user" as const, id: u.id }))
+              : peopleToAdd(users, userMembers.map((m) => m.id)).map((u) => ({ type: "user" as const, id: u.id }))
           }
           onClose={() => setAdding("")}
           onPick={async (list) => {
@@ -1456,7 +1472,9 @@ function NewChatModal({ onClose }: { onClose: () => void }) {
   const { agents, users, me, go, fail, reloadChats, agent, user } = useStore();
   const [name, setName] = useState("");
   const [sel, setSel] = useState<Member[]>([]);
+  const [special, setSpecial] = useState(false);
   const [busy, setBusy] = useState(false);
+  const others = peopleToAdd(users, [me.id]);
   const has = (m: Member) => sel.some((x) => x.id === m.id && x.type === m.type);
   const flip = (m: Member) => setSel(has(m) ? sel.filter((x) => !(x.id === m.id && x.type === m.type)) : [...sel, m]);
   // a chat with one other member needs no name: an agent's name, or the two people's
@@ -1471,6 +1489,7 @@ function NewChatModal({ onClose }: { onClose: () => void }) {
         name: chatName,
         agents: sel.filter((m) => m.type === "agent").map((m) => m.id),
         users: sel.filter((m) => m.type === "user").map((m) => m.id),
+        special,
       });
       await reloadChats();
       onClose();
@@ -1518,17 +1537,22 @@ function NewChatModal({ onClose }: { onClose: () => void }) {
         </div>
         <div>
           <label className="label">People</label>
-          {users.filter((u) => u.id !== me.id).length === 0 ? (
+          {others.length === 0 ? (
             <div className="small muted">Nobody else here yet. Add people in People and agents.</div>
           ) : (
             <div className="pickbox">
-              {users
-                .filter((u) => u.id !== me.id)
-                .map((u) => (
-                  <MemberChip key={u.id} m={{ type: "user", id: u.id }} on={has({ type: "user", id: u.id })} onClick={() => flip({ type: "user", id: u.id })} />
-                ))}
+              {others.map((u) => (
+                <MemberChip key={u.id} m={{ type: "user", id: u.id }} on={has({ type: "user", id: u.id })} onClick={() => flip({ type: "user", id: u.id })} />
+              ))}
             </div>
           )}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span className="grow">
+            {KEEP_OFF_BOARD}
+            <div className="small muted">For a chat kept for one job, such as a nightly report.</div>
+          </span>
+          <Toggle on={special} onChange={setSpecial} label={KEEP_OFF_BOARD} />
         </div>
       </div>
     </Modal>
