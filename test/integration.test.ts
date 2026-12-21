@@ -68,7 +68,7 @@ test("a DM gets an answer from a live CLI agent over ACP", async () => {
   assert.equal(starts.length, 1, "one long-lived process, not one per turn");
 });
 
-test("groups wake the @mentioned agent; with no @ the last one to speak carries on", async () => {
+test("groups wake the @mentioned agent; with no @ no agent wakes (addressed.ts)", async () => {
   const g = (await c.post("/api/chats", { name: "Launch crew", agents: [pip.id, wren.id] })).json.chat;
   const before = (await c.get(`/api/agents/${wren.id}/activity`)).json.activity.length;
   const m = await say(g.id, "@pip what's up");
@@ -77,9 +77,8 @@ test("groups wake the @mentioned agent; with no @ the last one to speak carries 
   const msgs = (await c.get(`/api/chats/${g.id}/messages`)).json.messages;
   assert.ok(!msgs.some((x: any) => x.authorId === wren.id), "wren stayed quiet");
   const m2 = await say(g.id, "nobody mentioned here");
-  assert.equal((await agentReply(c, g.id, pip.id, m2.ts)).body, "pip got: nobody mentioned here");
   await new Promise((r) => setTimeout(r, 400));
-  assert.ok(!(await c.get(`/api/chats/${g.id}/messages`)).json.messages.some((x: any) => x.ts > m2.ts && x.authorId === wren.id), "wren still quiet");
+  assert.ok(!(await c.get(`/api/chats/${g.id}/messages`)).json.messages.some((x: any) => x.ts > m2.ts && x.authorType === "agent"), "no agent wakes, not even pip, the last to speak");
   assert.equal((await c.get(`/api/agents/${wren.id}/activity`)).json.activity.filter((e: any) => e.kind === "prompt").length, before ? 0 : 0);
 });
 
@@ -470,7 +469,7 @@ test("API gaps: read state, waiting status, task privacy, password change, conne
   assert.equal((await c.get("/api/bridges")).json.bridges.length, 0);
 });
 
-test("a group with one agent answers without an @mention; with two, @all asks both and the last speaker carries on", async () => {
+test("a group of one person and one agent answers without an @mention; with two agents, @all asks both and no @ wakes no one (addressed.ts)", async () => {
   const solo = (await c.post("/api/chats", { name: "Solo", agents: [pip.id] })).json.chat;
   const m = (await c.post(`/api/chats/${solo.id}/messages`, { body: "hello without a mention" })).json.message;
   const r = await agentReply(c, solo.id, pip.id, m.ts);
@@ -486,15 +485,13 @@ test("a group with one agent answers without an @mention; with two, @all asks bo
   const m3 = (await c.post(`/api/chats/${duo.id}/messages`, { body: "@all say hi" })).json.message;
   await agentReply(c, duo.id, pip.id, m3.ts);
   await agentReply(c, duo.id, wren.id, m3.ts);
-  // then @wren alone, and a follow-up with no @ goes back to wren, the last to speak
+  // then @wren alone, and a follow-up with no @ wakes no one, not even wren, the last to speak
   const m4 = (await c.post(`/api/chats/${duo.id}/messages`, { body: "@wren just you" })).json.message;
   await agentReply(c, duo.id, wren.id, m4.ts);
   await new Promise((res) => setTimeout(res, 300));
   const m5 = (await c.post(`/api/chats/${duo.id}/messages`, { body: "and one more thing" })).json.message;
-  const r5 = await agentReply(c, duo.id, wren.id, m5.ts);
-  assert.equal(r5.body, "wren got: and one more thing");
-  await new Promise((res) => setTimeout(res, 500));
-  assert.equal((await replies(duo.id, m5.ts)).filter((x: any) => x.authorId === pip.id).length, 0, "pip stays quiet");
+  await new Promise((res) => setTimeout(res, 800));
+  assert.equal((await replies(duo.id, m5.ts)).length, 0, "no mention: nobody wakes");
   // a message for a person (@maya) wakes no agent, not even the last speaker
   const m6 = (await c.post(`/api/chats/${duo.id}/messages`, { body: "@maya can you check this?" })).json.message;
   await new Promise((res) => setTimeout(res, 800));

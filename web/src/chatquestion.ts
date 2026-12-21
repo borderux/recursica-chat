@@ -27,6 +27,18 @@ export function questionOf(meta: Record<string, any> | null | undefined): ChatQu
  * - open: an open question, a comment with no choices or none named, while the task needs its person;
  * - none: an open question whose task has moved on, so nothing is asked any more.
  */
+/**
+ * The link to the card above the question: "Open the card "<title>"", with the title the card under it
+ * shows, the question's own, so the two never differ. The message keeps the task's title from when it was
+ * posted (meta.question.title), which can name the work otherwise, such as before a plan's rename: that one
+ * is used only while the question isn't loaded, or has no title of its own.
+ */
+export function cardLinkText(ref: ChatQuestionRef, view: ChatQuestionView): string {
+  const shown = "q" in view ? view.q.title?.trim() : "";
+  const title = shown || ref.title.trim();
+  return `Open the card${title ? ` "${title}"` : ""}`;
+}
+
 export type ChatQuestionView = { kind: "loading" } | { kind: "gone" } | { kind: "question"; q: TaskComment } | { kind: "note"; q: TaskComment } | { kind: "open" } | { kind: "none" };
 
 export function chatQuestionView(ref: ChatQuestionRef, list: TaskComment[] | null, status: Task["status"] | undefined): ChatQuestionView {

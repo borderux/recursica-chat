@@ -12,7 +12,7 @@ import { mergeComment, useTaskComments } from "./taskcomments.tsx";
 import { QuestionCard } from "./questioncard.tsx";
 import { AnswerBox, NoteBox } from "./answerboxes.tsx";
 import { boardUrl, NO_FILTERS } from "../board.ts";
-import { chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
+import { cardLinkText, chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
 import "../board.css";
 import "../chatquestion.css";
 
@@ -54,7 +54,7 @@ export function ChatQuestion({ q, chatId, agent }: { q: ChatQuestionRef; chatId:
         }}
       >
         <Icon n="arrow" size="sm" />
-        Open the card{q.title ? ` "${q.title}"` : ""}
+        {cardLinkText(q, view)}
       </a>
       {view.kind === "question" && <QuestionCard q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} />}
       {view.kind === "note" && <NoteBox t={{ id: q.taskId }} q={view.q} name={agent.name} onPosted={merge} />}

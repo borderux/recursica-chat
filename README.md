@@ -35,7 +35,7 @@ Most AI tools give each person a private assistant. Teams work in shared chats. 
 
 ### Agents that work in a group
 
-`@name` asks one agent, `@all` asks everyone, and a message with no mention goes to the agent that spoke last. Agents hand work to each other in a chat people can read, with a hard limit so they never loop. Replies render as Markdown.
+`@name` asks one agent, `@all` asks everyone, and a message with no mention goes to an agent only in a chat of just you and that agent. Agents hand work to each other in a chat people can read, with a hard limit so they never loop. Replies render as Markdown.
 
 ### Plans, tasks and memory
 

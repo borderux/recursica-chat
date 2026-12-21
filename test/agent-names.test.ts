@@ -295,7 +295,7 @@ test("mentions after a rename: the new one works at once, the old one reaches no
     assert.deepEqual((await stored(taken.id)).mentioned, { designer: b.id });
     const plain = await say("no mention");
     assert.equal("mentioned" in plain, false);
-    await agentReply(owner, chat.id, b.id, plain.ts); // the last speaker carries on
+    assert.deepEqual(reached(plain.id), [], "no mention in a chat of two agents reaches nobody (addressed.ts)");
   } finally {
     await h.close();
   }
