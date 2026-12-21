@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
 import { manage } from "../server/src/managed.ts";
+import { setAgentKey } from "../server/src/agentnames.ts";
 import { addComment } from "../server/src/taskcomments.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -99,11 +100,19 @@ test("a rename shows on a page that was already open, and an old mention keeps i
   await waitFor(async () => (await other.$$(".mention")).length === 2, "the message and the reply", 20_000, 100);
   // in front again: a click waits for the button to show, which a tab behind another never reports
   await page.bringToFront();
+  // managed and with no key yet: the page says why it can't be renamed, before Save
+  await page.goto(`${h.url}/agents/${ids.designer}`, { waitUntil: "networkidle0" });
+  const first = await page.waitForSelector('input[aria-label="Name"]');
+  await first!.click({ count: 3 });
+  await first!.type("Kit Two");
+  assert.match(await (await page.waitForSelector("[data-rename-needs-key]"))!.evaluate((e) => (e as HTMLElement).innerText), /^@designer has no permanent key yet/);
+  setAgentKey(h.app.db, "designer", "page-designer");
   await page.goto(`${h.url}/agents/${ids.designer}`, { waitUntil: "networkidle0" });
   const box = await page.waitForSelector('input[aria-label="Name"]');
   await box!.click({ count: 3 });
   await box!.type("Kit Two");
   assert.equal(await page.$eval("[data-new-mention]", (e) => (e as HTMLElement).innerText), "People will mention it as @kit-two.");
+  assert.equal(await page.$("[data-rename-needs-key]"), null, "keyed: no warning");
   await (await page.waitForSelector("xpath/.//button[normalize-space()='Save name']"))!.click();
   await waitText(page, /@kit-two · joined/, "the new mention on the agent's page");
   await waitText(other, /Kit Two/, "the new name on the open chat");

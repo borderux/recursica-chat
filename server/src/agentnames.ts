@@ -11,6 +11,10 @@
 //   on), a person's username, another agent's handle or key, or what another agent's name gives.
 // - No old name is reserved: an agent or a person may take one at once. Typing an old name reaches
 //   whoever has it now, or nobody.
+// - An agent with no permanent key yet, that a repository's sync manages or a service drives, can't be
+//   renamed on its page (renameNeedsKey): the sync and the service's program find it by its key, else by
+//   its mention, so a rename before it has a key leaves them nothing to find it by. Root gives it its key
+//   first (cli.ts agent-key), and the page then renames it. An agent nothing finds that way is renamed freely.
 // - Every open page hears of a rename on the page: the agent_renamed event (bus.ts). One made by the
 //   CLI, another process, shows when a page next loads the agents.
 // - A session learns a name once, in its briefing (agents/runtime.ts). After a rename, the agent's next
@@ -130,8 +134,28 @@ export function nameAsked(a: { name: string; handle: string }, f: { name?: strin
   return name === was ? null : name;
 }
 
+const hasTable = (db: DB, name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+
+/**
+ * Why an agent can't be renamed on its page yet, or null: it has no permanent key, and a repository's sync
+ * manages it (managed.ts) or a service drives it (serviceaccounts.ts). Both find it by its key, else by its
+ * mention, which a rename changes.
+ */
+export function renameNeedsKey(db: DB, agentId: string): string | null {
+  if (keyOf(db, agentId) !== null) return null;
+  const managed = hasTable(db, "managed_agents") && !!db.prepare("SELECT 1 FROM managed_agents WHERE agent_id = ?").get(agentId);
+  const driven = hasTable(db, "service_agents") && !!db.prepare("SELECT 1 FROM service_agents WHERE agent_id = ?").get(agentId);
+  if (!managed && !driven) return null;
+  const a = db.prepare("SELECT handle FROM agents WHERE id = ?").get(agentId) as { handle: string } | undefined;
+  const who = driven ? "the program that drives it" : "the sync that manages it";
+  return `@${a?.handle ?? "this agent"} has no permanent key yet, and ${who} finds it by this mention, so after a rename it couldn't find it. Give it its key first (cli.ts agent-key, or the sync), then rename it.`;
+}
+
 /** A rename on the agent's page, with the other settings saved there: renames, and tells every open page. Throws a NameRefusal. */
 export function renameOnPage(app: App, agentId: string, name: string, also: Record<string, string | number>, who: Who): void {
+  const was = app.db.prepare("SELECT name FROM agents WHERE id = ? AND archived = 0").get(agentId) as { name: string } | undefined;
+  const needs = was && cleanName(was.name) !== cleanName(name) ? renameNeedsKey(app.db, agentId) : null;
+  if (needs) throw new NameRefusal(needs);
   if (!renameAgent(app.db, agentId, name, who, { also })) return;
   const a = app.svc.agent(agentId)!;
   app.bus.emitEvent({ type: "agent_renamed", agentId, name: a.name, handle: a.handle });

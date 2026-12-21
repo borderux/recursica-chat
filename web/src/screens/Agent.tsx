@@ -299,6 +299,11 @@ export function ProfileScreen({ id }: { id: string }) {
                         People will mention it as <b>@{handleFor(draft.name)}</b>.
                       </div>
                     )}
+                    {renamed && a.renameNeedsKey && (
+                      <div className="hint" data-rename-needs-key role="alert">
+                        {a.renameNeedsKey}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="small">{a.name}</div>
