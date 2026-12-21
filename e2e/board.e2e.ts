@@ -232,7 +232,7 @@ test("a chat's info: its switch takes its tasks off the board and back; a deacti
   await shot("chat-info-special");
   assert.equal(await cards(), "", "off the board");
   await flip(false);
-  assert.equal(await cards(), "todo", "back on it");
+  assert.equal(await cards(), "done", "back on it, in the column an earlier test moved it to");
 
   const personC = (h.app.db.prepare("SELECT id FROM users WHERE email = 'person-c@example.com'").get() as any).id;
   const chips = () => page.$$eval(".pickbox .chip", (l) => l.map((e) => (e as HTMLElement).innerText.trim()).join(" "));
