@@ -15,6 +15,7 @@ import { taskDetailsOf } from "./newtask.ts";
 import { commentCountOf, openApprovalsOf, openQuestionOf, openQuestionsOf } from "./taskcomments.ts";
 import { NOT_QUIET } from "./agentvoice.ts";
 import { keepMentions, mentionedIn } from "./agentkeys.ts";
+import { addressed, namedIn, peopleIn } from "./addressed.ts";
 
 export const MAX_HOPS = 5;
 
@@ -273,9 +274,10 @@ export class Services {
   }
 
   /**
-   * Post a message and route it. Rules (no idle chatter, ever):
-   *  - in a DM with an agent, every human message goes to that agent
-   *  - in a group, only @mentioned agents get it
+   * Post a message and route it. Rules (no idle chatter, ever; addressed.ts):
+   *  - an agent gets a message that @mentions it (or @all, from a person)
+   *  - with no one mentioned, a person's message in a chat of just them and one agent goes to that agent
+   *  - a message that mentions only people goes to no agent
    *  - an agent @mentioning another agent is a hand-off: hop + 1, capped at MAX_HOPS per goal
    */
   post(input: {
@@ -305,27 +307,9 @@ export class Services {
     const chat = this.chat(input.chatId);
     if (!chat) return msg;
     const agentsHere = this.chatAgents(input.chatId);
-    const targets = new Set<string>();
-    if (chat.kind === "dm" && input.authorType === "user") for (const a of agentsHere) targets.add(a.id);
-    // a group with just one agent: that agent answers every message from a person, no @ needed
-    if (chat.kind === "group" && input.authorType === "user" && agentsHere.length === 1) targets.add(agentsHere[0].id);
-    const named = mentions(input.body);
-    // @all (or @everyone, @agents, @here) from a person: every agent in the chat answers.
-    // Agents can't use it, so they can't start a pile-on.
-    if (input.authorType === "user" && chat.kind !== "dm" && named.some((h) => MENTION_ALL.has(h))) for (const a of agentsHere) targets.add(a.id);
-    for (const h of named) {
-      const a = agentsHere.find((x) => x.handle === h);
-      if (a && !(input.authorType === "agent" && a.id === input.authorId)) targets.add(a.id);
-    }
-    // A group with several agents and no @: the agent that spoke last carries on the conversation.
-    // A message that @mentions only people (or anyone who isn't an agent here) is for them, not an agent.
-    if (!targets.size && !named.length && chat.kind === "group" && input.authorType === "user" && agentsHere.length > 1) {
-      const last = this.db
-        .prepare("SELECT author_id FROM messages WHERE chat_id = ? AND author_type = 'agent' AND kind = 'text' AND id != ? ORDER BY ts DESC LIMIT 1")
-        .get(input.chatId, msg.id) as any;
-      const a = last && agentsHere.find((x) => x.id === last.author_id);
-      if (a) targets.add(a.id);
-    }
+    // an agent hears a message that mentions it, or, with no one mentioned, a person's message in a
+    // direct chat of one person and that agent (addressed.ts): a message for people wakes no agent
+    const targets = new Set(addressed({ kind: chat.kind, people: peopleIn(this.db, chat.members), agents: agentsHere }, { type: input.authorType, id: input.authorId }, namedIn(this.db, input.body)));
     const hop = input.authorType === "agent" ? (input.hop ?? 0) + 1 : 0;
     const goalId = input.goalId || (input.authorType === "user" ? msg.id : "");
     for (const t of targets)

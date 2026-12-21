@@ -145,16 +145,15 @@ A card on the Board names the plan group its task is part of, or its plan when t
 
 ## Routing
 
-Routing decides which agents get a message. The rules are in `Services.post` (`server/src/services.ts`). There is no background chatter: an agent only works when a message is routed to it, a trigger fires, or another agent hands it work.
+Routing decides which agents get a message. The rules are in `server/src/addressed.ts`, which `Services.post` (`server/src/services.ts`) calls. An agent answers only when it is mentioned, or in a direct chat of one person and that agent when no one is mentioned. There is no background chatter: an agent only works when a message is routed to it, a trigger fires, or another agent hands it work.
 
 | Where | Message from | Who gets it |
 |---|---|---|
-| DM (one person, one agent) | the person | The agent, always. |
-| Group with one agent | a person | That agent, with or without a mention. |
-| Group | a person, with `@name` | Each mentioned agent that is in the chat. |
+| Direct chat: a DM, or a group of one person and one agent | the person, no mention | The agent. |
+| Any chat | a person, with `@name` | Each mentioned agent that is in the chat. |
 | Group | a person, with `@all`, `@everyone`, `@agents` or `@here` | Every agent in the chat. |
-| Group with several agents | a person, no mention | The agent that posted the last text reply in the chat. If no agent has spoken yet, nobody. |
-| Group with several agents | a person, mentioning only people (`@maya`) | Nobody. The message is for the people mentioned. |
+| Any other chat (more people, or more agents) | a person, no mention | Nobody. |
+| Any chat, a direct chat too | a person, mentioning only people (`@maya`) | Nobody. The message is for the people mentioned. |
 | Any chat | an agent, with `@name` | The mentioned agent. This is a hand-off and counts one hop. |
 
 More details:

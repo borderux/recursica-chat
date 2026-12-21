@@ -4,8 +4,8 @@
 // - Unset or "on": as before. An agent's page opens the one-to-one chat with the agent.
 // - "off": the way to talk to an agent is a channel: an ordinary group of the person and the agent,
 //   which people and other agents can join later, started from the Chats page's "+" like any chat,
-//   or from the agent's page. In a group with one agent, that agent answers every message from a
-//   person, as it did in a direct message (services.ts).
+//   or from the agent's page. In a group of one person and one agent, that agent answers the
+//   person's messages with no mention, as it did in a direct message (addressed.ts).
 //     - The API refuses a new direct message: POST /api/chats with dmAgent.
 //     - An existing direct message stays readable, as history, and is closed to new messages from
 //       people: a message, a file, or a task's reopen in it is refused. The agent's own posts are

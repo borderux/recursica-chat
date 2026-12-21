@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { chatQuestionView, questionOf } from "../web/src/chatquestion.ts";
+import { cardLinkText, chatQuestionView, questionOf } from "../web/src/chatquestion.ts";
 import type { TaskComment } from "../web/src/api.ts";
 
 const svcCall = (h: Harness, t: string) => async (method: string, path: string, body?: unknown) => {
@@ -187,4 +187,14 @@ test("the web app: what shows under the message, from the task's comments and st
   assert.equal(chatQuestionView(open, null, "needs_you").kind, "open");
   assert.equal(chatQuestionView(open, null, "working").kind, "none");
   assert.equal(chatQuestionView({ ...open, commentId: "tcm_w" }, [comment({ id: "tcm_w" })], "needs_you").kind, "open");
+});
+
+test("the link to the card says the card's own title: the question's, not the task's from when the message was posted", () => {
+  const ref = { taskId: "t-1", commentId: "c-1", title: "Approve the analysis of Old study name" };
+  const q = { id: "c-1", title: "Approve the analysis of Example study", choices: [{ label: "Approve" }] } as any;
+  assert.equal(cardLinkText(ref, { kind: "question", q }), 'Open the card "Approve the analysis of Example study"');
+  assert.equal(cardLinkText(ref, { kind: "note", q }), 'Open the card "Approve the analysis of Example study"');
+  // not loaded, gone, an open question, or a question with no title: the title the message keeps
+  for (const view of [{ kind: "loading" }, { kind: "gone" }, { kind: "open" }, { kind: "question", q: { ...q, title: "  " } }] as const) assert.equal(cardLinkText(ref, view as any), 'Open the card "Approve the analysis of Old study name"', view.kind);
+  assert.equal(cardLinkText({ taskId: "t-1", title: "" }, { kind: "open" }), "Open the card");
 });
