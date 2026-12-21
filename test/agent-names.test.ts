@@ -54,6 +54,7 @@ test("a rename: admins and the owner only, a managed agent too, and every open p
     const builder = await person(h, owner, "b", "builder");
     const a = await mockAgent(owner, "designer");
     manage(h.app.db, "designer", true);
+    setAgentKey(h.app.db, "designer", "page-designer"); // a managed agent is renamed only once it has its key
     const writer = await mockAgent(owner, "writer");
     const dm = (await owner.post("/api/chats", { dmAgent: a.id })).json.chat;
     const pair = h.app.svc.agentsChat(a.id, writer.id);
@@ -86,6 +87,56 @@ test("a rename: admins and the owner only, a managed agent too, and every open p
     assert.equal((await builder.put("/api/me/handle", { handle: "designer" })).status, 200, "for a person too");
   } finally {
     ws?.terminate();
+    await h.close();
+  }
+});
+
+test("an agent a sync manages or a service drives is renamed only once it has its key: the page says why, and nothing changes", async () => {
+  const h = await startApp();
+  try {
+    const owner = await setupOwner(h);
+    const managedOne = await mockAgent(owner, "designer");
+    manage(h.app.db, "designer", true);
+    const drivenOne = await mockAgent(owner, "writer");
+    service(h, "writer");
+    const plain = await mockAgent(owner, "helper");
+    const before = auditPage(h.app.db).entries.length;
+
+    // the page knows before anyone tries
+    const listed = (await owner.get("/api/agents")).json.agents;
+    const why = (id: string) => listed.find((x: any) => x.id === id).renameNeedsKey;
+    assert.match(why(managedOne.id), /^@designer has no permanent key yet, and the sync that manages it finds it by this mention/);
+    assert.match(why(drivenOne.id), /^@writer has no permanent key yet, and the program that drives it finds it by this mention/);
+    assert.equal(why(plain.id), null, "nothing finds this one by its mention");
+
+    for (const [a, handle] of [[managedOne, "designer"], [drivenOne, "writer"]] as const) {
+      // a managed agent's job comes from its repository, so only the name is sent to it
+      const r = await owner.patch(`/api/agents/${a.id}`, a === managedOne ? { name: "Kit" } : { name: "Kit", roleTitle: "Changed" });
+      assert.equal(r.status, 400, JSON.stringify(r.json));
+      assert.match(r.json.error, new RegExp(`^@${handle} has no permanent key yet.*Give it its key first`));
+      assert.equal(h.app.svc.agent(a.id)!.handle, handle, "the mention stays");
+    }
+    assert.notEqual(h.app.svc.agent(drivenOne.id)!.roleTitle, "Changed", "and the settings sent with it, all or nothing");
+    // the name it has is no rename, so the rest saves
+    assert.equal((await owner.patch(`/api/agents/${drivenOne.id}`, { name: h.app.svc.agent(drivenOne.id)!.name, roleTitle: "Kept" })).status, 200);
+    assert.equal(auditPage(h.app.db).entries.filter((x) => (x.detail.changed as string[]).includes("name")).length, 0, "no rename recorded");
+    assert.ok(auditPage(h.app.db).entries.length >= before);
+
+    // an agent nothing finds by its mention is renamed as before
+    assert.equal((await owner.patch(`/api/agents/${plain.id}`, { name: "Aide" })).status, 200);
+
+    // with its key, each is renamed, and the page has nothing to say
+    setAgentKey(h.app.db, "designer", "page-designer");
+    setAgentKey(h.app.db, "writer", "copy-writer");
+    for (const a of [managedOne, drivenOne]) {
+      assert.equal((await owner.get(`/api/agents/${a.id}`)).json.agent.renameNeedsKey, null);
+    }
+    const r1 = await owner.patch(`/api/agents/${managedOne.id}`, { name: "Kit" });
+    assert.equal(r1.status, 200, JSON.stringify(r1.json));
+    const r2 = await owner.patch(`/api/agents/${drivenOne.id}`, { name: "Author" });
+    assert.equal(r2.status, 200, JSON.stringify(r2.json));
+    assert.deepEqual([h.app.svc.agent(managedOne.id)!.handle, h.app.svc.agent(drivenOne.id)!.handle], ["kit", "author"]);
+  } finally {
     await h.close();
   }
 });
@@ -139,6 +190,7 @@ test("a task comment keeps the agent its mention named, through renames and afte
     const a = await mockAgent(owner, "designer");
     const b = await mockAgent(owner, "writer");
     const call = service(h, "writer");
+    setAgentKey(h.app.db, "writer", "copy-writer"); // a driven agent is renamed only once it has its key
     const chat = (await owner.post("/api/chats", { name: "Group", agents: [a.id, b.id] })).json.chat;
     const t = h.app.svc.createTask({ chatId: chat.id, title: "Draft the landing page", assigneeType: "agent", assigneeId: b.id, createdBy: a.id });
     const path = `/api/tasks/${t.id}/comments`;

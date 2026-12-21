@@ -15,7 +15,7 @@ import { neverByName } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, passwordRefusal, registerGoogleSignIn } from "./google.ts";
 import { handleTaken, registerProfile } from "./profile.ts";
 import { keyOf } from "./agentkeys.ts";
-import { handleFor, nameAsked, NameRefusal, renameOnPage, sameName } from "./agentnames.ts";
+import { handleFor, nameAsked, NameRefusal, renameNeedsKey, renameOnPage, sameName } from "./agentnames.ts";
 import { registerFiles } from "./attachfiles.ts";
 import { registerFileImages } from "./taskimages.ts";
 import { registerServiceAccounts } from "./serviceaccounts.ts";
@@ -351,7 +351,7 @@ export function buildApi(app: App): Hono<Env> {
     const u = tryGetContext<Env>()?.get("user");
     return statusSeenBy(app.runtime.statusOf(aid), (cid) => !!u && seesChat(u, cid), !!u && isAdmin(u));
   };
-  const agentOut = (a: any) => ({ ...a, key: keyOf(db, a.id), status: statusFor(a.id), monthCostMicros: svc.monthCostMicros(a.id), managed: managedSince(db, a.id) !== null, starters: startersOf(db, a.id) });
+  const agentOut = (a: any) => ({ ...a, key: keyOf(db, a.id), status: statusFor(a.id), monthCostMicros: svc.monthCostMicros(a.id), managed: managedSince(db, a.id) !== null, renameNeedsKey: renameNeedsKey(db, a.id), starters: startersOf(db, a.id) });
   api.get("/api/agents", (c) => c.json({ agents: svc.agents().map(agentOut) }));
   api.get("/api/agents/:id", (c) => {
     const a = svc.agent(c.req.param("id"));

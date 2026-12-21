@@ -103,6 +103,8 @@ export interface Agent {
   monthCostMicros: number;
   /** its job (roleTitle), instructions, model, autonomy, sandbox and budget come from a repository (server/src/managed.ts) */
   managed?: boolean;
+  /** why it can't be renamed yet: no permanent key, and a sync or a service finds it by its mention (server/src/agentnames.ts) */
+  renameNeedsKey?: string | null;
   /** suggestions an empty chat with the agent shows; none means the generic ones (server/src/starters.ts) */
   starters?: string[];
 }
