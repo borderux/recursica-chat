@@ -4,6 +4,7 @@
 //
 // - Who sees what: the same rule as GET /api/tasks. Tasks from the chats the person is in, plus the
 //   agents-only chats, which everyone may read. No admin override: the board is a person's own view.
+// - A special chat's tasks stay off it, and so do its plans and its name in the filters (specialchats.ts).
 // - Plan titles come only from the plan cards in those same chats, and only from the task's own chat.
 //   The plan card also gives each plan's agent (its author) and start (its time). The plan menu lists
 //   the plans newest first.
@@ -59,7 +60,7 @@ const isFinished = (t: { status: string }) => t.status === "done" || t.status ==
 /** The board for one person, as GET /api/board returns it. `at`: the time now, for the Done window. */
 export function boardFor(app: App, userId: string, f: BoardFilters = {}, at = Date.now()): BoardData {
   const { svc, db } = app;
-  const visible = new Set(svc.chatsForUser(userId).map((c: any) => c.id as string));
+  const visible = new Set(svc.chatsForUser(userId).filter((c: any) => !c.special).map((c: any) => c.id as string));
   const all = svc.tasks().filter((t) => visible.has(t.chatId));
   const agentIds = new Set((db.prepare("SELECT id FROM agents").all() as any[]).map((r) => r.id as string));
   const userIds = new Set((db.prepare("SELECT id FROM users").all() as any[]).map((r) => r.id as string));

@@ -135,6 +135,8 @@ export interface Chat {
   unread?: number;
   /** When it was archived, or null: an archived chat leaves the lists and is read-only. */
   archivedAt?: number | null;
+  /** Kept for one job, such as a nightly report: its tasks stay off the Board (server/src/specialchats.ts). */
+  special?: boolean;
 }
 export interface Approval {
   id: string;

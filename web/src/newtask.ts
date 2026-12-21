@@ -13,10 +13,11 @@ export interface NewTaskChoices {
 
 /**
  * The chats a person may add a task in, as the form offers them: the ones they're in, not archived.
+ * A special chat is left out: its tasks stay off the Board (server/src/specialchats.ts).
  * An agents-only chat they haven't stepped into is left out: the server takes no task there.
  */
 export const addableChats = (chats: Chat[], me: string): Chat[] =>
-  chats.filter((c) => !c.archivedAt && c.members.some((m) => m.type === "user" && m.id === me));
+  chats.filter((c) => !c.archivedAt && !c.special && c.members.some((m) => m.type === "user" && m.id === me));
 
 /** The link menu's value for a plan group or a plan. */
 export const linkValue = (kind: "group" | "plan", id: string) => `${kind}:${id}`;

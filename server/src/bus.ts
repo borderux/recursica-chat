@@ -16,6 +16,7 @@ export type BusEvent =
   | { type: "delivery"; delivery: unknown }
   // an agent got another name, and with it another handle (agentnames.ts): for everyone, as the agents list is
   | { type: "agent_renamed"; agentId: string; name: string; handle: string }
+  // a person's account was made, turned off or turned on again (api.ts, deactivate.ts): for everyone, as the people list is
   | { type: "person"; userId: string; deactivated: boolean }
   // a plan joined a plan group, or the group changed, as seen from the plan's chat (plangroups.ts)
   | { type: "plan_group"; chatId: string; groupId: string }

@@ -145,10 +145,10 @@ What a service gets, a program that drives agents from outside:
 | Method | Path | Role | Body or query | Notes |
 |---|---|---|---|---|
 | GET | `/api/chats` | Any | | Chats you are in, plus all agents chats, newest first, with the last message and unread count. |
-| POST | `/api/chats` | Any | `{ dmAgent }` or `{ name, users?, agents? }` | `dmAgent` finds or creates your DM with that agent. Otherwise creates a group with you in it. |
+| POST | `/api/chats` | Any | `{ dmAgent }` or `{ name, users?, agents?, special? }` | `dmAgent` finds or creates your DM with that agent. Otherwise creates a group with you in it. 400 if `users` has a deactivated person. `special: true`: its tasks stay off the Board. |
 | GET | `/api/chats/:id` | Member | | `{ chat, agents }`. Agents chats are readable by anyone. |
-| PATCH | `/api/chats/:id` | Member | `{ name }` | Renames the chat. |
-| POST | `/api/chats/:id/members` | Member | `{ type: "user" \| "agent", id, remove? }` | Adds or removes a member. A new member is handed each earlier message that named them while they weren't in the chat: see [A mention of someone not in the chat](#a-mention-of-someone-not-in-the-chat). |
+| PATCH | `/api/chats/:id` | Member | `{ name?, special? }` | Renames the chat, or marks a group chat as special (`true`) or not (`false`): a special chat's tasks stay off the Board. A chat's JSON carries `special`. |
+| POST | `/api/chats/:id/members` | Member | `{ type: "user" \| "agent", id, remove? }` | Adds or removes a member. Anyone in the chat may, whatever their role. 400 for adding a deactivated person; removing one works. A new member is handed each earlier message that named them while they weren't in the chat: see [A mention of someone not in the chat](#a-mention-of-someone-not-in-the-chat). |
 | GET | `/api/chats/:id/messages` | Member | `?before=<ts>&limit=100` | Up to 200 messages before a timestamp, oldest first. |
 | POST | `/api/chats/:id/messages` | Member | `{ body }` | Posts and routes a message (up to 20000 characters). Posting in an agents chat adds you to it. |
 | POST | `/api/chats/:id/warm` | Member | | Starts the chat's agents in the background. |
@@ -180,7 +180,7 @@ One message is read by people in many time zones, so a program that writes one (
 | PATCH | `/api/memories/:id` | Any | `{ forget?, restore?, text? }` | Forget, restore or edit a note. Chat memory needs you to see that chat; agent notes need a builder. |
 | PUT | `/api/memories/paused` | Admin | `{ paused }` | Pauses or resumes memory. |
 | GET | `/api/tasks` | Any | `?chat=<id>` | Tasks in chats you can see. |
-| GET | `/api/board` | Any | `?agent=&chat=&person=&plan=&done=all` | The Board: `{ tasks, plans, options, doneSince, doneHidden }`. Open tasks in the chats you're in and in agents-only chats, with no admin override, like `/api/tasks`. `plans`: plan titles from those chats only. Done and cancelled tasks from the last 14 days, unless `done=all`. The web app's Needs you icon counts this list's `needs_you` tasks, with no filters, and opens the board at `/board?column=needs_you`; `column` is the web app's own and the server ignores it. |
+| GET | `/api/board` | Any | `?agent=&chat=&person=&plan=&done=all` | The Board: `{ tasks, plans, options, doneSince, doneHidden }`. Open tasks in the chats you're in and in agents-only chats, with no admin override, like `/api/tasks`, but none from a special chat (`special` on the chat). `plans`: plan titles from those chats only. Done and cancelled tasks from the last 14 days, unless `done=all`. The web app's Needs you icon counts this list's `needs_you` tasks, with no filters, and opens the board at `/board?column=needs_you`; `column` is the web app's own and the server ignores it. |
 | POST | `/api/tasks` | Member of the chat | `{ chatId, title, assigneeType?, assigneeId? }` | 400 for an assignee who isn't in the chat (a person, or one of its agents), or a deactivated person. |
 | GET | `/api/board/new-task` | Member of the chat | `?chat=<id>` | The add-a-task form's choices: `{ people, agents, plans, planGroups }` (below). |
 | POST | `/api/board/tasks` | Member of the chat | `{ chatId, title, description?, assignee?, planId?, planGroupId? }` | A task a person adds from the Board, in To do. 201 `{ task }` (below). |

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
+import { deactivate, reactivate } from "../server/src/deactivate.ts";
 import { attachPlan, ensureGroup, renameGroup } from "../server/src/plangroups.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -213,6 +214,50 @@ test("clicking a card opens its task over the board, not its chat (more in board
   await waitFor(() => page.url().endsWith(`/board?task=${ids.draft}`), "the task in the address");
   await page.waitForSelector(`${DIALOG} .bt`);
   await closeWindow();
+});
+
+test("a chat's info: its switch takes its tasks off the board and back; a new person is offered live, and a deactivated person isn't offered, there or in New chat", async () => {
+  const special = 'button[aria-label="Keep its tasks off the Board"]';
+  const flip = async (on: boolean) => {
+    await page.goto(`${h.url}/chats/${ids.app}?info=1`, { waitUntil: "networkidle0" });
+    await (await page.waitForSelector(special, { visible: true }))!.click();
+    await page.waitForSelector(`${special}[aria-pressed=${on}]`);
+  };
+  const cards = async () => {
+    await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
+    await waitColumn(page, ids.publish, "todo", "the board, with another chat's task");
+    return columnOf(page, ids.analytics);
+  };
+  await flip(true);
+  await shot("chat-info-special");
+  assert.equal(await cards(), "", "off the board");
+  await flip(false);
+  assert.equal(await cards(), "done", "back on it, in the column an earlier test moved it to");
+
+  const personC = (h.app.db.prepare("SELECT id FROM users WHERE email = 'person-c@example.com'").get() as any).id;
+  const chips = () => page.$$eval(".pickbox .chip", (l) => l.map((e) => (e as HTMLElement).innerText.trim()).join(" "));
+  const handle = (h.app.db.prepare("SELECT handle FROM user_handles WHERE user_id = ?").get(personC) as any).handle as string;
+  const pick = async () => {
+    await page.goto(`${h.url}/chats/${ids.launch}?info=1`, { waitUntil: "networkidle0" });
+    const [add] = await page.$$("xpath/.//div[contains(@class,'drawer-p')]//div[contains(@class,'it')][contains(., 'Add a person')]");
+    await add.click();
+    await page.waitForSelector("[role=dialog]");
+  };
+  await pick();
+  assert.ok((await chips()).includes(handle), `offered while active: ${await chips()}`);
+  const owner = new Client(h.url);
+  assert.equal((await owner.post("/api/login", { email: "person-a@example.com", password: "example-password-1" })).status, 200);
+  const personD = (await owner.post("/api/users", { email: "person-d@example.com", name: "Person D", role: "member" })).json.user.id;
+  await waitFor(async () => /person-?d/i.test(await chips()), "a new person offered in the open window, live", 10_000, 100);
+  deactivate(h.app.db, h.app.bus, personD, "");
+  deactivate(h.app.db, h.app.bus, personC, "");
+  await waitText(page, /Everyone is already here/, "gone from the open window, live");
+  await page.goto(`${h.url}/chats`, { waitUntil: "networkidle0" });
+  await page.click('button[aria-label="New chat"]');
+  await page.waitForSelector(`[role=dialog] ${special}`);
+  assert.ok(!(await chips()).includes(handle), `not in New chat: ${await chips()}`);
+  await shot("new-chat");
+  reactivate(h.app.db, h.app.bus, personC);
 });
 
 test("phone: the columns scroll sideways, and the filters sit in a sheet", async () => {
