@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The line under a message that names someone who isn't in the chat (ui/notinchat.tsx). */
+.not-in-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 12px 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.not-in-chat .linkbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

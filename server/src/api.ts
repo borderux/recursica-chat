@@ -50,6 +50,7 @@ import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { requestIsHttps, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";
 import { personWho, registerAudit } from "./auditlog.ts";
 import { registerModelMetrics } from "./modelmetrics.ts";
+import { deliverWaiting, notInChatMeta } from "./notinchat.ts";
 
 type Role = "owner" | "admin" | "builder" | "member";
 interface User {
@@ -614,7 +615,10 @@ export function buildApi(app: App): Hono<Env> {
     const mid = type === "agent" ? svc.agent(String(b.id))?.id : userById(String(b.id))?.id;
     if (!mid) throw bad("not found");
     if (b.remove) svc.removeMember(chat.id, type, mid);
-    else svc.addMember(chat.id, type, mid);
+    else {
+      svc.addMember(chat.id, type, mid);
+      deliverWaiting(db, svc, app.bus, chat.id, type, mid); // a message that named them before they were in the chat (notinchat.ts)
+    }
     return c.json({ chat: svc.chat(chat.id) });
   });
   registerChatStory(api, app, canSee); // a chat's status messages, for its Story panel (chatstory.ts)
@@ -631,7 +635,8 @@ export function buildApi(app: App): Hono<Env> {
     if (chat.kind === "agents" && !svc.isMember(chat.id, "user", u.id)) svc.addMember(chat.id, "user", u.id); // stepping in
     const b = await c.req.json();
     const body = String(need(b.body, "message")).slice(0, 20000);
-    const m = svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body });
+    // who it names that isn't in the chat, for the sender to see and add (notinchat.ts)
+    const m = svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body, meta: notInChatMeta(db, svc, chat, body) });
     svc.markRead(chat.id, u.id);
     return c.json({ message: m });
   });

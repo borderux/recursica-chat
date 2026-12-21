@@ -187,6 +187,12 @@ export function StoreProvider(props: { me: User; workspace: string; version: str
       const isMine = c?.members.some((m) => m.type === "user" && m.id === me.id);
       if (a && isMine) notify(c && c.kind !== "dm" ? `${a.name} in ${c.name}` : a.name, plainTimes(e.message.body).slice(0, 140), () => go(`/chats/${e.chatId}`));
     }
+    // you were just added to a chat whose earlier message named you (server/src/notinchat.ts)
+    if (e.type === "mention" && e.userId === me.id) {
+      const c = chatsRef.current.find((x) => x.id === e.chatId);
+      const by = profilesRef.current[e.message.authorId] ? `@${profilesRef.current[e.message.authorId].handle}` : "Someone";
+      notify(`${by} mentioned you${c ? ` in ${c.name}` : ""}`, plainTimes(e.message.body).slice(0, 140), () => go(`/chats/${e.chatId}`));
+    }
     // someone @mentions you: a notification, unless you're looking at that chat (an agent's message
     // in your chat has already notified above)
     if (e.type === "message" && !quiet && e.chatId !== openRef.current && mentionsMe(e.message, { id: me.id, handle: profilesRef.current[me.id]?.handle })) {

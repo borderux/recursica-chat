@@ -25,6 +25,7 @@ import { questionOf } from "../chatquestion.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
+import { NotInChatNote } from "../ui/notinchat.tsx";
 import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
@@ -680,6 +681,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
         {a && m.authorType === "agent" && questionOf(m.meta) && <ChatQuestion q={questionOf(m.meta)!} chatId={m.chatId} agent={a} />}
         <FileChips files={m.meta?.files} />
         <RemovedFiles files={m.meta?.removedFiles} />
+        {mine && <NotInChatNote m={m} />}
         {last && (
           <span className="meta">
             <time title={fullTime(m.ts)}>{hhmm(m.ts)}</time>
