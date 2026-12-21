@@ -5,7 +5,8 @@
 // offers one. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
+import WebSocket from "ws";
+import { startApp, setupOwner, mockAgent, waitFor, Client, type Harness } from "./helpers.ts";
 import { peopleToAdd } from "../web/src/addpeople.ts";
 
 async function seed(h: Harness) {
@@ -98,6 +99,26 @@ test("a deactivated person: offered in no window, added by no one, to an existin
     assert.ok((await offered()).includes(s.off.id));
     assert.equal((await s.add(s.member.c, "user", s.off.id)).status, 200);
   } finally {
+    await h.close();
+  }
+});
+
+test("a new account: every signed-in person's open page hears of it at once, so its Add a person offers them, and a member adds them", async () => {
+  const h = await startApp();
+  let ws: WebSocket | undefined;
+  try {
+    const s = await seed(h);
+    ws = new WebSocket(h.url.replace("http", "ws") + "/ws", { headers: { origin: h.url, cookie: s.member.c.cookie } });
+    const heard: any[] = [];
+    ws.on("message", (m) => heard.push(JSON.parse(String(m))));
+    await new Promise((r, j) => (ws!.on("open", r), ws!.on("error", j)));
+    // added by the owner, and not yet signed in
+    const made = (await s.owner.post("/api/users", { email: "person-d@example.com", name: "Person D", role: "member" })).json.user.id;
+    await waitFor(() => heard.some((e) => e.type === "person" && e.userId === made && e.deactivated === false), "the member's page hears of the new person");
+    assert.ok(peopleToAdd((await s.member.c.get("/api/users")).json.users as any[], [s.member.id]).some((u) => u.id === made));
+    assert.equal((await s.add(s.member.c, "user", made)).status, 200, "someone who hasn't signed in yet can be added");
+  } finally {
+    ws?.close();
     await h.close();
   }
 });

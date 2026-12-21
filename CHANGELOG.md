@@ -24,6 +24,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 
 ### Fixed
 
+- A new person shows on every open page at once. Before, only the admin who added them could add them to a chat, until the others reloaded the page.
 - A deactivated person is no longer offered when adding people to a chat or starting one, and the server refuses to add them.
 - Engine config is never written through a link the agent planted in its home, which could have overwritten server files such as the vault key.
 - Agent folders are private to the server's user (700, was 755).

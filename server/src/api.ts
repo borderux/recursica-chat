@@ -333,6 +333,7 @@ export function buildApi(app: App): Hono<Env> {
     } catch {
       throw bad("someone with that email already exists");
     }
+    app.bus.emitEvent({ type: "person", userId: uid, deactivated: false }); // every open page can offer them at once
     return c.json({ user: userById(uid), tempPassword: b.password ? undefined : pw });
   });
   api.patch("/api/users/:id", async (c) => {

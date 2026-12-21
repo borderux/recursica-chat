@@ -216,7 +216,7 @@ test("clicking a card opens its task over the board, not its chat (more in board
   await closeWindow();
 });
 
-test("a chat's info: its switch takes its tasks off the board and back; a deactivated person isn't offered, there or in New chat", async () => {
+test("a chat's info: its switch takes its tasks off the board and back; a new person is offered live, and a deactivated person isn't offered, there or in New chat", async () => {
   const special = 'button[aria-label="Keep its tasks off the Board"]';
   const flip = async (on: boolean) => {
     await page.goto(`${h.url}/chats/${ids.app}?info=1`, { waitUntil: "networkidle0" });
@@ -245,6 +245,11 @@ test("a chat's info: its switch takes its tasks off the board and back; a deacti
   };
   await pick();
   assert.ok((await chips()).includes(handle), `offered while active: ${await chips()}`);
+  const owner = new Client(h.url);
+  assert.equal((await owner.post("/api/login", { email: "person-a@example.com", password: "example-password-1" })).status, 200);
+  const personD = (await owner.post("/api/users", { email: "person-d@example.com", name: "Person D", role: "member" })).json.user.id;
+  await waitFor(async () => /person-?d/i.test(await chips()), "a new person offered in the open window, live", 10_000, 100);
+  deactivate(h.app.db, h.app.bus, personD, "");
   deactivate(h.app.db, h.app.bus, personC, "");
   await waitText(page, /Everyone is already here/, "gone from the open window, live");
   await page.goto(`${h.url}/chats`, { waitUntil: "networkidle0" });
