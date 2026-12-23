@@ -544,7 +544,7 @@ export class Services {
    */
   tasks(chatId?: string, which: Archived = "open"): any[] {
     const where = which === "open" ? " AND t.archived_at IS NULL AND c.archived_at IS NULL" : which === "archived" ? " AND t.archived_at IS NOT NULL" : "";
-    const sql = `SELECT t.id FROM tasks t JOIN chats c ON c.id = t.chat_id WHERE ${chatId ? "t.chat_id = ?" : "1"}${where} ORDER BY t.created_at`;
+    const sql = `SELECT t.id FROM tasks t JOIN chats c ON c.id = t.chat_id WHERE ${chatId ? "t.chat_id = ?" : "1"}${where} ORDER BY t.created_at, t.rowid`;
     const rows = chatId ? this.db.prepare(sql).all(chatId) : this.db.prepare(sql).all();
     return (rows as any[]).map((r) => this.task(r.id));
   }
