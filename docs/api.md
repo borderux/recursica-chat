@@ -294,6 +294,14 @@ The server keeps them in three nullable columns of `task_comments`: `choices` (t
 
 The agents' `task_comments` tool shows a question's choices and its answer, for example `What next? [question: choices write-again (Write it again), leave-out (Leave it out)] answered by @person-a: Leave it out`, and an answer as `Leave it out [answer: leave-out]`.
 
+### A task that needs an agent who isn't in the chat
+
+`PUT /api/service/tasks/:id/stopped` takes `missing` beside `summary`, `reason` and `retry` when `GET /api/service/features` says `missingAgents: true`: `{ agent, job }`, the needed agent's key (or handle), and what to call it when the server has no such agent, such as `"the reviewer"`. The summary then says `{agent}` where the name goes: `"{agent} isn't in this chat, so I can't ask for the review."` A summary with `{agent}` and no `missing`, or the reverse, is a 400.
+
+The task's `stopped` gives the summary with the agent's name as it is now. While the agent isn't in the chat, `retry` is `false`, and `missing` is `{ id, key, handle, name, group, people }`: `id` is `""` when the server has no such agent, `group` is `true` in a group chat that isn't archived, and `people` are the people in it, each of whom may add the agent. Once the agent is in the chat, however it was added, `missing` is gone and `retry` is back; a `task` event says so.
+
+`POST /api/tasks/:id/add-agent`, for a person in the task's chat, adds the agent as `POST /api/chats/:id/members` does, then goes on as `POST /api/tasks/:id/retry` does: 200 `{ task, message }`. 403 for a person who sees the task but isn't in its chat, with who can; 409 when no one can be added to the chat, when the server has no such agent, or when someone clicked already. `POST /api/tasks/:id/retry` is a 409 while the agent isn't in the chat.
+
 ### A plan from a service
 
 A service posts a plan as an agent it drives, with steps it already knows: `POST /api/service/chats/:id/plans` `{ agent, title, steps }`. `agent` is the agent's handle, with or without `@`. It does what the agent's own `propose_plan` tool does, as that agent: one task per step, in order, assigned to the agent and created by it, with one plan id, then the agent's `plan` message (the plan card). The `task` and `message` events go out as for a proposed plan, and the plan card follows its tasks the same way. It starts no turn and wakes no one.
