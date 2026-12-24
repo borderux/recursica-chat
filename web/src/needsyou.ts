@@ -20,7 +20,8 @@ const latestQuestion = (list: TaskComment[]) => [...list].reverse().find((c) => 
 
 /** Where a question's answer sits in the list: its answer comment, else the question itself. */
 const answerAt = (list: TaskComment[], q: TaskComment) => {
-  const k = list.findIndex((c) => c.answerTo === q.id);
+  // its newest: a question may be answered again (questionpick.ts)
+  const k = list.findLastIndex((c) => c.answerTo === q.id);
   return k >= 0 ? k : list.indexOf(q);
 };
 

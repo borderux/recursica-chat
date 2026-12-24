@@ -37,7 +37,7 @@ const record = (qid: string) => page.$eval(`${DIALOG} [data-record="${qid}"]`, (
 const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `task-questions-${name}.png`) as `${string}.png` });
 };
-const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string; ends?: boolean }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean; details?: string; series?: { id: string; at: number; of: number }; picture?: unknown } = {}) =>
+const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string; ends?: boolean }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean; details?: string; series?: { id: string; at: number; of: number }; picture?: unknown; pick?: unknown } = {}) =>
   addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices, undefined, card).id;
 const NEXT = [
   { value: "write-again", label: "Write it again" },
@@ -308,4 +308,95 @@ test("a series: one question at a time, its place, the picture with its spot mar
   await waitFor(async () => h.app.svc.task(ids.draft).status === "working", "the last answer moves the task on", 10_000, 100);
   await page.keyboard.press("Escape");
   await waitClosed("closed");
+});
+
+test("a dropdown: picked by the keyboard, a choice that can't be picked says why, answered with two, then changed; the same in the chat, and on a phone", async () => {
+  await page.setViewport({ width: 1440, height: 960, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+  const studies = [
+    { value: "s1", label: "Example study one, 85% reviewed" },
+    { value: "s2", label: "Example study two, 92% reviewed" },
+    { value: "s3", label: "Example study three, 40% reviewed", unavailable: "It needs 80% reviewed first." },
+    { value: "none", label: "None" },
+  ];
+  const q = ask(ids.draft, "Which studies should this use?", studies, Date.now(), { title: "Which studies should this use?", pick: { many: true, none: "none", again: true } });
+  const chat = h.app.svc.task(ids.draft).chatId;
+  h.app.svc.insertMessage({ chatId: chat, authorType: "agent", authorId: ids.designer, kind: "text", body: "A question for you.", meta: { question: { taskId: ids.draft, commentId: q, title: "Draft the landing page" } } });
+  await page.goto(`${h.url}/board?task=${ids.draft}`, { waitUntil: "networkidle0" });
+  await waitOpen("open");
+  await page.waitForSelector(Q(q), { timeout: 10_000 });
+  const opener = `${Q(q)} .q-pick-open`;
+  const use = `${Q(q)} .q-pick .btn.primary`;
+  const off = () => page.$eval(use, (e) => (e as HTMLButtonElement).disabled);
+  const inner = (sel: string) => page.$eval(sel, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()).catch(() => "");
+  const list = () => page.$$(`${Q(q)} .q-pick-list`).then((l) => l.length);
+  assert.equal(await inner(opener), "Choose one or more");
+  assert.equal(await list(), 0, "closed at first");
+  assert.equal(await off(), true, "nothing is picked beforehand");
+  // the keyboard: down opens it and moves in it, Space and Enter pick, Escape closes the list, not the window
+  await page.focus(opener);
+  await page.keyboard.press("ArrowDown");
+  await waitFor(async () => page.evaluate(() => (document.activeElement as HTMLInputElement)?.type === "checkbox"), "in the list", 5_000, 50);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await inner(opener), "Example study one, 85% reviewed and Example study two, 92% reviewed", "Enter picks too, and sends nothing");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+  const row = await page.evaluate(() => {
+    const e = document.activeElement as HTMLInputElement;
+    return { off: e.getAttribute("aria-disabled"), checked: e.checked, why: document.getElementById(e.getAttribute("aria-describedby") ?? "")?.textContent };
+  });
+  assert.deepEqual(row, { off: "true", checked: false, why: "It needs 80% reviewed first." }, "reachable, not picked, its reason read out");
+  await shot("pick");
+  await page.keyboard.press("Escape");
+  assert.equal(await list(), 0, "the list closes");
+  assert.ok(await isOpen(), "the window stays");
+  assert.equal(await off(), false);
+  await page.click(use);
+  await waitFor(async () => /Example study one, 85% reviewed and Example study two, 92% reviewed\. Person B chose this/.test(await record(q)), "answered with both", 10_000, 100);
+  assert.equal(h.app.svc.task(ids.draft).status, "working");
+
+  // changed in the window's record: it starts from the answer, and is off until it's another
+  const rec = `${DIALOG} [data-record="${q}"]`;
+  await page.waitForSelector(`${rec} .q-pick-change`, { timeout: 10_000 });
+  await page.click(`${rec} .q-pick-change`);
+  await page.waitForSelector(`${rec} .q-pick-list`, { timeout: 5_000 });
+  assert.equal(await page.$eval(`${rec} .q-pick .btn.primary`, (e) => (e as HTMLButtonElement).disabled), true, "the answer already");
+  await page.click(`${rec} .q-pick-row[data-choice="none"]`);
+  assert.equal(await inner(`${rec} .q-pick-open`), "None", "None takes the others' place");
+  await shot("pick-change");
+  await page.click(`${rec} .q-pick .btn.primary`);
+  await waitFor(async () => /\? None\. Person B chose this/.test(await record(q)), "changed", 10_000, 100);
+  assert.match(await record(q), /Before: Example study one, 85% reviewed and Example study two, 92% reviewed, today at .*, by Person B\./);
+  assert.equal(await page.$$eval(`${DIALOG} .tc-item`, (l) => l.filter((e) => /Example study/.test((e as HTMLElement).innerText)).length), 0, "no answer among the comments");
+
+  // under the message in the chat
+  await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
+  const card = `[data-chat-question="${q}"] [data-open-question="${q}"]`;
+  await page.waitForSelector(`${card} .q-pick-change`, { timeout: 15_000 });
+  assert.match(await inner(`${card} .q-taken`), /^None Chosen by Person B/);
+  await page.click(`${card} .q-pick-change`);
+  await page.waitForSelector(`${card} .q-pick-list`, { timeout: 5_000 });
+  await page.click(`${card} .q-pick-row[data-choice="s2"]`);
+  await shot("pick-chat");
+  await page.click(`${card} .q-pick .btn.primary`);
+  await waitFor(async () => /^Example study two, 92% reviewed Chosen by Person B/.test(await inner(`${card} .q-taken`)), "changed in the chat", 10_000, 100);
+  assert.equal(await page.$$(`[data-open-question="${q}"]`).then((l) => l.length), 1, "once");
+
+  // on a phone, in the task's window: big enough for a thumb, and nothing runs past the screen
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.goto(`${h.url}/board?task=${ids.draft}`, { waitUntil: "networkidle0" });
+  await waitOpen("open on a phone");
+  await page.waitForSelector(`${rec} .q-pick-change`, { timeout: 10_000 });
+  await page.$eval(`${rec} .q-pick-change`, (e) => e.scrollIntoView({ block: "center" }));
+  await page.tap(`${rec} .q-pick-change`);
+  await page.waitForSelector(`${rec} .q-pick-list`, { timeout: 5_000 });
+  const boxes = await page.$$eval(`${rec} .q-pick-row, ${rec} .q-pick-open, ${rec} .q-pick .btn`, (l) => l.map((e) => e.getBoundingClientRect()).map((r) => ({ h: r.height, right: r.right })));
+  assert.ok(boxes.length === 7 && boxes.every((r) => r.h >= 43.9 && r.right <= 390.5), `44px tall, inside the screen (${JSON.stringify(boxes)})`);
+  await page.$eval(`${rec} .q-pick`, (e) => e.scrollIntoView({ block: "center" }));
+  await page.tap(`${rec} .q-pick-row[data-choice="s1"]`);
+  await shot("pick-phone");
+  await page.$eval(`${rec} .q-pick .btn.primary`, (e) => e.scrollIntoView({ block: "center" }));
+  await page.tap(`${rec} .q-pick .btn.primary`);
+  await waitFor(async () => /Example study one, 85% reviewed and Example study two, 92% reviewed\. Person B chose this/.test(await record(q)), "changed on a phone", 10_000, 100);
 });

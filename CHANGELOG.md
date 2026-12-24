@@ -16,6 +16,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - Dependabot with a 7-day cool-down.
 - **A mention of someone not in the chat** tells its sender at once, under the message, with a button to add them. Once added, they get the message as if just sent: an agent only a message from the last day, and the line says so.
 - **A task that needs an agent not in its chat** says so by the agent's name, with one button that adds the agent and goes on. Someone who can't add it sees who can, and Try again waits until the agent is there.
+- **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept.
 
 ### Changed
 
