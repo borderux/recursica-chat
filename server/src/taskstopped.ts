@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A task an agent stopped on a failure: its card says "Stopped", one plain sentence says what went wrong,
 // "Why it stopped" gives the full reason under it, and a "Try again" button asks the agent to pick up,
-// so nobody types a command. It never waits in Needs you with an empty answer box.
+// so nobody types a command. It waits for a person, so it stands in Needs you, never with an answer box.
 //
 // - Storage: one table of its own, never upstream's: task_stopped, one row per task, the latest stop.
 //   Each new stop replaces the row.
@@ -14,27 +14,28 @@
 //     line. Without it, the card has no button.
 //   - missing: another agent the work needs that isn't in the chat, by its key: the sentence then names
 //     it, and the card's button adds it (missingagent.ts).
-//   The task moves to To do (it isn't running, and isn't waiting on anyone), its progress line is
+//   The task moves to Needs you (it goes on only once a person does something), its progress line is
 //   cleared, and the row records that status. A done, cancelled or archived task is 409. Answers
 //   { task }, and sends the task event.
 // - The task JSON gains `stopped` (services.ts task()): null, or { summary, reason, retry, at, retried },
 //   `retry` true when the card has a button, `retried` always null (kept for older readers). It is set
 //   only while the stop stands: the task still at the status the stop set, and no one has clicked Try
-//   again. Once someone has, or its agent moves it on, it's null, so the card drops "Stopped", its
+//   again. A stop kept from when stops stood in To do moves to Needs you at the server's start
+//   (holdStoppedTasks). Once someone has clicked, or its agent moves it on, it's null, so the card drops "Stopped", its
 //   sentence and "Why it stopped" at once.
-// - And `retrying` (services.ts task()): null, or { by: { type: "user", id, name }, at, waiting } once a
-//   person clicked Try again, until the task is done or cancelled or stops again. `waiting` is true
-//   while the task is still at the status the stop set (To do): the card says "Waiting for <agent>".
+// - And `retrying` (services.ts task()): null, or { by: { type: "user", id, name }, at, waiting, added? }
+//   once a person clicked Try again, or added the missing agent (`added`, its name), until the task is done or cancelled or stops again. The click moves the
+//   task to To do, and `waiting` is true while it stays there: the card says "Waiting for <agent>".
 //   Once the agent moves it on (In progress), `waiting` is false and the card only keeps the line
 //   saying who asked. If the agent can't start, it stops the task again (PUT …/stopped), which clears
 //   the click: the card is Stopped again, with the agent's new reason.
-// - POST /api/tasks/:id/retry, for a person who sees the task's chat: posts the stop's `retry` in the
-//   chat as that person, with the agent's @mention, the way a reopen does (taskrules.ts), and records
-//   who and when. The first click counts: a second is 409, so the agent is asked once. Refused, with a
+// - POST /api/tasks/:id/retry, for a person who sees the task's chat: hands the agent the
+//   stop's `retry` as that person's request, and says in the chat, in one small line, who asked it to try
+//   again (askagent.ts): never a message in the person's name. Records who and when. The first click counts: a second is 409, so the agent is asked once. Refused, with a
 //   plain reason, when the task isn't stopped, has no retry, its agent or chat can't take a message, or
 //   the agent it needs still isn't in the chat.
 // - POST /api/tasks/:id/add-agent, for a person in the task's chat: adds the missing agent to the chat, as
-//   POST /api/chats/:id/members does, then goes on as Try again does. Refused, saying who can, for
+//   POST /api/chats/:id/members does, then goes on as Try again does, its line "<person> added <agent>." Refused, saying who can, for
 //   anyone else.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
@@ -44,11 +45,14 @@ import { writeProgress } from "./taskprogress.ts";
 import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
 import { cantAdd, followMembers, keepNeeded, neededNow, parseNeeded, summaryWith, type MissingAgent, type Needed } from "./missingagent.ts";
 import { deliverWaiting } from "./notinchat.ts";
+import { askAgent } from "./askagent.ts";
 
 export const MAX_SUMMARY = 200;
 export const MAX_REASON = 2000;
 export const MAX_RETRY = 200;
-const STOPPED_AT = "todo";
+const STOPPED_AT = "needs_you";
+/** Where a task waits for its agent once a person has clicked. */
+const ASKED_AT = "todo";
 
 export interface Stopped {
   summary: string;
@@ -66,6 +70,8 @@ export interface Retrying {
   by: { type: "user"; id: string; name: string };
   at: number;
   waiting: boolean;
+  /** The agent the person added, by name, when that was the click; absent for a Try again. */
+  added?: string;
 }
 
 class Refusal extends Error {
@@ -89,6 +95,8 @@ function table(db: DB): void {
     retried_by TEXT,
     retried_at INTEGER
   );`);
+  // a table from before a click could add an agent: the column is added once
+  if (!(db.prepare("SELECT name FROM pragma_table_info('task_stopped')").all() as any[]).some((c) => c.name === "added")) db.exec("ALTER TABLE task_stopped ADD COLUMN added TEXT NOT NULL DEFAULT ''");
   ready.add(db);
 }
 
@@ -136,10 +144,10 @@ export function retryingOf(db: DB, row: { id: string; status: string }): Retryin
   if (row.status === "done" || row.status === "cancelled") return null;
   const r = db.prepare("SELECT s.*, u.name AS retried_name FROM task_stopped s LEFT JOIN users u ON u.id = s.retried_by WHERE s.task_id = ?").get(row.id) as any;
   if (!r?.retried_by || !r.retried_at) return null;
-  return { by: { type: "user", id: r.retried_by, name: r.retried_name ?? "" }, at: r.retried_at, waiting: r.status === row.status };
+  return { by: { type: "user", id: r.retried_by, name: r.retried_name ?? "" }, at: r.retried_at, waiting: r.status === row.status, ...(r.added ? { added: r.added } : {}) };
 }
 
-/** Records a stop: the task to To do, its progress line cleared. The caller sends the task event. */
+/** Records a stop: the task to Needs you, its progress line cleared. The caller sends the task event. */
 export function stopTask(app: App, taskId: string, stop: { summary: string; reason: string; retry: string; missing?: Needed }, at = now()): void {
   table(app.db);
   const t = app.svc.task(taskId);
@@ -151,10 +159,29 @@ export function stopTask(app: App, taskId: string, stop: { summary: string; reas
   app.db
     .prepare(
       "INSERT INTO task_stopped(task_id, status, summary, reason, retry, at, retried_by, retried_at) VALUES(?,?,?,?,?,?,NULL,NULL) " +
-        "ON CONFLICT(task_id) DO UPDATE SET status = excluded.status, summary = excluded.summary, reason = excluded.reason, retry = excluded.retry, at = excluded.at, retried_by = NULL, retried_at = NULL",
+        "ON CONFLICT(task_id) DO UPDATE SET status = excluded.status, summary = excluded.summary, reason = excluded.reason, retry = excluded.retry, at = excluded.at, retried_by = NULL, retried_at = NULL, added = ''",
     )
     .run(taskId, STOPPED_AT, stop.summary, stop.reason, stop.retry, at);
   keepNeeded(app.db, taskId, stop.missing);
+}
+
+/**
+ * The pass at server start: each stop that stands in To do, from when stops stood there, goes to Needs
+ * you with its task. Returns how many moved.
+ */
+export function holdStoppedTasks(app: App): number {
+  table(app.db);
+  const rows = app.db
+    .prepare(
+      "SELECT t.id, t.plan_id FROM task_stopped s JOIN tasks t ON t.id = s.task_id JOIN chats c ON c.id = t.chat_id WHERE s.status = 'todo' AND t.status = 'todo' AND s.retried_at IS NULL AND t.archived_at IS NULL AND c.archived_at IS NULL",
+    )
+    .all() as { id: string; plan_id: string }[];
+  for (const r of rows) {
+    app.db.prepare("UPDATE task_stopped SET status = ? WHERE task_id = ?").run(STOPPED_AT, r.id);
+    app.db.prepare("UPDATE tasks SET status = ? WHERE id = ?").run(STOPPED_AT, r.id);
+  }
+  for (const p of new Set(rows.map((r) => r.plan_id).filter(Boolean))) app.svc.refreshPlanCard(p);
+  return rows.length;
 }
 
 const answer = async (c: any, f: () => unknown | Promise<unknown>) => {
@@ -210,8 +237,8 @@ export function registerTaskRetry(api: Hono<any>, app: App, can: { seesChat: (u:
     if (!r || r.status !== t.status || t.archivedAt) throw new Refusal(409, "This task isn't stopped any more.");
     return { u, t, r };
   };
-  /** Asks the task's agent to pick up, in the chat, as the person. `first` runs once the click counts, before the message. */
-  const again = ({ u, t, r }: ReturnType<typeof stop>, first?: () => void) => {
+  /** Asks the task's agent to pick up. `adds`: the agent the click added, by name, and `add`, which runs once the click counts. */
+  const again = ({ u, t, r }: ReturnType<typeof stop>, adds?: { name: string; add: () => void }) => {
     if (!r.retry) throw new Refusal(409, "This task has no way to try again from here. Ask in the chat.");
     if (r.retried_at) throw new Refusal(409, "Someone asked to try again already.");
     const a = t.assigneeType === "agent" ? svc.agent(t.assigneeId) : undefined;
@@ -221,11 +248,12 @@ export function registerTaskRetry(api: Hono<any>, app: App, can: { seesChat: (u:
     if (!personMayWrite(chat)) throw new Refusal(403, DM_CLOSED);
     if (!svc.chatAgents(chat.id).some((x: { id: string }) => x.id === a.id)) throw new Refusal(409, `${a.name} isn't in this chat any more, so it can't try again.`);
     // the first click counts: the row changes only while no one has asked yet
-    const won = db.prepare("UPDATE task_stopped SET retried_by = ?, retried_at = ? WHERE task_id = ? AND retried_at IS NULL").run(u.id, now(), t.id).changes === 1;
+    const won = db.prepare("UPDATE task_stopped SET retried_by = ?, retried_at = ?, status = ?, added = ? WHERE task_id = ? AND retried_at IS NULL").run(u.id, now(), ASKED_AT, adds?.name ?? "", t.id).changes === 1;
     if (!won) throw new Refusal(409, "Someone asked to try again already.");
-    first?.();
-    if (chat.kind === "agents" && !svc.isMember(chat.id, "user", u.id)) svc.addMember(chat.id, "user", u.id);
-    const message = svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body: `@${a.handle} ${r.retry}` });
+    adds?.add();
+    if (t.status !== ASKED_AT) svc.updateTask(t.id, { status: ASKED_AT }); // it waits for its agent now, not for a person
+    const line = adds ? `${u.name} added ${adds.name}.` : `${u.name} asked ${a.name} to try again.`;
+    const message = askAgent(app, { chatId: chat.id, userId: u.id, agentId: a.id, text: `@${a.handle} ${r.retry}`, line, taskId: t.id });
     return { task: announce(app, t.id), message };
   };
   api.post("/api/tasks/:id/retry", (c) =>
@@ -243,10 +271,13 @@ export function registerTaskRetry(api: Hono<any>, app: App, can: { seesChat: (u:
       if (!needed) throw new Refusal(409, "This task isn't waiting for an agent to join the chat.");
       const no = needed.here ? "" : cantAdd(needed.agent, s.u.id);
       if (no) throw new Refusal(needed.agent.id && needed.agent.group ? 403 : 409, no);
-      return again(s, () => {
-        if (needed.here) return; // added meanwhile some other way: the work goes on all the same
-        svc.addMember(s.t.chatId, "agent", needed.agent.id);
-        deliverWaiting(db, svc, svc.bus, s.t.chatId, "agent", needed.agent.id); // as POST /api/chats/:id/members does
+      if (needed.here) return again(s); // added meanwhile some other way: the work goes on all the same
+      return again(s, {
+        name: needed.agent.name,
+        add: () => {
+          svc.addMember(s.t.chatId, "agent", needed.agent.id);
+          deliverWaiting(db, svc, svc.bus, s.t.chatId, "agent", needed.agent.id); // as POST /api/chats/:id/members does
+        },
       });
     }),
   );

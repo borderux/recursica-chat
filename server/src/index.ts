@@ -45,6 +45,7 @@ import { agentVoice } from "./agentvoice.ts";
 import { trainingChoice } from "./trainingchoice.ts";
 import { appTicketsOf } from "./apptickets.ts";
 import { holdWaitingTasks } from "./taskwaiting.ts";
+import { holdStoppedTasks } from "./taskstopped.ts";
 
 // fails here, before anything is written, on a sandbox name it doesn't know
 const sandboxes = allowedSandboxes();
@@ -119,6 +120,7 @@ if (process.env.CIRCLECHAT_LOCAL_MODEL_URL && !getSetting(app.db, "providers")) 
 }
 
 // tasks that wait on a person's answer but were stored at another open status, such as from a restored save (taskwaiting.ts)
+holdStoppedTasks(app); // and the stopped ones kept from when they stood in To do (taskstopped.ts)
 const held = holdWaitingTasks(app);
 if (held) console.log(`Moved ${held} task${held === 1 ? "" : "s"} waiting on a person's answer to Needs you.`);
 

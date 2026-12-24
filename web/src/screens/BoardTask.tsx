@@ -365,7 +365,7 @@ export function TaskModal(props: TaskModalProps) {
         </div>
         {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}
         {t.stopped ? <StoppedBox t={t} name={runner?.name ?? a?.name ?? "The agent"} /> : <RetryingBox t={t} name={runner?.name ?? a?.name ?? "the agent"} />}
-        {runner && t.status === "needs_you" ? (
+        {t.stopped ? null : runner && t.status === "needs_you" ? (
           <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} comments={comments} shown={[heading, t.title]} />
         ) : (
           <OpenQuestionBox t={t} name={a?.name ?? "The agent"} comments={comments} shown={[heading, t.title]} />

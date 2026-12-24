@@ -25,6 +25,7 @@ import { now } from "./db.ts";
 import { writeProgress } from "./taskprogress.ts";
 import { questionLine } from "./answersentence.ts";
 import { waitsOnPerson } from "./taskwaiting.ts";
+import { stoppedOf } from "./taskstopped.ts";
 
 export interface Answered {
   by: { type: "user"; id: string; name: string };
@@ -63,7 +64,8 @@ export function moveOnAnswer(app: App, taskId: string, answerId: string, at = no
   table(app.db);
   const t = app.svc.task(taskId);
   // still waiting on a person by the rule that holds it at Needs you, such as a note to come (taskwaiting.ts)
-  if (!t || t.status !== "needs_you" || waitsOnPerson(app.db, taskId)) return false;
+  // or stopped: the answer is kept, and the task goes on once a person has clicked its button (taskstopped.ts)
+  if (!t || t.status !== "needs_you" || waitsOnPerson(app.db, taskId) || stoppedOf(app.db, t)) return false;
   app.db
     .prepare("INSERT INTO task_answered(task_id, answer_id, status, at) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET answer_id = excluded.answer_id, status = excluded.status, at = excluded.at")
     .run(taskId, answerId, MOVED_TO, at);

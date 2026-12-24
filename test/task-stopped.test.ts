@@ -52,13 +52,13 @@ async function seed(h: Harness) {
 
 const STOP = { summary: "The frame couldn't be built: its check failed three times.", reason: "frame check: 3 of 3 runs failed (type error in Header.tsx)", retry: "map week-plan-20261206" };
 
-test("a service stops a task: To do, not Needs you; one sentence, the full reason; the progress line cleared", async () => {
+test("a service stops a task: Needs you, since a person goes first; one sentence, the full reason; the progress line cleared", async () => {
   const h = await startApp();
   try {
     const s = await seed(h);
     const r = await s.service("PUT", `/api/service/tasks/${s.task.id}/stopped`, STOP);
     assert.equal(r.status, 200, JSON.stringify(r.json));
-    assert.equal(r.json.task.status, "todo");
+    assert.equal(r.json.task.status, "needs_you");
     assert.equal(r.json.task.progress, "");
     assert.deepEqual(r.json.task.stopped, { summary: STOP.summary, reason: STOP.reason, retry: true, at: r.json.task.stopped.at, retried: null });
     const seen = (await s.a.c.get("/api/tasks")).json.tasks.find((t: any) => t.id === s.task.id);
@@ -88,7 +88,7 @@ test("a service stops a task: To do, not Needs you; one sentence, the full reaso
   }
 });
 
-test("Try again posts the retry in the chat as the person, once, and the service gets the request; the stop clears at once, it waits for its agent, then In progress or Stopped again", async () => {
+test("Try again says in the chat who asked, never in the person's name, once, and the service gets the request; the stop clears at once, it waits for its agent, then In progress or Stopped again", async () => {
   const h = await startApp();
   try {
     const s = await seed(h);
@@ -97,8 +97,10 @@ test("Try again posts the retry in the chat as the person, once, and the service
     assert.equal((await s.outsider.c.post(`/api/tasks/${s.task.id}/retry`, {})).status, 404, "someone outside the chat");
     const r = await s.b.c.post(`/api/tasks/${s.task.id}/retry`, {});
     assert.equal(r.status, 200, JSON.stringify(r.json));
-    assert.equal(r.json.message.body, "@designer map week-plan-20261206");
-    assert.equal(r.json.message.authorId, s.b.id, "from the person who clicked");
+    const agent = h.app.svc.agent(s.designer.id)!.name;
+    assert.equal(r.json.message.body, `Person B asked ${agent} to try again.`);
+    assert.deepEqual([r.json.message.authorType, r.json.message.kind], ["system", "system"], "a small line, not the person's message");
+    assert.equal(h.app.svc.messages(s.chat.id).filter((m: any) => m.authorType === "user").length, 0, "nothing in anyone's name");
     // the click clears the stop at once: no "Stopped", no sentence, no reason; it waits for its agent, in To do
     assert.equal(r.json.task.stopped, null, "the stop is gone");
     assert.equal(r.json.task.status, "todo");
@@ -107,7 +109,9 @@ test("Try again posts the retry in the chat as the person, once, and the service
     assert.equal(again.status, 409, "the first click counts");
     assert.equal(again.json.error, "Someone asked to try again already.");
     const req = await s.service("GET", "/api/service/requests");
-    assert.ok(req.json.requests.some((x: any) => x.agent === "designer" && x.text === "@designer map week-plan-20261206"), "the service gets it as a request");
+    const got = req.json.requests.filter((x: any) => x.agent === "designer" && x.text === "@designer map week-plan-20261206");
+    assert.equal(got.length, 1, "the service gets it as a request, once");
+    assert.deepEqual([got[0].from.type, got[0].messageId], ["user", ""], "from the person, with no message of theirs");
 
     // the agent starts: In progress, no longer waiting; the line saying who asked stays
     h.app.svc.updateTask(s.task.id, { status: "working" });

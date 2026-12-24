@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { holdWaitingTasks, waitsOnPerson } from "../server/src/taskwaiting.ts";
+import { holdStoppedTasks } from "../server/src/taskstopped.ts";
 
 const svcCall = (h: Harness, t: string) => async (method: string, path: string, body?: unknown) => {
   const r = await fetch(h.url + path, {
@@ -222,7 +223,7 @@ test("the start pass moves open tasks whose question waits to Needs you, and lea
     db.prepare("UPDATE chats SET archived_at = ? WHERE id = ?").run(Date.now(), otherChat.id);
     const stopped = await asked("Stopped screens", "working");
     assert.equal((await s.service("PUT", `/api/service/tasks/${stopped}/stopped`, { summary: "The build failed.", retry: "build the screens" })).status, 200);
-    assert.equal(s.t(stopped).status, "todo");
+    assert.equal(s.t(stopped).status, "needs_you");
     const quiet = s.newTask("No question here");
     setRaw(quiet.id, "working");
 
@@ -232,8 +233,22 @@ test("the start pass moves open tasks whose question waits to Needs you, and lea
     assert.equal(s.t(cancelled).status, "cancelled");
     assert.equal(s.t(archived).status, "working");
     assert.equal(s.t(inArchivedChat.id).status, "working");
-    assert.equal(s.t(stopped).status, "todo");
     assert.ok(s.t(stopped).stopped, "the stop still stands");
+    // an answer to a question it had doesn't start it: a person clicks Try again for that
+    const open = (await s.a.get(`/api/tasks/${stopped}/comments`)).json.comments.find((c: any) => c.choices);
+    assert.equal((await s.a.post(`/api/tasks/${stopped}/comments/${open.id}/answer`, { choice: open.choices[0].value })).status, 201);
+    assert.equal(s.t(stopped).status, "needs_you");
+    assert.ok(s.t(stopped).stopped, "still stopped");
+    // a stop kept from when stops stood in To do moves at the start, once; one someone clicked stays
+    db.prepare("UPDATE task_stopped SET status = 'todo' WHERE task_id = ?").run(stopped);
+    setRaw(stopped, "todo");
+    assert.equal(holdStoppedTasks(h.app), 1);
+    assert.equal(s.t(stopped).status, "needs_you");
+    assert.ok(s.t(stopped).stopped, "the same stop");
+    assert.equal(holdStoppedTasks(h.app), 0);
+    assert.equal((await s.a.post(`/api/tasks/${stopped}/retry`, {})).status, 200);
+    assert.equal(holdStoppedTasks(h.app), 0);
+    assert.equal(s.t(stopped).status, "todo", "it waits for its agent");
     assert.equal(s.t(quiet.id).status, "working");
     assert.equal(holdWaitingTasks(h.app), 0, "a second pass finds nothing");
   } finally {

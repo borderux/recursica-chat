@@ -26,6 +26,7 @@ import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
 import { NotInChatNote } from "../ui/notinchat.tsx";
+import { AddAgent, useAddsInChat } from "../ui/addagent.tsx";
 import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
@@ -617,6 +618,7 @@ const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "ser
 function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approvals: Record<string, Approval> }) {
   const { me } = useStore();
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
+  const adds = useAddsInChat(chat.id, msgs); // the agent a stopped task needs, and the button that adds it (ui/addagent.tsx)
   const out: ReactNode[] = [];
   // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
   const divided = (i: number) => !msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString();
@@ -630,8 +632,10 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
       answer: answered(m),
     })),
   );
+  const addsUnder = (m: Message) => adds(m.id).forEach((a) => out.push(<div key={"add" + a.taskId} className="add-in-chat"><AddAgent taskId={a.taskId} missing={a.missing} /></div>));
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
+    if (i) addsUnder(msgs[i - 1]);
     if (divided(i))
       out.push(
         <div key={"w" + m.id} className="when" title={fullTime(m.ts)}>
@@ -650,6 +654,7 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
     }
     out.push(<Bubble key={m.id} m={m} first={runs[i].first} last={runs[i].last} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
   }
+  if (msgs.length) addsUnder(msgs[msgs.length - 1]);
   return <>{out}</>;
 }
 

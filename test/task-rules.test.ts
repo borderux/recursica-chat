@@ -165,8 +165,8 @@ test("reopen: an ordinary agent's done task goes back to To do, and a message wa
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.equal(r.json.task.status, "todo");
     assert.equal(svc.task(t.id).status, "todo");
-    assert.equal(r.json.message.body, '@designer Reopened by Person B: please redo "Draft the landing page".');
-    assert.equal(r.json.message.authorType, "user");
+    assert.equal(r.json.message.body, 'Person B asked Designer to redo "Draft the landing page".');
+    assert.equal(r.json.message.authorType, "system", "never in the person's name");
     // delivered to the agent, the usual way, and the agent answers
     const d = h.app.db.prepare("SELECT * FROM deliveries WHERE agent_id = ? AND chat_id = ? ORDER BY created_at DESC LIMIT 1").get(designer, chat) as any;
     assert.ok(d, "a delivery for the agent");

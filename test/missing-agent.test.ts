@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { cantAdd, parseNeeded, summaryWith, type MissingAgent } from "../server/src/missingagent.ts";
-import { addLabel, cantAdd as webCantAdd } from "../web/src/missingagent.ts";
+import { addLabel, addsInChat, cantAdd as webCantAdd } from "../web/src/missingagent.ts";
 
 const STOP = { summary: "{agent} isn't in this chat, so I can't ask for the review.", retry: "build landing-page", missing: { agent: "example-reviewer", job: "the reviewer" } };
 
@@ -68,10 +68,15 @@ test("the card says the missing agent by name, and offers no Try again; the butt
     const yes = await s.b.c.post(`/api/tasks/${s.task.id}/add-agent`, {});
     assert.equal(yes.status, 200, JSON.stringify(yes.json));
     assert.equal(h.app.svc.isMember(s.chat.id, "agent", s.reviewer.id), true);
-    assert.equal(yes.json.message.body, "@designer build landing-page");
-    assert.equal(yes.json.message.authorId, s.b.id);
+    assert.equal(yes.json.message.body, `Person B added ${s.name}.`);
+    assert.equal(yes.json.message.authorType, "system");
+    const written = h.app.svc.messages(s.chat.id);
+    assert.equal(written.filter((m: any) => m.authorType === "user").length, 0, "nothing in anyone's name");
+    assert.ok(!written.some((m: any) => /build landing-page/.test(m.body)), "and no command");
     assert.equal(yes.json.task.stopped, null);
     assert.equal(yes.json.task.retrying.by.id, s.b.id);
+    assert.equal(yes.json.task.retrying.added, s.name, "the card says they added it, not that they asked to try again");
+    assert.equal(yes.json.task.status, "todo", "it waits for its agent now");
     assert.equal((await s.a.c.post(`/api/tasks/${s.task.id}/add-agent`, {})).status, 409, "the first click counts");
     const asked = (await s.service("GET", "/api/service/requests")).json.requests.filter((x: any) => x.text === "@designer build landing-page");
     assert.equal(asked.length, 1, "asked once");
@@ -106,7 +111,9 @@ test("added, removed or renamed some other way: the open card changes at once", 
     assert.equal(events.at(-1).summary, "Robin isn't in this chat, so I can't ask for the review.");
     // added by hand, then Try again: as before
     await s.a.c.post(`/api/chats/${s.chat.id}/members`, { type: "agent", id: s.reviewer.id });
-    assert.equal((await s.a.c.post(`/api/tasks/${s.task.id}/retry`, {})).status, 200);
+    const again = await s.a.c.post(`/api/tasks/${s.task.id}/retry`, {});
+    assert.equal(again.status, 200);
+    assert.equal(again.json.task.retrying.added, undefined);
   } finally {
     await h.close();
   }
@@ -158,4 +165,15 @@ test("what a service may send, and the same words on the server and in the brows
     assert.equal(cantAdd(x as MissingAgent, who), says);
     assert.equal(webCantAdd(x as MissingAgent, who), says);
   }
+});
+
+test("in the chat: the button once for each agent needed, under the latest words of the agent that stopped", () => {
+  const missing: MissingAgent = { id: "a_9", key: "", handle: "wren", name: "Wren", group: true, people: [] };
+  const msg = (id: string, authorType: string, authorId: string, kind = "text") => ({ id, authorType, authorId, kind });
+  const msgs = [msg("m1", "user", "u_1"), msg("m2", "agent", "a_1"), msg("m3", "agent", "a_1", "plan"), msg("m4", "user", "u_1")];
+  const task = (id: string, at: number, m: MissingAgent | undefined = missing, assigneeId = "a_1") => ({ id, assigneeId, stopped: { at, missing: m } });
+  assert.deepEqual(addsInChat([task("t2", 2), task("t1", 1)], msgs), [{ messageId: "m2", taskId: "t2", missing }]);
+  assert.deepEqual(addsInChat([task("t1", 1, missing, "a_2")], msgs), [{ messageId: "m4", taskId: "t1", missing }], "an agent that wrote nothing shown: under the last message");
+  assert.equal(addsInChat([{ id: "t1", assigneeId: "a_1", stopped: { at: 1 } }, { id: "t2", assigneeId: "a_1", stopped: null }], msgs).length, 0);
+  assert.deepEqual(addsInChat([task("t1", 1)], []), []);
 });
