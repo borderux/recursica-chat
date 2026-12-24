@@ -5,6 +5,7 @@ import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { RemovedFiles } from "../ui/removedfiles.tsx";
 import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
+import { CardInChat, useCardLinks } from "../ui/cardinchat.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
 import { plainTimes } from "../localtime.ts";
 import { CallPreview, previewOf } from "../ui/toolpreview.tsx";
@@ -26,7 +27,6 @@ import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
 import { NotInChatNote } from "../ui/notinchat.tsx";
-import { CardInChat, useCardLinks } from "../ui/cardinchat.tsx";
 import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
