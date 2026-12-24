@@ -128,6 +128,8 @@ export interface Choice {
   decided?: string;
   /** Taking this choice ends the question's series (questionseries.ts). */
   ends?: true;
+  /** A lesser choice, such as "Only on this screen": its button is smaller (questionbuttons.tsx). */
+  small?: true;
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
 type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
@@ -229,7 +231,8 @@ export function parseChoices(raw: unknown): Choice[] {
     const decided = typeof c.decided === "string" ? c.decided.replace(/\s+/g, " ").trim() : "";
     if (decided.length > MAX_DECIDED) throw new CommentRefusal(400, `choice ${n}'s decided is ${decided.length} characters, over ${MAX_DECIDED}`);
     if (c.ends !== undefined && typeof c.ends !== "boolean") throw new CommentRefusal(400, `choice ${n}'s ends must be true or false`);
-    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}), ...(c.ends === true ? { ends: true as const } : {}) });
+    if (c.small !== undefined && typeof c.small !== "boolean") throw new CommentRefusal(400, `choice ${n}'s small must be true or false`);
+    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}), ...(c.ends === true ? { ends: true as const } : {}), ...(c.small === true ? { small: true as const } : {}) });
   });
   return out;
 }
