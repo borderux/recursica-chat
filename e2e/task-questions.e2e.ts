@@ -310,7 +310,7 @@ test("a series: one question at a time, its place, the picture with its spot mar
   await waitClosed("closed");
 });
 
-test("a dropdown: picked by the keyboard, a choice that can't be picked says why, answered with two, then changed; the same in the chat on a phone", async () => {
+test("a dropdown: picked by the keyboard, a choice that can't be picked says why, answered with two, then changed; the same in the chat, and on a phone", async () => {
   await page.setViewport({ width: 1440, height: 960, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
   const studies = [
     { value: "s1", label: "Example study one, 85% reviewed" },
@@ -370,22 +370,33 @@ test("a dropdown: picked by the keyboard, a choice that can't be picked says why
   assert.match(await record(q), /Before: Example study one, 85% reviewed and Example study two, 92% reviewed, today at .*, by Person B\./);
   assert.equal(await page.$$eval(`${DIALOG} .tc-item`, (l) => l.filter((e) => /Example study/.test((e as HTMLElement).innerText)).length), 0, "no answer among the comments");
 
-  // under the message in the chat, on a phone
-  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  // under the message in the chat
   await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
   const card = `[data-chat-question="${q}"] [data-open-question="${q}"]`;
   await page.waitForSelector(`${card} .q-pick-change`, { timeout: 15_000 });
   assert.match(await inner(`${card} .q-taken`), /^None Chosen by Person B/);
-  await page.$eval(`${card} .q-pick-change`, (e) => e.scrollIntoView({ block: "center" }));
-  await page.tap(`${card} .q-pick-change`);
+  await page.click(`${card} .q-pick-change`);
   await page.waitForSelector(`${card} .q-pick-list`, { timeout: 5_000 });
-  const boxes = await page.$$eval(`${card} .q-pick-row, ${card} .q-pick-open, ${card} .q-pick .btn`, (l) => l.map((e) => e.getBoundingClientRect()).map((r) => ({ h: r.height, right: r.right })));
-  assert.ok(boxes.length === 7 && boxes.every((r) => r.h >= 43.9 && r.right <= 390.5), `44px tall, inside the screen (${JSON.stringify(boxes)})`);
-  await page.$eval(`${card} .q-pick`, (e) => e.scrollIntoView({ block: "center" }));
-  await page.tap(`${card} .q-pick-row[data-choice="s2"]`);
-  await shot("pick-phone");
-  await page.$eval(`${card} .q-pick .btn.primary`, (e) => e.scrollIntoView({ block: "center" }));
-  await page.tap(`${card} .q-pick .btn.primary`);
+  await page.click(`${card} .q-pick-row[data-choice="s2"]`);
+  await shot("pick-chat");
+  await page.click(`${card} .q-pick .btn.primary`);
   await waitFor(async () => /^Example study two, 92% reviewed Chosen by Person B/.test(await inner(`${card} .q-taken`)), "changed in the chat", 10_000, 100);
   assert.equal(await page.$$(`[data-open-question="${q}"]`).then((l) => l.length), 1, "once");
+
+  // on a phone, in the task's window: big enough for a thumb, and nothing runs past the screen
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.goto(`${h.url}/board?task=${ids.draft}`, { waitUntil: "networkidle0" });
+  await waitOpen("open on a phone");
+  await page.waitForSelector(`${rec} .q-pick-change`, { timeout: 10_000 });
+  await page.$eval(`${rec} .q-pick-change`, (e) => e.scrollIntoView({ block: "center" }));
+  await page.tap(`${rec} .q-pick-change`);
+  await page.waitForSelector(`${rec} .q-pick-list`, { timeout: 5_000 });
+  const boxes = await page.$$eval(`${rec} .q-pick-row, ${rec} .q-pick-open, ${rec} .q-pick .btn`, (l) => l.map((e) => e.getBoundingClientRect()).map((r) => ({ h: r.height, right: r.right })));
+  assert.ok(boxes.length === 7 && boxes.every((r) => r.h >= 43.9 && r.right <= 390.5), `44px tall, inside the screen (${JSON.stringify(boxes)})`);
+  await page.$eval(`${rec} .q-pick`, (e) => e.scrollIntoView({ block: "center" }));
+  await page.tap(`${rec} .q-pick-row[data-choice="s1"]`);
+  await shot("pick-phone");
+  await page.$eval(`${rec} .q-pick .btn.primary`, (e) => e.scrollIntoView({ block: "center" }));
+  await page.tap(`${rec} .q-pick .btn.primary`);
+  await waitFor(async () => /Example study one, 85% reviewed and Example study two, 92% reviewed\. Person B chose this/.test(await record(q)), "changed on a phone", 10_000, 100);
 });
