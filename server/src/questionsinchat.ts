@@ -13,6 +13,8 @@
 //   time to post its own message first, in its own words, so a question shows in the chat once.
 // - It skips a question that is answered or deleted, one on a task that is done, canceled or archived,
 //   one in an archived chat, and one whose agent is no longer in the chat.
+// - A question after the first of a series asked one at a time (questionseries.ts) counts as carried when a
+//   message carries an earlier question of it: that message shows the series' latest question.
 // - Only while chat questions are on: with agent voice (agentvoice.ts's features). Off, nothing changes.
 // - It looks every SWEEP_MS at the questions asked since its last look, so each is looked at once. At
 //   start it looks back START_BACK_MS: a restart misses none, and an old question isn't posted late.
@@ -27,7 +29,7 @@
 import type { App } from "./app.ts";
 import { now } from "./db.ts";
 import { agentVoice } from "./agentvoice.ts";
-import { table as taskCommentsTable } from "./taskcomments.ts";
+import { openQuestionsOf, table as taskCommentsTable } from "./taskcomments.ts";
 
 export const QUESTION_GRACE_MS = 30_000;
 export const SWEEP_MS = 10_000;
@@ -104,7 +106,7 @@ export function postOpenQuestions(app: App, since: number, upTo: number): OpenQu
   taskCommentsTable(db);
   const rows = db
     .prepare(
-      `SELECT c.id, c.task_id, c.author_id, c.body, c.title, c.created_at, t.chat_id, t.title AS task_title,
+      `SELECT c.id, c.task_id, c.author_id, c.body, c.title, c.series, c.created_at, t.chat_id, t.title AS task_title,
          t.archived_at IS NOT NULL OR t.status IN ('done', 'cancelled') AS closed, ch.archived_at IS NOT NULL AS archived_chat,
          EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = c.id) AS answered
        FROM task_comments c JOIN tasks t ON t.id = c.task_id JOIN chats ch ON ch.id = t.chat_id
@@ -117,6 +119,10 @@ export function postOpenQuestions(app: App, since: number, upTo: number): OpenQu
     `SELECT 1 FROM messages m WHERE m.chat_id = ? AND m.ts >= ?
        AND CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.question.commentId') END = ?`,
   );
+  const carriedSeries = db.prepare(
+    `SELECT 1 FROM messages m JOIN task_comments q ON q.id = CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.question.commentId') END
+       WHERE m.chat_id = ? AND q.task_id = ? AND json_extract(q.series, '$.id') = json_extract(?, '$.id')`,
+  );
   for (const r of rows) {
     if (r.answered) out.answered++;
     else if (r.closed) out.closed++;
@@ -127,7 +133,7 @@ export function postOpenQuestions(app: App, since: number, upTo: number): OpenQu
       // waits here, then finds this message
       db.exec("BEGIN IMMEDIATE");
       try {
-        if (carried.get(r.chat_id, r.created_at, r.id)) out.carried++;
+        if (carried.get(r.chat_id, r.created_at, r.id) || (r.series && carriedSeries.get(r.chat_id, r.task_id, r.series))) out.carried++;
         else {
           svc.insertMessage({
             chatId: r.chat_id,

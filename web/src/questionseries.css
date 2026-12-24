@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* A question's place in its series, its answers as a row of buttons (ui/questionbuttons.tsx), and its
+   picture with the spot marked (ui/questionpicture.tsx). */
+.q-step { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.q-next { margin: 0; color: var(--ink-2); }
+.q-pic { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.q-pic a { display: block; position: relative; }
+.q-pic img { display: block; width: 100%; height: auto; }
+/* two rings, dark and light, so the mark shows on any screen */
+.q-spot { position: absolute; border: 3px solid #d6336c; border-radius: 6px; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; pointer-events: none; }
+.q-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* the way out, apart from the answers */
+.q-way-out { margin-left: auto; }
+.q-taken { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+@media (max-width: 600px) {
+  .q-quick .btn { min-height: 44px; font-size: 15px; flex: 1 1 100%; }
+  .q-way-out { margin-left: 0; }
+}

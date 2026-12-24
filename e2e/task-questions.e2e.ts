@@ -17,6 +17,7 @@ import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
 import { addComment } from "../server/src/taskcomments.ts";
+import { attachTaskImage } from "../server/src/taskimages.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHOTS = process.env.TASK_QUESTIONS_SHOTS ?? "";
@@ -36,7 +37,7 @@ const record = (qid: string) => page.$eval(`${DIALOG} [data-record="${qid}"]`, (
 const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `task-questions-${name}.png`) as `${string}.png` });
 };
-const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean; details?: string } = {}) =>
+const ask = (tid: string, body: string, choices: { value: string; label: string; note?: boolean; description?: string; recommended?: boolean; reason?: string; ends?: boolean }[], at = Date.now(), card: { title?: string; ownAnswer?: boolean; details?: string; series?: { id: string; at: number; of: number }; picture?: unknown } = {}) =>
   addComment(h.app, tid, { type: "agent", id: ids.designer }, body, at, choices, undefined, card).id;
 const NEXT = [
   { value: "write-again", label: "Write it again" },
@@ -269,4 +270,42 @@ test("a question's details: folded away under the card, as plain text with its l
   await page.keyboard.press("Enter");
   assert.equal(await page.$eval(box, (e) => (e as HTMLDetailsElement).open), false, "Enter folds it again");
   assert.equal(await page.$$(`${DIALOG} [data-open-question] [data-question-details]`).then((l) => l.length), 1, "only the question with details has them");
+});
+
+test("a series: one question at a time, its place, the picture with its spot marked, and the next in the same place", async () => {
+  await page.setViewport({ width: 1440, height: 960, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+  h.app.svc.updateTask(ids.draft, { status: "needs_you" });
+  // a picture of the page itself, on the task
+  const png = Buffer.from(await page.screenshot({ type: "png" }));
+  const file = attachTaskImage({ db: h.app.db, svc: h.app.svc, dataDir: h.app.cfg.dataDir }, { chatId: h.app.svc.task(ids.draft).chatId, taskId: ids.draft, agentId: ids.designer, name: "week.png", data: png.toString("base64") }).id;
+  const quick = [
+    { value: "fix", label: "Fix it" },
+    { value: "fine", label: "It's fine" },
+    { value: "not-sure", label: "Not sure" },
+    { value: "rest", label: "Decide the rest for me", ends: true },
+  ];
+  const one = ask(ids.draft, "Dates show as 2030-01-05. Should they read Jan 5, 2030?", quick, Date.now(), { series: { id: "week", at: 1, of: 2 }, picture: { file, alt: "The week screen, the date marked", spot: { x: 0.25, y: 0.5, w: 0.2, h: 0.1 } } });
+  await page.goto(`${h.url}/board?task=${ids.draft}`, { waitUntil: "networkidle0" });
+  await waitOpen("open");
+  await page.waitForSelector(Q(one), { timeout: 10_000 });
+  assert.equal(await page.$eval(`${Q(one)} .q-step`, (e) => (e as HTMLElement).innerText), "1 of 2");
+  assert.deepEqual((await buttons(one)).map((b) => b.text), ["Fix it", "It's fine", "Not sure", "Decide the rest for me"], "the buttons say the answers");
+  await waitFor(async () => page.$eval(`${Q(one)} .q-pic img`, (e) => (e as HTMLImageElement).naturalWidth > 0), "the picture loads", 10_000, 100);
+  const at = await page.$eval(`${Q(one)} .q-pic`, (e) => {
+    const [i, s] = [e.querySelector("img")!.getBoundingClientRect(), e.querySelector(".q-spot")!.getBoundingClientRect()];
+    return { x: (s.left - i.left) / i.width, y: (s.top - i.top) / i.height, right: (s.right - i.left) / i.width, bottom: (s.bottom - i.top) / i.height };
+  });
+  assert.ok(at.x > 0.22 && at.x <= 0.25 && at.y > 0.47 && at.y <= 0.5 && at.right >= 0.45 && at.right < 0.48 && at.bottom >= 0.6 && at.bottom < 0.63, `the mark is around the spot (${JSON.stringify(at)})`);
+  await shot("series");
+  await page.click(`${Q(one)} button[data-choice="fix"]`);
+  await waitFor(async () => /Question 2 of 2 comes here next/.test(await page.$eval(Q(one), (e) => (e as HTMLElement).innerText).catch(() => "")), "the next is on its way", 10_000, 100);
+  assert.equal(h.app.svc.task(ids.draft).status, "needs_you", "the box stays");
+  const two = ask(ids.draft, "The warning badge is yellow. Is that right?", quick, Date.now(), { series: { id: "week", at: 2, of: 2 } });
+  await page.waitForSelector(Q(two), { timeout: 10_000 });
+  assert.equal(await page.$$(Q(one)).then((l) => l.length), 0, "in the first one's place");
+  assert.equal(await page.$eval(`${Q(two)} .q-step`, (e) => (e as HTMLElement).innerText), "2 of 2");
+  await page.click(`${Q(two)} button[data-choice="fine"]`);
+  await waitFor(async () => h.app.svc.task(ids.draft).status === "working", "the last answer moves the task on", 10_000, 100);
+  await page.keyboard.press("Escape");
+  await waitClosed("closed");
 });

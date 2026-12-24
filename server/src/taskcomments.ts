@@ -73,6 +73,9 @@
 // The training choice (trainingchoice.ts, CIRCLECHAT_TRAINING_CHOICE): a service's question may take
 // `training: { label }`, and the person's answer `trains`, kept in two more nullable columns, training
 // and trains.
+//
+// Questions one at a time, and the picture a question is about: `series`, `picture` and a choice's `ends`
+// (questionseries.ts).
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -91,6 +94,7 @@ import { sharedTaskComments } from "./sharedtables.ts";
 import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
+import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
 
 export const MAX_COMMENT = 4000;
 export const MIN_CHOICES = 2;
@@ -122,6 +126,8 @@ export interface Choice {
   reason?: string;
   /** The decision as one sentence that stands alone, said once this choice is taken. Absent when the agent gave none. */
   decided?: string;
+  /** Taking this choice ends the question's series (questionseries.ts). */
+  ends?: true;
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
 type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
@@ -152,6 +158,9 @@ export interface TaskComment {
   workRoles?: string[];
   /** On a question, while the training choice is on (trainingchoice.ts): the checkbox's label. */
   training?: { label: string };
+  /** On a question: its place in a series asked one at a time, and the picture it's about (questionseries.ts). */
+  series?: Series;
+  picture?: Picture;
 }
 
 const ready = new WeakSet<object>();
@@ -161,7 +170,7 @@ export function table(db: DB): void {
   sharedTaskComments(db); // the table itself (sharedtables.ts)
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions", "series", "picture"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -219,7 +228,8 @@ export function parseChoices(raw: unknown): Choice[] {
     if (c.decided !== undefined && c.decided !== null && typeof c.decided !== "string") throw new CommentRefusal(400, `choice ${n}'s decided must be text`);
     const decided = typeof c.decided === "string" ? c.decided.replace(/\s+/g, " ").trim() : "";
     if (decided.length > MAX_DECIDED) throw new CommentRefusal(400, `choice ${n}'s decided is ${decided.length} characters, over ${MAX_DECIDED}`);
-    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}) });
+    if (c.ends !== undefined && typeof c.ends !== "boolean") throw new CommentRefusal(400, `choice ${n}'s ends must be true or false`);
+    out.push({ value: c.value, label, ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}), ...(c.ends === true ? { ends: true as const } : {}) });
   });
   return out;
 }
@@ -292,6 +302,7 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
     ...(choices && r.details ? { details: r.details } : {}),
     ...(choices ? trainingField(r.training) : {}),
+    ...(choices ? seriesFields(r) : {}),
   };
 }
 
@@ -381,7 +392,7 @@ function announce(app: App, taskId: string, ...commentIds: string[]): TaskCommen
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const choices = rawChoices === undefined ? null : parseChoices(rawChoices);
@@ -393,10 +404,13 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   if (!choices && (title !== undefined || card.ownAnswer === true || details !== undefined)) throw new CommentRefusal(400, "title, ownAnswer and details are for a question, with choices");
   const training = parseTraining(card.training, !!choices);
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
+  const series = parseSeries(card.series, !!choices);
+  const picture = parsePicture(app.db, taskId, card.picture, !!choices);
+  oneAtATime(app.db, taskId, series);
   const cid = id("tcm_");
   app.db
-    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)));
+    .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null);
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   if (choices) holdForQuestion(app, taskId);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
@@ -453,8 +467,8 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     trains,
     commentMentions(db, mentions(picked.label)),
   );
-  // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts)
-  if (!("note" in picked && picked.note) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
+  // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts) or the next question of its series comes (questionseries.ts)
+  if (!("note" in picked && picked.note) && !moreToCome(q.series, picked) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
   return announce(app, taskId, cid, questionId);
 }
 
@@ -595,7 +609,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture") };
       return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card)) }, 201);
     });
   });
