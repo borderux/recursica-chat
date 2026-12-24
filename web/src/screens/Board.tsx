@@ -15,6 +15,7 @@ import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, cardPlan, filterCount, groupOfTask, planMenu, readQuery, readTask, shownColumns, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
+import { workOrder } from "../boardorder.ts";
 import { PlanMenu } from "../ui/planmenu.tsx";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
@@ -130,7 +131,7 @@ export function BoardScreen({ search }: { search: string }) {
       );
   };
 
-  const tasks = (data?.tasks ?? []).map((t) => (moving[t.id] ? { ...t, status: moving[t.id] } : t)).sort((a, b) => b.updatedAt - a.updatedAt);
+  const tasks = (data?.tasks ?? []).map((t) => (moving[t.id] ? { ...t, status: moving[t.id] } : t));
   const n = filterCount(q);
   const opened = tasks.find((t) => t.id === taskId);
 
@@ -163,7 +164,7 @@ export function BoardScreen({ search }: { search: string }) {
       ) : (
         <div className={"board-cols" + (q.column ? " board-one" : "")} role="list" aria-label="Task board">
           {shownColumns(q).map((col) => {
-            const list = tasks.filter((t) => col.statuses.includes(t.status));
+            const list = workOrder(tasks.filter((t) => col.statuses.includes(t.status)), data?.planGroups ?? [], data?.planInfo ?? {});
             return (
               <section
                 key={col.key}
