@@ -249,6 +249,14 @@ test("the start pass moves open tasks whose question waits to Needs you, and lea
     assert.equal((await s.a.post(`/api/tasks/${stopped}/retry`, {})).status, 200);
     assert.equal(holdStoppedTasks(h.app), 0);
     assert.equal(s.t(stopped).status, "todo", "it waits for its agent");
+    // a stop its task had left long before is removed, so it can't stand again
+    const left = s.newTask("Left behind").id;
+    assert.equal((await s.service("PUT", `/api/service/tasks/${left}/stopped`, { summary: "The build failed." })).status, 200);
+    db.prepare("UPDATE task_stopped SET status = 'todo' WHERE task_id = ?").run(left);
+    setRaw(left, "working");
+    assert.equal(holdStoppedTasks(h.app), 0);
+    setRaw(left, "todo");
+    assert.equal(s.t(left).stopped, null);
     assert.equal(s.t(quiet.id).status, "working");
     assert.equal(holdWaitingTasks(h.app), 0, "a second pass finds nothing");
   } finally {

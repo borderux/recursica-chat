@@ -23,6 +23,9 @@
 //   again. A stop kept from when stops stood in To do moves to Needs you at the server's start
 //   (holdStoppedTasks). Once someone has clicked, or its agent moves it on, it's null, so the card drops "Stopped", its
 //   sentence and "Why it stopped" at once.
+// - A stop ends for good, its row removed (endStop), once the task goes on without a click: its agent sets
+//   another status, even one a question holds at Needs you (taskwaiting.ts), anyone moves the task, or its
+//   agent asks a new question. A question from before the stop stays behind it.
 // - And `retrying` (services.ts task()): null, or { by: { type: "user", id, name }, at, waiting, added? }
 //   once a person clicked Try again, or added the missing agent (`added`, its name), until the task is done or cancelled or stops again. The click moves the
 //   task to To do, and `waiting` is true while it stays there: the card says "Waiting for <agent>".
@@ -138,6 +141,12 @@ export function stoppedOf(db: DB, row: { id: string; status: string }): Stopped 
   return { summary: summaryWith(r.summary, needed), reason: r.reason, retry: !!r.retry && !gone, at: r.at, retried: null, ...(gone ? { missing: needed.agent } : {}) };
 }
 
+/** The task goes on without a click: its stop is over, and never comes back. A click that was made stays on record (Retrying). */
+export function endStop(db: DB, taskId: string): void {
+  table(db);
+  db.prepare("DELETE FROM task_stopped WHERE task_id = ? AND retried_at IS NULL").run(taskId);
+}
+
 /** A Try again that's under way, or null: none, or the task is done or cancelled since. */
 export function retryingOf(db: DB, row: { id: string; status: string }): Retrying | null {
   table(db);
@@ -167,7 +176,7 @@ export function stopTask(app: App, taskId: string, stop: { summary: string; reas
 
 /**
  * The pass at server start: each stop that stands in To do, from when stops stood there, goes to Needs
- * you with its task. Returns how many moved.
+ * you with its task, and one its task had left before then is removed. Returns how many moved.
  */
 export function holdStoppedTasks(app: App): number {
   table(app.db);
@@ -180,6 +189,7 @@ export function holdStoppedTasks(app: App): number {
     app.db.prepare("UPDATE task_stopped SET status = ? WHERE task_id = ?").run(STOPPED_AT, r.id);
     app.db.prepare("UPDATE tasks SET status = ? WHERE id = ?").run(STOPPED_AT, r.id);
   }
+  app.db.prepare("DELETE FROM task_stopped WHERE retried_at IS NULL AND status <> (SELECT status FROM tasks WHERE id = task_id)").run();
   for (const p of new Set(rows.map((r) => r.plan_id).filter(Boolean))) app.svc.refreshPlanCard(p);
   return rows.length;
 }

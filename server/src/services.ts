@@ -9,7 +9,7 @@ import { progressOf, writeProgress } from "./taskprogress.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
 import { finishedOf } from "./taskfinished.ts";
-import { retryingOf, stoppedOf } from "./taskstopped.ts";
+import { endStop, retryingOf, stoppedOf } from "./taskstopped.ts";
 import { answeredOf } from "./taskanswered.ts";
 import { taskDetailsOf } from "./newtask.ts";
 import { commentCountOf, openApprovalsOf, openQuestionOf, openQuestionsOf } from "./taskcomments.ts";
@@ -551,6 +551,7 @@ export class Services {
   updateTask(tid: string, patch: { status?: string; title?: string; assigneeType?: string; assigneeId?: string }): any {
     const t = this.task(tid);
     if (!t) throw new Error("no such task");
+    if (patch.status && patch.status !== t.status) endStop(this.db, tid); // it goes on: a stop is over (taskstopped.ts)
     this.db
       .prepare("UPDATE tasks SET status = ?, title = ?, assignee_type = ?, assignee_id = ?, updated_at = ? WHERE id = ?")
       .run(patch.status ?? t.status, patch.title ?? t.title, patch.assigneeType ?? t.assigneeType, patch.assigneeId ?? t.assigneeId, now(), tid);

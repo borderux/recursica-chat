@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A task its agent stopped on a failure (server/src/taskstopped.ts): the service marks it stopped with one
-// plain sentence, the full reason and what "Try again" asks; it leaves Needs you for To do; a person's
-// "Try again" posts that in the chat as them, once; the agent moving it on clears the stop.
+// plain sentence, the full reason and what "Try again" asks; it waits in Needs you; a person's
+// "Try again" asks the agent, once, and the chat says who asked; the agent moving it on clears the stop.
 // Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -132,6 +132,56 @@ test("Try again says in the chat who asked, never in the person's name, once, an
     assert.equal((await s.service("PUT", `/api/service/tasks/${s.task.id}/stopped`, { summary: "The research isn't reviewed yet." })).status, 200);
     assert.equal(h.app.svc.task(s.task.id).stopped.retry, false);
     assert.equal((await s.a.c.post(`/api/tasks/${s.task.id}/retry`, {})).status, 409);
+  } finally {
+    await h.close();
+  }
+});
+
+const CHOICES = [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }];
+
+test("a stop its agent went on from never comes back: working, a question, its answer", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const id = s.task.id;
+    const now = () => h.app.svc.task(id);
+    const ask = async () => {
+      const r = await s.service("POST", `/api/service/tasks/${id}/comments`, { body: "Light or dark?", choices: CHOICES });
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+      return r.json.comment.id as string;
+    };
+    const stop = async () => {
+      assert.equal((await s.service("PUT", `/api/service/tasks/${id}/stopped`, STOP)).status, 200);
+      assert.ok(now().stopped);
+    };
+    const answered = async (q: string) => {
+      assert.deepEqual([now().status, now().stopped], ["needs_you", null], "the question waits, not the stop");
+      assert.equal((await s.a.c.post(`/api/tasks/${id}/retry`, {})).status, 409, "the old button is gone");
+      assert.equal((await s.a.c.post(`/api/tasks/${id}/comments/${q}/answer`, { choice: "light" })).status, 201);
+      assert.deepEqual([now().status, now().stopped], ["working", null], "the answer moves it on");
+    };
+    // its agent goes on by itself, then asks
+    await stop();
+    assert.equal((await s.service("PATCH", `/api/service/tasks/${id}`, { status: "working" })).status, 200);
+    await answered(await ask());
+    // it asks straight after the stop
+    await stop();
+    await answered(await ask());
+    // a question from before the stop stays behind it, until the agent goes on
+    const before = await ask();
+    await stop();
+    assert.equal((await s.service("PATCH", `/api/service/tasks/${id}`, { title: "Approve the frame" })).status, 200);
+    assert.ok(now().stopped, "a new title ends nothing");
+    await s.service("PATCH", `/api/service/tasks/${id}`, { status: "working" });
+    await answered(before);
+    // the agent's own tool does the same
+    const old = await ask();
+    await stop();
+    await h.app.gateway.call("task_update", { id, status: "working" }, { agent: h.app.svc.agent(s.designer.id)!, chatId: s.chat.id, requester: { type: "user" as const, id: s.a.id } });
+    await answered(old);
+    // and a new stop stands as ever
+    await stop();
+    assert.equal(now().stopped.summary, STOP.summary);
   } finally {
     await h.close();
   }
