@@ -36,6 +36,7 @@ import { AnswerSentence, usePersonName } from "./answersentence.tsx";
 import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
+import { textUnderTitle } from "../questionsaid.ts";
 import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
@@ -132,13 +133,14 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
   const who = whoMayAnswer(q.workRoles);
   // the window's title already says it: said once
   const said = !!q.title && shown.includes(q.title);
+  const text = textUnderTitle(q.title, q.body); // the question once, not in its title and again under it
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
     <section className="bt-answer q-card" aria-label={q.title || `${name} needs you`} data-open-question={q.id}>
       {step && <div className="q-step" data-question-step={step}>{step}</div>}
       {!said && <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>}
-      <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={q.body} /></MentionedAgents.Provider> : q.body}</div>
+      {text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
       {q.picture && <QuestionPicture picture={q.picture} />}
       {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
       {q.pick ? (

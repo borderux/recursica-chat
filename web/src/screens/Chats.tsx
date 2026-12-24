@@ -22,6 +22,7 @@ import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
+import { askedLater } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
@@ -617,6 +618,7 @@ const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "ser
 
 function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approvals: Record<string, Approval> }) {
   const { me } = useStore();
+  const later = askedLater(msgs);
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const adds = useAddsInChat(chat.id, msgs); // the agent a stopped task needs, and the button that adds it (ui/addagent.tsx)
   const out: ReactNode[] = [];
@@ -652,13 +654,14 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
       out.push(<CentredNote key={m.id} m={m} />);
       continue;
     }
-    out.push(<Bubble key={m.id} m={m} first={runs[i].first} last={runs[i].last} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} />);
+    out.push(<Bubble key={m.id} m={m} first={runs[i].first} last={runs[i].last} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} later={later.has(m.id)} />);
   }
   if (msgs.length) addsUnder(msgs[msgs.length - 1]);
   return <>{out}</>;
 }
 
-function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: boolean; last: boolean; mine: boolean; dm: boolean; approvals: Record<string, Approval> }) {
+/** `later`: a later message carries this one's question too, so its card shows there (questionsaid.ts). */
+function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; later: boolean; first: boolean; last: boolean; mine: boolean; dm: boolean; approvals: Record<string, Approval> }) {
   const { agent, user, go, who } = useStore();
   const ap = m.kind === "approval" ? approvals[m.meta.approvalId] : undefined;
   const agentId = bubbleAgent(m, ap?.agentId);
@@ -667,6 +670,7 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
   const name = a ? nameLine(a) : u ? who(u.id) : "RecursicaChat";
   const showName = first && !mine && !(dm && a) && m.kind === "text";
   const av = a ? <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} /> : u ? <UserAv u={u} size={40} /> : <span className="spacer" />;
+  const q = a && m.authorType === "agent" && !later ? questionOf(m.meta) : undefined;
   let content: ReactNode;
   if (m.kind === "plan") content = <PlanCard m={m} />;
   else if (m.kind === "approval") content = <ApprovalCard m={m} ap={ap} />;
@@ -681,9 +685,8 @@ function Bubble({ m, first, last, mine, dm, approvals }: { m: Message; first: bo
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
-        {content}
-        {a && m.authorType === "agent" && <AnswerRows m={m} />}
-        {a && m.authorType === "agent" && questionOf(m.meta) && <ChatQuestion q={questionOf(m.meta)!} chatId={m.chatId} agent={a} />}
+        {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} bubble={content} rows={<AnswerRows m={m} />} /> : content}
+        {!q && a && m.authorType === "agent" && <AnswerRows m={m} />}
         <FileChips files={m.meta?.files} />
         <RemovedFiles files={m.meta?.removedFiles} />
         {mine && <NotInChatNote m={m} />}

@@ -4,7 +4,7 @@
 // through the task's own route, so the chat and the card hold one answer: the first one counts, both
 // show it, and the task leaves Needs you at once. A choice that waits for a note opens the note box; an
 // open question gets the Answer box while its task needs its person. What shows is chatquestion.ts's.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type Agent, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
@@ -13,6 +13,7 @@ import { QuestionCard } from "./questioncard.tsx";
 import { AnswerBox, NoteBox } from "./answerboxes.tsx";
 import { boardUrl, NO_FILTERS } from "../board.ts";
 import { chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
+import { onlyAsks, sameWords } from "../questionsaid.ts";
 import "../board.css";
 import "../chatquestion.css";
 
@@ -38,7 +39,8 @@ function useTaskStatus(taskId: string, chatId: string): Task["status"] | undefin
   return status;
 }
 
-export function ChatQuestion({ q, chatId, agent }: { q: ChatQuestionRef; chatId: string; agent: Agent }) {
+/** `said` is the message's text and `bubble` shows it: left out when it only asks what the card asks (questionsaid.ts). */
+export function ChatQuestion({ q, chatId, agent, said, bubble, rows }: { q: ChatQuestionRef; chatId: string; agent: Agent; said: string; bubble: ReactNode; rows: ReactNode }) {
   const { go } = useStore();
   const { list, setList, load } = useTaskComments(q.taskId);
   // the status only matters for an open question: a question with buttons says itself whether it's answered
@@ -46,7 +48,11 @@ export function ChatQuestion({ q, chatId, agent }: { q: ChatQuestionRef; chatId:
   const view = chatQuestionView(q, list, status);
   const href = boardUrl({ ...NO_FILTERS, allDone: false }, q.taskId);
   const merge = (x: Parameters<typeof mergeComment>[1]) => setList((l) => mergeComment(l ?? [], x));
+  const asked = view.kind === "question" || view.kind === "note" ? view.q : undefined;
   return (
+    <>
+    {!(asked && onlyAsks(said, asked)) && bubble}
+    {rows}
     <div className="cq" data-chat-question={q.commentId ?? q.taskId}>
       <a
         className="cq-card"
@@ -57,12 +63,13 @@ export function ChatQuestion({ q, chatId, agent }: { q: ChatQuestionRef; chatId:
         }}
       >
         <Icon n="arrow" size="sm" />
-        Open the card{q.title ? ` "${q.title}"` : ""}
+        Open the card{q.title && !(asked && sameWords(q.title, asked.title || asked.body)) ? ` "${q.title}"` : ""}
       </a>
       {view.kind === "question" && <QuestionCard key={view.q.id} q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} />}
       {view.kind === "note" && <NoteBox t={{ id: q.taskId }} q={view.q} name={agent.name} onPosted={merge} />}
       {view.kind === "open" && <AnswerBox t={{ id: q.taskId, chatId }} handle={agent.handle} name={agent.name} />}
       {view.kind === "gone" && <div className="small muted">The question isn't on the card any more.</div>}
     </div>
+    </>
   );
 }

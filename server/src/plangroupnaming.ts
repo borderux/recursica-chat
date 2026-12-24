@@ -2,7 +2,8 @@
 // Naming a plan group that started from a person's message (plangroups.ts). A service says which
 // message started it (messageId, with the group's key); when the group is new, the author of that
 // message, and only they, is asked what to call it, pre-filled with the name the service suggested.
-// Nothing waits on them: until they answer, the suggestion is the group's name.
+// Nothing waits on them: until they answer, the suggestion is the group's name. When they gave that name
+// themselves, they aren't asked again (plangroupnamed.ts).
 //
 // - The message is a person's (400 otherwise), in a chat the service's agents are in (404 otherwise).
 // - One naming per group, kept in plan_group_namings: pending until its person answers.
@@ -19,6 +20,7 @@ import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
+import { gaveName } from "./plangroupnamed.ts";
 import { groupById, parseGroupName, renameGroup, type PlanGroup } from "./plangroups.ts";
 
 /** How much of the person's message the question quotes. */
@@ -78,8 +80,9 @@ function namingOut(db: DB, r: any): Naming {
 }
 const row = (db: DB, gid: string) => db.prepare("SELECT * FROM plan_group_namings WHERE group_id = ?").get(gid) as any;
 
-/** Asks the message's author to name a new group, once. */
+/** Asks the message's author to name a new group, once; not when they gave this name already. */
 export function askToName(app: App, group: PlanGroup, start: StartMessage): void {
+  if (gaveName(app, start, group.name)) return;
   const made = app.db
     .prepare("INSERT OR IGNORE INTO plan_group_namings(group_id, user_id, message_id, chat_id, suggested, excerpt, created_at) VALUES(?,?,?,?,?,?,?)")
     .run(group.id, start.userId, start.messageId, start.chatId, group.name, excerptOf(start.body), now());
