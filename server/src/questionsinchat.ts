@@ -27,6 +27,7 @@
 import type { App } from "./app.ts";
 import { now } from "./db.ts";
 import { agentVoice } from "./agentvoice.ts";
+import { table as taskCommentsTable } from "./taskcomments.ts";
 
 export const QUESTION_GRACE_MS = 30_000;
 export const SWEEP_MS = 10_000;
@@ -99,8 +100,8 @@ export interface OpenQuestions {
 export function postOpenQuestions(app: App, since: number, upTo: number): OpenQuestions {
   const { db, svc } = app;
   const out: OpenQuestions = { posted: 0, carried: 0, answered: 0, closed: 0, archivedChat: 0, agentGone: 0 };
-  // no question was ever asked on this server: the table comes with the first comment
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_comments'").get()) return out;
+  // on a server that hasn't shown a task yet, the table still lacks the columns of questions
+  taskCommentsTable(db);
   const rows = db
     .prepare(
       `SELECT c.id, c.task_id, c.author_id, c.body, c.title, c.created_at, t.chat_id, t.title AS task_title,
@@ -158,10 +159,7 @@ export function postOpenQuestionsNow(app: App, at = now()): string {
   const upTo = at - QUESTION_GRACE_MS;
   // every question since the first: created_at is a time in milliseconds, never 0
   const n = postOpenQuestions(app, 0, upTo);
-  const asked = app.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_comments'").get();
-  const recent = asked
-    ? (app.db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE author_type = 'agent' AND choices IS NOT NULL AND deleted_at IS NULL AND created_at > ?").get(upTo) as any).n
-    : 0;
+  const recent = (app.db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE author_type = 'agent' AND choices IS NOT NULL AND deleted_at IS NULL AND created_at > ?").get(upTo) as any).n;
   const skipped = n.carried + n.answered + n.closed + n.archivedChat + n.agentGone + recent;
   return (
     `posted ${n.posted}; skipped ${skipped}: ${n.carried} already in the chat, ${n.answered} answered, ${n.closed} on a task done, canceled or archived, ` +
