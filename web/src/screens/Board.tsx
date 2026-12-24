@@ -144,10 +144,16 @@ export function BoardScreen({ search }: { search: string }) {
           {n > 0 && (
             <button className="btn sm ghost" onClick={() => setQuery(NO_FILTERS)}>
               <Icon n="x" size="sm" />
-              Clear
+              Show everything
             </button>
           )}
         </div>
+        {n > 0 && (
+          <button className="btn sm ghost board-all" onClick={() => setQuery(NO_FILTERS)}>
+            <Icon n="x" size="sm" />
+            Show everything
+          </button>
+        )}
         <button className={"btn sm board-filter-btn" + (n ? " on" : "")} onClick={() => setSheet(true)} aria-haspopup="dialog">
           <Icon n="filter" size="sm" />
           Filters{n ? ` (${n})` : ""}

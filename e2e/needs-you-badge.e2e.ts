@@ -115,9 +115,9 @@ test("a click opens the board at Needs you, with the same cards as the count", a
   await shot("filtered-board");
 });
 
-test("Clear brings back every column", async () => {
-  const [clear] = await page.$$("xpath/.//div[contains(@class,'board-filters')]//button[contains(., 'Clear')]");
-  assert.ok(clear, "a Clear button");
+test("Show everything brings back every column", async () => {
+  const [clear] = await page.$$("xpath/.//div[contains(@class,'board-filters')]//button[contains(., 'Show everything')]");
+  assert.ok(clear, "a Show everything button");
   await clear.click();
   await waitFor(() => page.url().endsWith("/board"), "the plain board's address");
   await waitFor(async () => (await columns()).length === 4 || null, "four columns");

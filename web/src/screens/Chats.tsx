@@ -5,6 +5,7 @@ import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { RemovedFiles } from "../ui/removedfiles.tsx";
 import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
+import { CardInChat, useCardLinks } from "../ui/cardinchat.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
 import { plainTimes } from "../localtime.ts";
 import { CallPreview, previewOf } from "../ui/toolpreview.tsx";
@@ -175,13 +176,14 @@ export function ChatList({ active }: { active?: string }) {
 }
 
 // ================================================================ screen
-export function ChatsScreen({ chatId, info }: { chatId?: string; info?: boolean }) {
+export function ChatsScreen({ chatId, info, task }: { chatId?: string; info?: boolean; task?: string }) {
   const { chats, go } = useStore();
+  const cardLinks = useCardLinks(chatId); // a card opens over the chat (ui/cardinchat.tsx)
   useEffect(() => {
     if (!chatId && chats.length) go(`/chats/${chats[0].id}`, true);
   }, [chatId, chats, go]);
   return (
-    <div className={"main" + (info && chatId ? " drawer" : "")}>
+    <div className={"main" + (info && chatId ? " drawer" : "")} onClickCapture={cardLinks}>
       <ChatList active={chatId} />
       {chatId ? (
         <Conversation key={chatId} chatId={chatId} info={!!info} />
@@ -190,6 +192,7 @@ export function ChatsScreen({ chatId, info }: { chatId?: string; info?: boolean 
           <Empty icon="chat">Pick a chat, or start a new one.</Empty>
         </div>
       )}
+      {chatId && task && <CardInChat key={task} chatId={chatId} id={task} />}
     </div>
   );
 }

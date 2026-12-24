@@ -123,7 +123,7 @@ function Routes() {
   let body: ReactNode = null;
   switch (a) {
     case "chats":
-      body = <ChatsScreen chatId={b} info={params.get("info") === "1"} />;
+      body = <ChatsScreen chatId={b} info={params.get("info") === "1"} task={params.get("task") ?? ""} />;
       break;
     case "needs": // old links: questions live on the Board's cards now (ui/needsyoubadge.tsx)
       rail = "needs";

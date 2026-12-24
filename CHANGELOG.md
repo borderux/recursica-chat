@@ -24,6 +24,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - A stopped task stands in Needs you, since it waits for a person.
 - Members only see the activity, approvals, memories and tool calls of chats they're in. Agent controls need the builder role.
 - A group message that mentions only people wakes no agent.
+- **A link to a card in a chat opens the card over the chat.** Closing it leads back to the same spot. "Open the Board" from there shows only that goal, and "Show everything" the rest.
 
 ### Fixed
 
