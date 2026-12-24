@@ -27,6 +27,8 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - Engine config is never written through a link the agent planted in its home, which could have overwritten server files such as the vault key.
 - Agent folders are private to the server's user (700, was 755).
 - Agent containers left behind by a crash are removed when the server starts.
+- **A question shows once in the chat, on its card.** Its message, title and text no longer repeat each other.
+- A person who gave a goal's name isn't asked for it again.
 
 ## [2.0.0] - 2026-11-16
 

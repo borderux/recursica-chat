@@ -45,6 +45,9 @@ jobs:
       - run: npm ci
       - run: npx tsc -p web --noEmit
       - run: npm run build
+      - run: node --test --test-concurrency=1 e2e/question-once.e2e.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
 
   browser:
     runs-on: ubuntu-latest
