@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // One fetch wrapper for the CircleChat JSON API, plus the shapes it returns.
+import type { MissingAgent } from "./missingagent.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -180,8 +181,8 @@ export interface Task {
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
   answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number; question?: string; decided?: string; own?: true } | null;
   /** Once it's done or cancelled: who finished it, how (done, cancelled, approved, answered) and when (server/src/taskfinished.ts). */
-  /** While its agent's stop stands: one plain sentence, the full reason, whether "Try again" shows, and who asked (server/src/taskstopped.ts). */
-  stopped?: { summary: string; reason: string; retry: boolean; at: number; retried: null } | null;
+  /** While its agent's stop stands: one plain sentence, the full reason, whether "Try again" shows, and the agent it needs that isn't in the chat (server/src/taskstopped.ts). */
+  stopped?: { summary: string; reason: string; retry: boolean; at: number; retried: null; missing?: MissingAgent } | null;
   /** A person clicked Try again: who, when, and `waiting` while the task waits for its agent to start (server/src/taskstopped.ts). */
   retrying?: { by: { type: "user"; id: string; name: string }; at: number; waiting: boolean } | null;
   finished?: { how: "done" | "cancelled" | "approved" | "answered"; by: { type: "user" | "agent"; id: string; name: string }; at: number } | null;
