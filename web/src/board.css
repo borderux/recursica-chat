@@ -7,6 +7,9 @@
 .board-filters select.input { height: 34px; width: 168px; font-size: 13.5px; padding: 0 30px 0 12px; border-radius: 10px; background-position: right 9px center; cursor: pointer; text-overflow: ellipsis; }
 .board-filters select.on { background-color: var(--accent-soft); color: var(--accent); font-weight: 500; }
 .board-filter-btn { display: none; margin-left: auto; }
+/* "Show everything" where the filters are in a sheet: one click there too */
+.board-all { display: none; margin-left: auto; }
+.board-all + .board-filter-btn { margin-left: 0; }
 .board-filter-btn.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 
 .board-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(260px, 1fr)); gap: 14px; padding: 16px 20px 20px; overflow-x: auto; }
@@ -74,7 +77,7 @@
 
 @media (max-width: 900px) {
   .board-filters { display: none; }
-  .board-filter-btn { display: inline-flex; }
+  .board-filter-btn, .board-all { display: inline-flex; }
 }
 /* a phone: the app fits the screen here, and the columns scroll sideways, one at a time */
 @media (max-width: 600px) {

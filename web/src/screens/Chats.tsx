@@ -26,6 +26,7 @@ import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
 import { NotInChatNote } from "../ui/notinchat.tsx";
+import { CardInChat, useCardLinks } from "../ui/cardinchat.tsx";
 import { PLAN_WORD, planWord } from "../planword.ts";
 import {
   AgentAv,
@@ -173,13 +174,14 @@ export function ChatList({ active }: { active?: string }) {
 }
 
 // ================================================================ screen
-export function ChatsScreen({ chatId, info }: { chatId?: string; info?: boolean }) {
+export function ChatsScreen({ chatId, info, task }: { chatId?: string; info?: boolean; task?: string }) {
   const { chats, go } = useStore();
+  const cardLinks = useCardLinks(chatId); // a card opens over the chat (ui/cardinchat.tsx)
   useEffect(() => {
     if (!chatId && chats.length) go(`/chats/${chats[0].id}`, true);
   }, [chatId, chats, go]);
   return (
-    <div className={"main" + (info && chatId ? " drawer" : "")}>
+    <div className={"main" + (info && chatId ? " drawer" : "")} onClickCapture={cardLinks}>
       <ChatList active={chatId} />
       {chatId ? (
         <Conversation key={chatId} chatId={chatId} info={!!info} />
@@ -188,6 +190,7 @@ export function ChatsScreen({ chatId, info }: { chatId?: string; info?: boolean 
           <Empty icon="chat">Pick a chat, or start a new one.</Empty>
         </div>
       )}
+      {chatId && task && <CardInChat key={task} chatId={chatId} id={task} />}
     </div>
   );
 }

@@ -150,6 +150,8 @@ export interface TaskModalProps {
   planGroup?: { id: string; name: string };
   onMove: (t: Task, s: Status) => void;
   onClose: () => void;
+  /** opened over a chat (ui/cardinchat.tsx): the Board's address for this task, in place of "Open in chat" */
+  inChat?: (t: Task) => string;
 }
 
 export function TaskModal(props: TaskModalProps) {
@@ -271,7 +273,7 @@ export function TaskModal(props: TaskModalProps) {
           <>
             <span className="grow" />
             <button className="btn" onClick={close}>
-              Back to the board
+              {props.inChat ? "Back to the chat" : "Back to the board"}
             </button>
           </>
         }
@@ -289,7 +291,7 @@ export function TaskModal(props: TaskModalProps) {
   const line = progressLine(t) || lastLine(t);
   const plan = props.plans[t.planId] ?? "";
   const finished = t.status === "done" || t.status === "cancelled";
-  const toChat = `/chats/${t.chatId}`;
+  const onward = props.inChat ? props.inChat(t) : `/chats/${t.chatId}`;
   const runner = isAgentRun(t) ? agent(t.assigneeId) : undefined;
   // a question waiting on the task: its title heads the window, and who may answer it acts next
   const waiting = t.status === "needs_you" && t.openQuestion ? t.openQuestion : null;
@@ -308,14 +310,14 @@ export function TaskModal(props: TaskModalProps) {
         <>
           <a
             className="btn"
-            href={toChat}
+            href={onward}
             onClick={(e) => {
               e.preventDefault();
-              go(toChat);
+              go(onward);
             }}
           >
-            <Icon n="chat" size="sm" />
-            Open in chat
+            <Icon n={props.inChat ? "layers" : "chat"} size="sm" />
+            {props.inChat ? "Open the Board" : "Open in chat"}
           </a>
           <span className="grow" />
           {mayCancel &&
