@@ -198,7 +198,7 @@ test("unlisted roles: they answer like any role, but people never see them on a 
     assert.deepEqual(t.openQuestion.roles, ["Role A"], "the task names only the listed role");
     const no = await s.b.c.post(`/api/tasks/${s.task.id}/comments/${q.id}/answer`, { choice: "ask" });
     assert.equal(no.status, 403);
-    assert.equal(no.json.error, refusalText(["Role A"]), "the refusal names only the listed role");
+    assert.equal(no.json.error, refusalText(["Role A"], ["Person A"]), "the refusal names only the listed role");
     assert.equal(no.json.error.includes("Everything"), false);
     assert.deepEqual((await s.a.c.get("/api/work-roles")).json.workRoles.unlisted, ["Everything"]);
   } finally {

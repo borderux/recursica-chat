@@ -49,6 +49,8 @@ import { existsSync, readFileSync } from "node:fs";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
+import { deactivatedIds } from "./deactivate.ts";
+import { personHandle } from "./profile.ts";
 
 export interface WorkRolesConfig {
   roles: string[];
@@ -295,10 +297,29 @@ const article = (name: string) => (/^[aeiou]/i.test(name) ? `an ${name}` : `a ${
 /** "x", "x or y", "x, y or z" */
 export const orList = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
 
-/** Why a person may not answer a question for these roles, in plain words. */
-export const refusalText = (roles: string[]) => `This question is for ${orList(roles.map(article))}. An admin can give you a role on the People page.`;
+/**
+ * Why a person may not answer a question for these roles, in plain words: which role can, then the people
+ * in the chat who hold one (`people`), or that nobody there does. `people` undefined: the chat isn't known,
+ * so nothing is said of who is in it. web/src/workroles.ts says the same on the card.
+ */
+export const refusalText = (roles: string[], people?: string[]) => {
+  const who = orList(roles.map(article));
+  const then = !people ? "" : people.length ? ` ${orList(people)} can confirm it.` : ` Nobody in this chat is ${who}. Someone in this chat can add one.`;
+  return `Only ${who} can confirm this.${then}`;
+};
 
-/** Why a person who holds no role may answer no question. */
+/**
+ * The names of the people in a chat who may answer a question for these roles: its members who hold one,
+ * never anyone outside the chat, nor a deactivated person. By name, else username.
+ */
+function whoCan(db: DB, chatId: string, roles: string[]): string[] {
+  const want = new Set(roles.map(key));
+  const off = deactivatedIds(db);
+  const rows = db.prepare("SELECT u.id, u.name FROM chat_members m JOIN users u ON u.id = m.member_id WHERE m.chat_id = ? AND m.member_type = 'user' ORDER BY u.name, u.id").all(chatId) as { id: string; name: string }[];
+  return rows.filter((p) => !off.has(p.id) && rolesOfPerson(db, p.id).some((r) => want.has(key(r)))).map((p) => p.name.trim() || `@${personHandle(db, p.id) ?? ""}`);
+}
+
+/** Why a person who holds no role may not answer a question that is for no role in particular. */
 export const NO_ROLE_TEXT = "You have no role yet, so you can't answer questions. An admin can give you a role on the People page.";
 
 /** Why no one may answer a question whose roles are all gone from this server. */
@@ -310,18 +331,18 @@ export const goneText = (roles: string[]) =>
  * closed: nothing falls back to anyone.
  * - the question's roles are all gone from the file, or the feature is off: no one;
  * - while on, a person who holds no role: no question;
- * - a question with roles: only a person who holds one of them.
+ * - a question with roles: only a person who holds one of them. It says who in the task's chat does,
+ *   to a person with no role too.
  */
-export function answerRefusal(db: DB, stored: unknown, userId: string): string {
+export function answerRefusal(db: DB, stored: unknown, userId: string, chatId?: string): string {
   const asked = storedRoles(stored);
   const c = workRolesOf(db);
   const roles = c ? onList(c, asked).known : [];
   if (asked.length && !roles.length) return goneText(asked);
   if (!c) return "";
   const mine = new Set(rolesOfPerson(db, userId).map(key));
-  if (!mine.size) return NO_ROLE_TEXT;
-  if (!roles.length) return "";
-  return roles.some((r) => mine.has(key(r))) ? "" : refusalText(shownRoles(c, roles));
+  if (!roles.length) return mine.size ? "" : NO_ROLE_TEXT;
+  return roles.some((r) => mine.has(key(r))) ? "" : refusalText(shownRoles(c, roles), chatId ? whoCan(db, chatId, roles) : undefined);
 }
 
 // ---------------------------------------------------------------- what services see
@@ -354,6 +375,15 @@ export function senderRoles(db: DB, fromType: string, fromId: string): { workRol
   if (fromType !== "user" || !workRolesOf(db)) return {};
   const r = rolesOfPerson(db, fromId);
   return r.length ? { workRoles: r } : {};
+}
+
+/**
+ * What a person gains among a chat's `members` as a service sees them (drivenagents.ts): their name, and
+ * while the feature is on their `workRoles`, a list, empty when they hold none or are deactivated.
+ */
+export function memberRoles(db: DB, userId: string): { name: string; workRoles?: string[] } {
+  const name = String((db.prepare("SELECT name FROM users WHERE id = ?").get(userId) as { name?: string } | undefined)?.name ?? "");
+  return workRolesOf(db) ? { name, workRoles: deactivatedIds(db).has(userId) ? [] : rolesOfPerson(db, userId) } : { name };
 }
 
 // ---------------------------------------------------------------- the routes

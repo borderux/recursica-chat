@@ -16,7 +16,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { applySeed } from "../server/src/hosting.ts";
 import { deletePerson } from "../server/src/deleteperson.ts";
 import { NO_ROLE_TEXT, goneText, loadWorkRoles, parseWorkRoles, refusalText, rolesOfPerson, senderRoles, useWorkRoles, workRolesOf } from "../server/src/workroles.ts";
-import { mayAnswer, orList, rolesText, setWorkRoles, whoMayAnswer, workRolesList } from "../web/src/workroles.ts";
+import { mayAnswer, onlyText, orList, rolesText, setWorkRoles, whoMayAnswer, workRolesList } from "../web/src/workroles.ts";
 import { needsYouBox, openQuestion } from "../web/src/needsyou.ts";
 import type { TaskComment } from "../web/src/api.ts";
 
@@ -76,6 +76,50 @@ async function listen(url: string, headers: Record<string, string>, sockets: Web
   });
   return events;
 }
+
+test("a refusal names only people in the chat who hold the role: never someone outside it, or deactivated; nobody there, and no name", async () => {
+  const h = await startApp();
+  try {
+    useWorkRoles(h.app.db, { roles: ROLES.roles, newPeople: [], unlisted: ["Everything"] });
+    const s = await seed(h);
+    const outside = await addPerson(h, s.owner, "person-d@example.com");
+    for (const id of [outside.id, s.b.id]) await s.admin.c.put(`/api/users/${id}/work-roles`, { workRoles: ["Reviewer"] });
+    await s.admin.c.put(`/api/users/${s.admin.id}/work-roles`, { workRoles: ["Everything"] });
+    const q = (await s.ask({ workRoles: ["Reviewer", "Everything"] })).json.comment;
+    const why = async () => (await s.answer(s.a.c, q.id)).json.error;
+    assert.equal(await why(), "Only a Reviewer can confirm this. person-b or person-c can confirm it.", "a holder of the unlisted role counts, the role unnamed");
+
+    const members = (await s.service("GET", `/api/service/chats/${s.chat.id}`)).json.chat.members;
+    const of = (name: string) => members.find((m: any) => m.name === name);
+    assert.deepEqual(of("person-b").workRoles, ["Reviewer"], "the service sees each person's name and roles");
+    assert.deepEqual(of("person-a").workRoles, []);
+    assert.equal(of("person-d"), undefined);
+
+    assert.equal((await s.owner.post(`/api/users/${s.b.id}/deactivate`, {})).status, 200);
+    assert.equal(await why(), "Only a Reviewer can confirm this. person-c can confirm it.");
+    assert.deepEqual((await s.service("GET", `/api/service/chats/${s.chat.id}`)).json.chat.members.find((m: any) => m.name === "person-b").workRoles, []);
+
+    await s.a.c.post(`/api/chats/${s.chat.id}/members`, { type: "user", id: s.admin.id, remove: true });
+    assert.equal(await why(), "Only a Reviewer can confirm this. Nobody in this chat is a Reviewer. Someone in this chat can add one.", "person-d holds it, outside the chat: not named");
+    useWorkRoles(h.app.db, null);
+    assert.equal("workRoles" in (await s.service("GET", `/api/service/chats/${s.chat.id}`)).json.chat.members[0], false, "off: absent");
+  } finally {
+    await h.close();
+  }
+});
+
+test("the card says the same words, from the chat's people alone", () => {
+  setWorkRoles({ roles: ROLES.roles, unlisted: ["Everything"] });
+  try {
+    const people = [{ name: "Person C", workRoles: ["Everything"] }, { name: "Person B", workRoles: ["reviewer"] }, { name: "Person A", workRoles: [] }, { name: "Person D", workRoles: ["Reviewer"], deactivated: true }];
+    assert.equal(onlyText(["Reviewer", "Everything"], people), refusalText(["Reviewer"], ["Person B", "Person C"]));
+    assert.equal(onlyText(["Reviewer"], people.slice(2)), refusalText(["Reviewer"], []));
+    assert.equal(onlyText(["Reviewer"]), refusalText(["Reviewer"]), "the chat not loaded: nothing about who is in it");
+    assert.equal(onlyText([], people), "Only someone with a role can answer this.");
+  } finally {
+    setWorkRoles(null);
+  }
+});
 
 // ---------------------------------------------------------------- the file
 
@@ -286,10 +330,10 @@ test("no role, no answers; a question for roles takes only a holder; each refusa
 
     const refused = await s.answer(s.b.c, q.id);
     assert.equal(refused.status, 403);
-    assert.equal(refused.json.error, "This question is for a Reviewer or an Approver. An admin can give you a role on the People page.");
+    assert.equal(refused.json.error, "Only a Reviewer or an Approver can confirm this. person-a can confirm it.", "who in the chat can");
     const none = await s.answer(s.owner, q.id);
     assert.equal(none.status, 403, "the owner too: work roles aren't the access rank");
-    assert.equal(none.json.error, "You have no role yet, so you can't answer questions. An admin can give you a role on the People page.");
+    assert.equal(none.json.error, refused.json.error, "no role at all: the same words");
     assert.equal(h.app.svc.task(s.task.id).openQuestions, 1, "still waiting");
 
     const ok = await s.answer(s.a.c, q.id);
@@ -306,8 +350,9 @@ test("no role, no answers; a question for roles takes only a holder; each refusa
     }
     assert.equal((await s.answer(s.b.c, open.json.comment.id)).status, 201, "any role answers a question with none");
 
-    assert.equal(refusalText(["Role A"]), "This question is for a Role A. An admin can give you a role on the People page.");
-    assert.equal(refusalText(["Role A", "Reviewer", "Everything"]), "This question is for a Role A, a Reviewer or an Everything. An admin can give you a role on the People page.");
+    assert.equal(refusalText(["Role A"]), "Only a Role A can confirm this.", "the chat not known: nothing about who is in it");
+    assert.equal(refusalText(["Role A", "Reviewer", "Everything"], ["Person A", "Person B"]), "Only a Role A, a Reviewer or an Everything can confirm this. Person A or Person B can confirm it.");
+    assert.equal(refusalText(["Role A"], []), "Only a Role A can confirm this. Nobody in this chat is a Role A. Someone in this chat can add one.");
     assert.equal(goneText(["Approver"]), "This question is for Approver, a role no longer on this server, so no one can answer it.");
   } finally {
     await h.close();
@@ -434,7 +479,7 @@ test("a role taken out of the file is ignored, not deleted; a question whose rol
     }
     const refused = await s.answer(s.b.c, forBoth.id);
     assert.equal(refused.status, 403);
-    assert.equal(refused.json.error, "This question is for a Reviewer. An admin can give you a role on the People page.", "the reason names only roles on the list");
+    assert.equal(refused.json.error, "Only a Reviewer can confirm this. person-a can confirm it.", "the reason names only roles on the list");
     assert.equal((await s.admin.c.put(`/api/users/${s.b.id}/work-roles`, { workRoles: ["Approver"] })).status, 400, "can't be given");
 
     // setting roles leaves the one off the list alone

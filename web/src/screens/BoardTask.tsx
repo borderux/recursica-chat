@@ -82,7 +82,7 @@ function NeedsYouBox({ t, handle, name, comments, shown }: { t: Task; handle: st
   const q = box && "question" in box ? box.question : box && "note" in box ? box.note : undefined;
   const merge = (x: TaskComment) => setList((l) => mergeComment(l ?? [], x));
   if (box && "note" in box) return <NoteBox t={t} q={box.note} name={name} onPosted={merge} />;
-  if (q) return <QuestionCard key={q.id} q={q} name={name} onAnswered={merge} reload={() => void load()} shown={shown} />;
+  if (q) return <QuestionCard key={q.id} q={q} chatId={t.chatId} name={name} onAnswered={merge} reload={() => void load()} shown={shown} />;
   if (!box) return null;
   return <AnswerBox t={t} handle={handle} name={name} />;
 }
@@ -96,7 +96,7 @@ function OpenQuestionBox({ t, name, comments, shown }: { t: Task; name: string; 
   const myRoles = useMyRoles();
   const q = openQuestion(list, (c) => mayAnswer(c, myRoles));
   if (!q) return null;
-  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} />;
+  return <QuestionCard key={q.id} q={q} chatId={t.chatId} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} />;
 }
 
 export function Who({ av, name }: { av: ReactNode; name: string }) {

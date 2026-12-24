@@ -32,7 +32,7 @@ import { MentionedAgents } from "./mention.tsx";
 import { LocalTime } from "./localtime.tsx";
 import { AnswerSentence, usePersonName } from "./answersentence.tsx";
 import { useMyRoles } from "./workroles.tsx";
-import { mayAnswer, whoMayAnswer } from "../workroles.ts";
+import { mayAnswer, onlyText } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
 import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
@@ -65,8 +65,8 @@ function Recommended({ reason }: { reason?: string }) {
   );
 }
 
-export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[] }) {
-  const { fail } = useStore();
+export function QuestionCard({ q, chatId, name, onAnswered, reload, shown = [] }: { q: TaskComment; chatId: string; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[] }) {
+  const { fail, chat, users } = useStore();
   const answerer = usePersonName();
   const mine = useMyRoles();
   const can = mayAnswer(q, mine);
@@ -125,7 +125,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
     if (text) answer({ text });
   };
   const live = !ans && can;
-  const who = whoMayAnswer(q.workRoles);
+  const inChat = chat(chatId)?.members.filter((m) => m.type === "user");
   // the window's title already says it: said once
   const said = !!q.title && shown.includes(q.title);
   const step = seriesWords(q);
@@ -136,7 +136,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
       {!said && <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>}
       <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={q.body} /></MentionedAgents.Provider> : q.body}</div>
       {q.picture && <QuestionPicture picture={q.picture} />}
-      {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
+      {!ans && !can && <p className="small q-who">{onlyText(q.workRoles, inChat && users.filter((u) => inChat.some((m) => m.id === u.id)))}</p>}
       {quickAnswers(q) ? (
         <QuestionButtons q={q} live={live} busy={busy} by={ans && <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />} onChoose={(choice) => void answer({ choice })} />
       ) : (

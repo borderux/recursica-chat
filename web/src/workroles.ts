@@ -21,6 +21,20 @@ export function shownRoles(roles: string[] | undefined): string[] {
 
 /** Who may answer, in words: "a Product Owner", "a Designer or an Engineer"; "" for anyone. */
 export const whoMayAnswer = (roles: string[] | undefined) => orList(shownRoles(roles).map(article));
+
+/**
+ * Why a person can't answer a question for some roles, as the server says it (server/src/workroles.ts
+ * refusalText): which role can, then the people in the chat who hold one, or that nobody there does.
+ * `members`: the chat's people; undefined when the chat isn't loaded, and nothing is said of who is in it.
+ */
+export function onlyText(roles: string[] | undefined, members?: { name: string; workRoles?: string[]; deactivated?: boolean }[]): string {
+  const who = whoMayAnswer(roles);
+  if (!who) return "Only someone with a role can answer this.";
+  if (!members) return `Only ${who} can confirm this.`;
+  const want = new Set((roles ?? []).map((r) => r.toLowerCase()));
+  const can = members.filter((p) => !p.deactivated && p.workRoles?.some((r) => want.has(r.toLowerCase()))).map((p) => p.name).sort();
+  return `Only ${who} can confirm this. ${can.length ? `${orList(can)} can confirm it.` : `Nobody in this chat is ${who}. Someone in this chat can add one.`}`;
+}
 /** The install's work roles, or null when the feature is off. */
 export const workRolesList = () => list;
 

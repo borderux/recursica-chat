@@ -437,7 +437,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const prior = answerRowOf(db, questionId);
   if (prior) throw new CommentRefusal(409, `This question was answered already by ${authorName(db, prior.author_type, prior.author_id) || "someone"}`);
   // work roles: a person with none answers nothing, and a question for some takes only them (workroles.ts)
-  const refused = answerRefusal(db, q.work_roles, userId);
+  const refused = answerRefusal(db, q.work_roles, userId, (db.prepare("SELECT chat_id FROM tasks WHERE id = ?").get(taskId) as any)?.chat_id);
   if (refused) throw new CommentRefusal(403, refused);
   // an answer in the person's own words, where the question takes one: kept with the value "own", its text the body
   const own = rawChoice === undefined && rawText !== undefined;

@@ -846,7 +846,9 @@ export async function decide(id: string, decision: "allow_once" | "allow_always"
 }
 
 function ApprovalCard({ m, ap }: { m: Message; ap?: Approval }) {
-  const { user, fail, toast, isAdmin, who } = useStore();
+  const { user, fail, toast, isAdmin, who, chat } = useStore();
+  // an admin may answer from outside the chat: only someone in it is named
+  const inChat = (id: string) => (chat(m.chatId)?.members.some((x) => x.type === "user" && x.id === id) ? who(id) : "");
   const [busy, setBusy] = useState(false);
   const state = (m.meta.state as Approval["state"]) ?? ap?.state ?? "pending";
   const d = ap?.detail ?? {};
@@ -901,7 +903,7 @@ function ApprovalCard({ m, ap }: { m: Message; ap?: Approval }) {
         ) : (
           <span className={`status ${state === "approved" ? "done" : state === "denied" ? "blocked" : "sleeping"}`}>
             <Icon n={state === "approved" ? "check" : "x"} />
-            {decisionText(decided as any, who)}
+            {decisionText(decided as any, inChat)}
           </span>
         )}
       </div>
