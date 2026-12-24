@@ -23,6 +23,7 @@ import { serviceById } from "./serviceaccounts.ts";
 import { TASK_STATUSES } from "./archive.ts";
 import { previewText, withPreviews } from "./toolpreview.ts";
 import { heldStatus } from "./taskwaiting.ts";
+import { endStop } from "./taskstopped.ts";
 import { mentionsNow } from "./agentkeys.ts";
 import { isSlackUrl, slackOff, SLACK_OFF } from "./slack.ts";
 
@@ -396,6 +397,7 @@ export class Gateway {
         description: "Update a task: status todo | working | needs_you | checking | done | cancelled.",
         inputSchema: S({ id: str("task id"), status: { type: "string", enum: [...TASK_STATUSES] } }, ["id", "status"]),
         run: async (a) => {
+          if (a.status !== "needs_you") endStop(this.db, String(a.id)); // the agent goes on, even where a question holds the task (taskstopped.ts)
           const t = svc.updateTask(String(a.id), { status: heldStatus(this.db, String(a.id), String(a.status)) }); // Needs you while a person's answer waits (taskwaiting.ts)
           return `Task "${t.title}" is now ${t.status}.`;
         },

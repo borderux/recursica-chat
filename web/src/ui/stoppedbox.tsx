@@ -4,7 +4,7 @@
 // with a "Try again" button that asks the agent to pick up in the chat, the first click only. On its
 // Board card, the same red box without the button, its reason cut to a few lines (the window has it all).
 // Once someone clicks Try again, the stop is gone at once: no "Stopped", no sentence, no reason. The
-// window says who asked the agent to try again, by name, and "Waiting for <agent>" until the agent
+// window says who asked the agent to try again, or who added the agent it needed, by name, and "Waiting for <agent>" until the agent
 // starts; the Board card says "Waiting for <agent>". When the agent starts, the task is In progress and
 // the window keeps only the line saying who asked. If the agent can't start, it stops the task again, with its reason.
 // When another agent the work needs isn't in the chat (web/src/missingagent.ts), the button adds it and
@@ -14,21 +14,20 @@ import { api, ApiError, type Task } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { LocalTime } from "./localtime.tsx";
 import { usePersonName } from "./answersentence.tsx";
-import { addLabel, cantAdd } from "../missingagent.ts";
+import { AddAgent } from "./addagent.tsx";
 import "../stopped.css";
 
 export function StoppedBox({ t, name }: { t: Task; name: string }) {
-  const { fail, me } = useStore();
+  const { fail } = useStore();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
   const s = t.stopped;
   if (!s) return null;
-  const cant = s.missing ? cantAdd(s.missing, me.id) : "";
-  const ask = (route: "retry" | "add-agent") => {
+  const ask = () => {
     setBusy(true);
     setRefused("");
     api
-      .post(`/api/tasks/${t.id}/${route}`, {})
+      .post(`/api/tasks/${t.id}/retry`, {})
       .catch((e) => (e instanceof ApiError ? setRefused(e.message) : fail(e)))
       .finally(() => setBusy(false));
   };
@@ -37,21 +36,10 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
       <div className="bt-h">Stopped</div>
       <p className="bt-stopped-why">{s.summary}</p>
       {s.reason && <StopReason id={`bt-stop-reason-${t.id}`} reason={s.reason} />}
-      {s.missing && !cant && (
-        <div>
-          <button type="button" className="btn primary sm" data-add-agent={s.missing.id} disabled={busy} onClick={() => ask("add-agent")}>
-            {addLabel(s.missing)}
-          </button>
-        </div>
-      )}
-      {cant && (
-        <p className="small bt-stopped-state" data-who-can-add>
-          {cant}
-        </p>
-      )}
+      {s.missing && <AddAgent taskId={t.id} missing={s.missing} />}
       {s.retry && !s.missing && (
         <div>
-          <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={() => ask("retry")}>
+          <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={ask}>
             Try again
           </button>
         </div>
@@ -77,7 +65,7 @@ export function RetryingBox({ t, name }: { t: Task; name: string }) {
     <section className={r.waiting ? "bt-retrying bt-retrying-waiting" : "bt-retrying"} aria-label={r.waiting ? `Waiting for ${name}` : "Try again"} data-retrying={t.id}>
       {r.waiting && <div className="bt-h">Waiting for {name}</div>}
       <p className="small bt-stopped-state" aria-live="polite">
-        {nameOf(r.by)} asked {name} to try again, <LocalTime ms={r.at} iso={new Date(r.at).toISOString()} kind="time" />.
+        {nameOf(r.by)} {r.added ? `added ${r.added}` : `asked ${name} to try again`}, <LocalTime ms={r.at} iso={new Date(r.at).toISOString()} kind="time" />.
       </p>
     </section>
   );

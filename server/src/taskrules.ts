@@ -7,8 +7,8 @@
 //   plain reason. A person answers a task that needs them in its chat (the web app posts an
 //   @mention), and the status stays the agent's to change. Admins too: no override.
 // - A done or cancelled agent-run task: a person sets no status. POST /api/tasks/:id/reopen, for
-//   anyone who can see its chat, sets it back to todo and posts a message from that person in the
-//   task's chat, @mentioning the agent, so the agent wakes the usual way. An agent a service drives
+//   anyone who can see its chat, sets it back to todo and asks the agent, as that person's
+//   request; the task's chat says who asked in one small line, never in the person's name (askagent.ts). An agent a service drives
 //   is reopened only when that service has said it can redo work (service_accounts.can_redo, off
 //   until the service, PUT /api/service/redo, or an admin, PUT /api/service-accounts/:name/redo, turns
 //   it on); otherwise 409.
@@ -20,6 +20,7 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import { driverOf, serviceByName, serviceCanRedo, setServiceRedo } from "./serviceaccounts.ts";
 import { DM_CLOSED, personMayWrite } from "./agentdms.ts";
+import { askAgent } from "./askagent.ts";
 
 type Status = "todo" | "working" | "needs_you" | "checking" | "done" | "cancelled";
 interface TaskLike {
@@ -42,7 +43,7 @@ export function personMoveRefusal(t: TaskLike, to: string, agent: string): strin
 /** The plain sentence for a driven agent whose service can't redo work. */
 export const cantRedo = (agent: string) => `${agent} can't redo a finished task. Ask in the chat for a new run.`;
 
-/** The message a reopen posts, from the person, to the agent. */
+/** What a reopen asks the agent, as the person's request. The chat shows only that they asked. */
 export const reopenText = (handle: string, person: string, title: string) => `@${handle} Reopened by ${person}: please redo "${title}".`;
 
 class Refusal extends Error {
@@ -103,9 +104,7 @@ export function registerTaskRules(api: Hono<any>, app: App, can: { isAdmin: (u: 
       const sid = driverOf(db, a.id);
       if (sid && !serviceCanRedo(db, sid)) throw new Refusal(409, cantRedo(a.name));
       const task = svc.updateTask(t.id, { status: "todo" });
-      // like a message the person writes: one stepping into an agents-only chat joins it
-      if (chat.kind === "agents" && !svc.isMember(chat.id, "user", u.id)) svc.addMember(chat.id, "user", u.id);
-      const message = svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body: reopenText(a.handle, u.name, t.title) });
+      const message = askAgent(app, { chatId: chat.id, userId: u.id, agentId: a.id, text: reopenText(a.handle, u.name, t.title), line: `${u.name} asked ${a.name} to redo "${t.title}".`, taskId: t.id });
       return { task, message };
     }),
   );

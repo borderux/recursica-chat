@@ -31,3 +31,31 @@ export function cantAdd(m: MissingAgent, userId: string): string {
   if (m.people.some((p) => p.id === userId)) return "";
   return m.people.length ? `Only someone in this chat can add ${m.name}: ${anyOf(m.people.map((p) => p.name))}.` : `Only someone in this chat can add ${m.name}, and no person is in it.`;
 }
+
+/** A button in the chat's thread: the message it's under, and the stopped task a click goes on with. */
+export interface AddInChat {
+  messageId: string;
+  taskId: string;
+  missing: MissingAgent;
+}
+
+/**
+ * Where the chat shows the button: once for each agent that stopped and the agent it needs, for the
+ * latest of its stopped tasks, under the latest message in words by the agent that stopped, or under
+ * the chat's last message when that agent has written none of those shown.
+ */
+export function addsInChat(
+  tasks: { id: string; assigneeId: string; stopped?: { at: number; missing?: MissingAgent } | null }[],
+  msgs: { id: string; kind: string; authorType: string; authorId: string }[],
+): AddInChat[] {
+  const last = msgs.at(-1);
+  if (!last) return [];
+  const out = new Map<string, AddInChat>();
+  for (const t of [...tasks].sort((a, b) => (a.stopped?.at ?? 0) - (b.stopped?.at ?? 0))) {
+    const m = t.stopped?.missing;
+    if (!m) continue;
+    const under = msgs.findLast((x) => x.kind === "text" && x.authorType === "agent" && x.authorId === t.assigneeId) ?? last;
+    out.set(`${t.assigneeId} ${m.id || m.name}`, { messageId: under.id, taskId: t.id, missing: m });
+  }
+  return [...out.values()];
+}

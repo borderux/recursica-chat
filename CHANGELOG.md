@@ -19,6 +19,8 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 
 ### Changed
 
+- **Buttons never write in a person's name.** Try again, Add an agent and Reopen leave one small line, such as "Person A added Wren.", and the agent gets the request. The button that adds a missing agent is in the chat too.
+- A stopped task stands in Needs you, since it waits for a person.
 - Members only see the activity, approvals, memories and tool calls of chats they're in. Agent controls need the builder role.
 - A group message that mentions only people wakes no agent.
 

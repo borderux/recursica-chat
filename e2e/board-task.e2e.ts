@@ -158,7 +158,7 @@ test("clicking a card opens its task over the board, with the task's fields and 
   assert.equal(label, "Draft the landing page", "labelled by the task's title");
   await waitText(page, /brief\.md/, "the task's file");
   const t = await dialogText();
-  for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Agent\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Plan\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
+  for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Agent\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Task list\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
     assert.match(t, want);
   assert.match(t, /Comments\s*No comments yet\./, "the comments (e2e/task-comments.e2e.ts)");
   assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "an agent's task: no status menu");
@@ -286,6 +286,7 @@ test("a status change in the window moves the card behind it, and a refused one 
 });
 
 const lastMessage = (chatId: string) => h.app.db.prepare("SELECT author_type, author_id, body FROM messages WHERE chat_id = ? AND kind = 'text' AND author_type = 'user' ORDER BY ts DESC LIMIT 1").get(chatId) as any;
+const lastLine = (chatId: string) => (h.app.db.prepare("SELECT body FROM messages WHERE chat_id = ? AND author_type = 'system' ORDER BY ts DESC LIMIT 1").get(chatId) as any)?.body;
 
 test("a task an agent runs: Cancel task only, an Answer box when it needs you, who finished it once finished", async () => {
   // needs you: the answer goes to the chat, to the agent; the status stays the agent's
@@ -343,7 +344,7 @@ test("a task its agent stopped: Stopped, one plain sentence, then why, in the re
   const t = h.app.svc.task(ids.frame);
   h.app.svc.bus.emitEvent({ type: "task", chatId: t.chatId, task: t });
   await waitFor(async () => /Stopped/.test(await page.$eval(`[data-task="${ids.frame}"]`, (e) => (e as HTMLElement).innerText).catch(() => "")), "the card's mark", 10_000, 100);
-  assert.equal(await columnOf(ids.frame), "todo", "out of Needs you");
+  assert.equal(await columnOf(ids.frame), "needs_you", "it waits for a person");
   // the card: the red box, its sentence, then why, the label tied to the reason
   const cardBox = await page.$eval(`[data-task="${ids.frame}"] [data-stopped-card]`, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim());
   assert.equal(cardBox, "Stopped The frame couldn't be built: its check failed three times. Why it stopped frame check: 3 of 3 runs failed (type error in Header.tsx)");
@@ -357,14 +358,14 @@ test("a task its agent stopped: Stopped, one plain sentence, then why, in the re
   assert.doesNotMatch(await page.$eval(`${DIALOG} .bt-facts`, (e) => (e as HTMLElement).innerText), /Why it stopped|frame check/, "not again in the details");
   assert.equal(await page.$$(`${DIALOG} .bt-answer`).then((l) => l.length), 0, "no Answer box");
   await page.click(`${DIALOG} [data-try-again]`);
-  await waitFor(() => lastMessage(ids.launch)?.body === "@designer map landing-page-20261206", "the request in the chat, from the person", 10_000, 100);
+  await waitFor(() => lastLine(ids.launch) === "Person A asked Designer to try again.", "one small line in the chat, not in the person's name", 10_000, 100);
   // the stop clears at once: no "Stopped", no sentence, no reason; it waits for its agent, in To do
   await page.waitForSelector(`${DIALOG} [data-retrying]`, { timeout: 10_000 });
   assert.match((await page.$eval(`${DIALOG} [data-retrying]`, (e) => (e as HTMLElement).innerText)).replace(/\s+/g, " ").trim(), /^Waiting for Designer Person A asked Designer to try again, today at \d{1,2}:\d\d(\s[AP]M)?\.$/);
   assert.equal(await page.$$(`${DIALOG} [data-stopped]`).then((l) => l.length), 0, "no Stopped box");
   assert.equal(await page.$$(`${DIALOG} [data-try-again]`).then((l) => l.length), 0, "asked once");
   assert.doesNotMatch(await dialogText(), /Why it stopped|its check failed three times/);
-  assert.equal(await columnOf(ids.frame), "todo", "still To do");
+  assert.equal(await columnOf(ids.frame), "todo", "in To do, waiting for its agent");
   const card = () => page.$eval(`[data-task="${ids.frame}"]`, (e) => (e as HTMLElement).innerText).catch(() => "");
   assert.match(await card(), /Waiting for Designer/);
   assert.doesNotMatch(await card(), /Stopped|its check failed/);

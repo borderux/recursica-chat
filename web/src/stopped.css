@@ -16,6 +16,8 @@
 .board-stopped .bt-h { font-size: 12.5px; }
 .board-stopped .bt-reason { font-size: 12px; }
 .bt-reason-short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+/* the button that adds a missing agent, under a message in the chat, in line with the bubbles */
+.add-in-chat { margin: 8px 0 4px 52px; }
 @media (max-width: 600px) {
-  .bt-stopped .btn { min-height: 44px; font-size: 15px; }
+  .bt-stopped .btn, .add-in-chat .btn { min-height: 44px; font-size: 15px; }
 }

@@ -221,8 +221,8 @@ test("a task that needs an agent who isn't in the chat: the card names it; one b
   await shot("missing-agent");
   await page.click(`${DIALOG} [data-add-agent]`);
   await page.waitForSelector(`${DIALOG} [data-retrying]`, { timeout: 10_000 });
-  const last = h.app.db.prepare("SELECT body FROM messages WHERE chat_id = ? AND author_type = 'user' ORDER BY ts DESC LIMIT 1").get(ids.launch) as { body: string };
-  assert.equal(last.body, "@designer build landing-page");
+  const last = h.app.db.prepare("SELECT body FROM messages WHERE chat_id = ? AND author_type = 'system' ORDER BY ts DESC LIMIT 1").get(ids.launch) as { body: string };
+  assert.equal(last.body, "Person A added Researcher.");
   assert.ok(h.app.svc.chatAgents(ids.launch).some((x) => x.handle === "researcher"), "added");
   await closeWindow();
 });

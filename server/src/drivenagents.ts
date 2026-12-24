@@ -63,7 +63,7 @@ import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, s
 import { parseProgress } from "./taskprogress.ts";
 import { heldStatus } from "./taskwaiting.ts";
 import { registerServiceTaskComments } from "./taskcomments.ts";
-import { registerServiceTaskStopped } from "./taskstopped.ts";
+import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
@@ -361,6 +361,7 @@ export class DrivenAgents {
             throw new HttpRefusal(400, (e as Error).message);
           }
         }
+        if (b.status !== undefined && b.status !== "needs_you") endStop(db, t.id); // its agent goes on, even where a question holds it at Needs you
         let task = Object.keys(patch).length || progress === undefined ? svc.updateTask(t.id, patch) : t;
         if (progress !== undefined) task = svc.setTaskProgress(t.id, progress);
         return c.json({ task });

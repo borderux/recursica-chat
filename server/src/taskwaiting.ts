@@ -25,7 +25,7 @@ import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import { openQuestionsOf } from "./taskcomments.ts";
-import { stoppedOf } from "./taskstopped.ts";
+import { endStop, stoppedOf } from "./taskstopped.ts";
 
 const WAITING = "needs_you";
 /** The statuses an agent's task leaves for Needs you while it waits on a person. */
@@ -62,6 +62,7 @@ export function heldStatus(db: DB, taskId: string, status: string): string {
  * Needs you, and its plan card is refreshed. The caller sends the task event. Returns whether it moved.
  */
 export function holdForQuestion(app: App, taskId: string): boolean {
+  endStop(app.db, taskId); // the question is what waits now, not an earlier stop (taskstopped.ts)
   const t = app.svc.task(taskId);
   if (!t || !OPEN.has(t.status)) return false;
   app.db.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?").run(WAITING, now(), taskId);
