@@ -6,6 +6,7 @@
 //   A title that isn't a question joins with ": ".
 // - an answer in the person's own words: 'Person A answered "Save the order?" in their own words:
 //   "Only for large orders.", <when>.'
+import { joined } from "./questionpick.ts";
 
 /** What an answered line is made of: the question's line, the choice's label and decided, or the person's own words. */
 export interface AnswerParts {
@@ -37,10 +38,12 @@ export function answeredLead(p: AnswerParts, name: string): string {
 }
 
 /** A question's parts for its answered line; null while it has no answer. */
-export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; decided?: string }[] | null; answer?: { choice: string; text?: string } | null }): AnswerParts | null {
+export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; decided?: string }[] | null; answer?: { choice: string; choices?: string[]; text?: string } | null }): AnswerParts | null {
   const a = q.answer;
   if (!a) return null;
   if (a.choice === "own") return { question: questionLine(q), label: "", own: true, text: a.text };
+  // picked from a dropdown, one or more: every label (questionpick.ts)
+  if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);
   return { question: questionLine(q), label: c?.label ?? a.choice, decided: c?.decided };
 }

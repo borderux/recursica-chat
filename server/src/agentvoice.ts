@@ -12,7 +12,7 @@
 // Routes for a service (serviceaccounts.ts's checks, and drivenagents.ts's scope: the chat is one the
 // service's agents are in, else 404; the agent one it drives, else 403, and in that chat, else 409):
 //
-// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, missingAgents, fileAnswers, trainingChoice, typing, removeFiles, questionSeries, questionPictures }. Answers whether
+// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, missingAgents, fileAnswers, trainingChoice, typing, removeFiles, questionSeries, questionPictures, questionPick }. Answers whether
 //   the switch is on or off; quietLines (the quiet note and the hand-off route below) and chatQuestions
 //   (an agent message's question, below) are on exactly when agent voice is, and so is statusAnswers
 //   (a status message that ends as the agent's answer, below). questionCards is always
@@ -342,7 +342,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

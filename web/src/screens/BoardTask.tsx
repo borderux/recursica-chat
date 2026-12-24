@@ -436,7 +436,7 @@ export function TaskModal(props: TaskModalProps) {
             <span className="muted">, {dayLabel(t.updatedAt)}</span>
           </dd>
         </dl>
-        <QuestionRecord list={comments.list} />
+        <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} />
         <section className="bt-files" aria-label="Files">
           <div className="bt-h">Files</div>
           {files[t.id]?.length ? <FileChips files={files[t.id]} /> : <div className="small muted">No files yet.</div>}

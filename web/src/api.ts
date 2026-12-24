@@ -208,9 +208,9 @@ export interface TaskComment {
   createdAt: number;
   deleted: boolean;
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
-  choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string; ends?: true; small?: true }[] | null;
+  choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string; ends?: true; small?: true; unavailable?: string }[] | null;
   /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
-  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
+  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, and whether people may answer in their own words. */
   title?: string;
   ownAnswer?: true;
@@ -225,6 +225,8 @@ export interface TaskComment {
   /** On a question asked as one of a series, one at a time: its place in it; and the picture it is about, with the spot to mark (server/src/questionseries.ts). */
   series?: { id: string; at: number; of: number };
   picture?: { file: string; alt: string; spot: { x: number; y: number; w: number; h: number } };
+  /** On a question answered from a dropdown: more than one, the choice that goes with no other, and whether its answer can be changed (server/src/questionpick.ts). */
+  pick?: { many?: true; none?: string; again?: true };
 }
 export interface Memory {
   id: string;

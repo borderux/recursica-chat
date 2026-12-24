@@ -20,6 +20,8 @@
 // - the question's details, when the agent gave some: what its team reads (a check's score, ids), folded
 //   away under "Details" at the bottom, as plain text;
 // - one of a series asked one at a time: its place, "2 of 5", and, once answered, that the next comes here;
+// - a question with a pick (server/src/questionpick.ts): a dropdown of its choices instead of the table, one
+//   or more at once, and, where its answer can be changed, "Change" (ui/questionpick.tsx);
 // - the picture it is about, with the spot marked (ui/questionpicture.tsx).
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
@@ -38,6 +40,8 @@ import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
+import { ChangePick, PickForm } from "./questionpick.tsx";
+import { earlierAnswers, pickedLabels } from "../questionpick.ts";
 import { nextWords, seriesWords } from "../questionseries.ts";
 import "../questioncard.css";
 import "../questionseries.css";
@@ -137,7 +141,18 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
       <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={q.body} /></MentionedAgents.Provider> : q.body}</div>
       {q.picture && <QuestionPicture picture={q.picture} />}
       {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
-      {quickAnswers(q) ? (
+      {q.pick ? (
+        ans ? (
+          <div className="q-taken" data-option={ans.choice}>
+            <b>{pickedLabels(q)}</b> <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />
+            <ChangePick q={q} onAnswered={onAnswered} reload={reload} />
+          </div>
+        ) : live ? (
+          <PickForm q={q} trains={trains} onAnswered={onAnswered} reload={reload} />
+        ) : (
+          <ul className="q-pick-names small muted">{choices.map((c) => <li key={c.value}>{c.label}</li>)}</ul>
+        )
+      ) : quickAnswers(q) ? (
         <QuestionButtons q={q} live={live} busy={busy} by={ans && <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />} onChoose={(choice) => void answer({ choice })} />
       ) : (
       <table className="q-options">
@@ -261,8 +276,9 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
 }
 
 /** What was asked on a task and how it was answered, under its details: never as comments. */
-export function QuestionRecord({ list }: { list: TaskComment[] | null }) {
+export function QuestionRecord({ list, onAnswered, reload }: { list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const asked = (list ?? []).filter((c) => !c.deleted && !!c.choices?.length);
+  const answerer = usePersonName();
   if (!asked.length) return null;
   return (
     <section className="q-record" aria-label="Questions and answers">
@@ -273,6 +289,12 @@ export function QuestionRecord({ list }: { list: TaskComment[] | null }) {
             // the answer as one sentence that stands alone, then who chose it and when
             <li key={q.id} data-record={q.id}>
               <AnswerSentence q={q} files />
+              {q.pick && <ChangePick q={q} onAnswered={onAnswered} reload={reload} />}
+              {earlierAnswers(q, list ?? []).map((a) => (
+                <div key={a.id} className="small muted" data-earlier-answer>
+                  Before: {a.body}, <LocalTime ms={a.createdAt} iso={new Date(a.createdAt).toISOString()} kind="time" />, by {answerer(a.author)}.
+                </div>
+              ))}
             </li>
           ) : (
             <li key={q.id} data-record={q.id}>

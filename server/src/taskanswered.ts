@@ -73,6 +73,12 @@ export function moveOnAnswer(app: App, taskId: string, answerId: string, at = no
   return true;
 }
 
+/** A question answered again (questionpick.ts): the answer that moved the task on is now the new one. */
+export function answerChanged(db: DB, taskId: string, from: string, to: string): void {
+  table(db);
+  db.prepare("UPDATE task_answered SET answer_id = ? WHERE task_id = ? AND answer_id = ?").run(to, taskId, from);
+}
+
 /** The answer that moved the task on, while the move stands; else null. */
 export function answeredOf(db: DB, row: { id: string; status: string }): Answered | null {
   table(db);
