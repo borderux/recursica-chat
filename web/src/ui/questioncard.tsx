@@ -19,6 +19,8 @@
 // name, and when. The agent's own line after it says only what's new.
 // - the question's details, when the agent gave some: what its team reads (a check's score, ids), folded
 //   away under "Details" at the bottom, as plain text;
+// - one of a series asked one at a time: its place, "2 of 5", and, once answered, that the next comes here;
+// - the picture it is about, with the spot marked (ui/questionpicture.tsx).
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
 import { useId, useRef, useState, type FormEvent } from "react";
@@ -34,7 +36,11 @@ import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
 import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
+import { QuestionPicture } from "./questionpicture.tsx";
+import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
+import { nextWords, seriesWords } from "../questionseries.ts";
 import "../questioncard.css";
+import "../questionseries.css";
 
 /** The "Recommended" badge: the agent's one-line reason in its tooltip, reachable by keyboard and read out by screen readers. */
 function Recommended({ reason }: { reason?: string }) {
@@ -122,11 +128,18 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
   const who = whoMayAnswer(q.workRoles);
   // the window's title already says it: said once
   const said = !!q.title && shown.includes(q.title);
+  const step = seriesWords(q);
+  const next = nextWords(q);
   return (
     <section className="bt-answer q-card" aria-label={q.title || `${name} needs you`} data-open-question={q.id}>
+      {step && <div className="q-step" data-question-step={step}>{step}</div>}
       {!said && <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>}
       <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={q.body} /></MentionedAgents.Provider> : q.body}</div>
+      {q.picture && <QuestionPicture picture={q.picture} />}
       {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
+      {quickAnswers(q) ? (
+        <QuestionButtons q={q} live={live} busy={busy} by={ans && <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />} onChoose={(choice) => void answer({ choice })} />
+      ) : (
       <table className="q-options">
         <tbody>
           {choices.map((c) => {
@@ -208,6 +221,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
           )}
         </tbody>
       </table>
+      )}
       {live && choices.some((c) => c.file) && (
         <input
           ref={picker}
@@ -229,6 +243,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
       <div className="q-live" aria-live="polite">
         {ans ? <AnswerSentence q={q} /> : ""}
       </div>
+      {next && <p className="small q-next" role="status">{next}</p>}
       {refused && !ans && (
         <div className="small wr-refused" role="alert">
           {refused}

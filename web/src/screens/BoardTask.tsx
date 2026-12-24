@@ -82,7 +82,7 @@ function NeedsYouBox({ t, handle, name, comments, shown }: { t: Task; handle: st
   const q = box && "question" in box ? box.question : box && "note" in box ? box.note : undefined;
   const merge = (x: TaskComment) => setList((l) => mergeComment(l ?? [], x));
   if (box && "note" in box) return <NoteBox t={t} q={box.note} name={name} onPosted={merge} />;
-  if (q) return <QuestionCard q={q} name={name} onAnswered={merge} reload={() => void load()} shown={shown} />;
+  if (q) return <QuestionCard key={q.id} q={q} name={name} onAnswered={merge} reload={() => void load()} shown={shown} />;
   if (!box) return null;
   return <AnswerBox t={t} handle={handle} name={name} />;
 }

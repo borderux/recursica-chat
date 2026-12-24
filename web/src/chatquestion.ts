@@ -3,6 +3,7 @@
 // Pure, so the tests can run it.
 import type { Task, TaskComment } from "./api.ts";
 import { waitingNote } from "./needsyou.ts";
+import { shownInPlace } from "./questionseries.ts";
 
 /** A message's meta.question: the task, the question's comment when there is one, and the task's title. */
 export interface ChatQuestionRef {
@@ -33,7 +34,9 @@ export function chatQuestionView(ref: ChatQuestionRef, list: TaskComment[] | nul
   const open = (): ChatQuestionView => (status === undefined ? { kind: "loading" } : status === "needs_you" ? { kind: "open" } : { kind: "none" });
   if (!ref.commentId) return open();
   if (list === null) return { kind: "loading" };
-  const q = list.find((c) => c.id === ref.commentId);
+  const asked = list.find((c) => c.id === ref.commentId);
+  // a series asked one at a time: its latest question shows in the first one's place
+  const q = asked && shownInPlace(asked, list);
   if (!q || q.deleted) return { kind: "gone" };
   if (!q.choices?.length) return open();
   if (q.answer && waitingNote(list)?.id === q.id) return { kind: "note", q };
