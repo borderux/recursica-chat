@@ -7,24 +7,28 @@
 // window says who asked the agent to try again, by name, and "Waiting for <agent>" until the agent
 // starts; the Board card says "Waiting for <agent>". When the agent starts, the task is In progress and
 // the window keeps only the line saying who asked. If the agent can't start, it stops the task again, with its reason.
+// When another agent the work needs isn't in the chat (web/src/missingagent.ts), the button adds it and
+// the work goes on; a person who can't add it reads who can. Try again isn't there until it's in the chat.
 import { useState } from "react";
 import { api, ApiError, type Task } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { LocalTime } from "./localtime.tsx";
 import { usePersonName } from "./answersentence.tsx";
+import { addLabel, cantAdd } from "../missingagent.ts";
 import "../stopped.css";
 
 export function StoppedBox({ t, name }: { t: Task; name: string }) {
-  const { fail } = useStore();
+  const { fail, me } = useStore();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
   const s = t.stopped;
   if (!s) return null;
-  const retry = () => {
+  const cant = s.missing ? cantAdd(s.missing, me.id) : "";
+  const ask = (route: "retry" | "add-agent") => {
     setBusy(true);
     setRefused("");
     api
-      .post(`/api/tasks/${t.id}/retry`, {})
+      .post(`/api/tasks/${t.id}/${route}`, {})
       .catch((e) => (e instanceof ApiError ? setRefused(e.message) : fail(e)))
       .finally(() => setBusy(false));
   };
@@ -33,9 +37,21 @@ export function StoppedBox({ t, name }: { t: Task; name: string }) {
       <div className="bt-h">Stopped</div>
       <p className="bt-stopped-why">{s.summary}</p>
       {s.reason && <StopReason id={`bt-stop-reason-${t.id}`} reason={s.reason} />}
-      {s.retry && (
+      {s.missing && !cant && (
         <div>
-          <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={retry}>
+          <button type="button" className="btn primary sm" data-add-agent={s.missing.id} disabled={busy} onClick={() => ask("add-agent")}>
+            {addLabel(s.missing)}
+          </button>
+        </div>
+      )}
+      {cant && (
+        <p className="small bt-stopped-state" data-who-can-add>
+          {cant}
+        </p>
+      )}
+      {s.retry && !s.missing && (
+        <div>
+          <button type="button" className="btn primary sm" data-try-again disabled={busy} onClick={() => ask("retry")}>
             Try again
           </button>
         </div>

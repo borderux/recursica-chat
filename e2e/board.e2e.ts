@@ -9,6 +9,7 @@ import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { startApp, Client, waitFor, type Harness } from "../test/helpers.ts";
 import { attachPlan, ensureGroup, renameGroup } from "../server/src/plangroups.ts";
+import { stopTask } from "../server/src/taskstopped.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHOTS = process.env.BOARD_SHOTS ?? "";
@@ -206,6 +207,24 @@ test("a card says its plan, then its plan group once it's in one, live; a task o
   await shot("card-goal");
   renameGroup(h.app, g.id, "Spring launch");
   await waitFor(async () => (await part(ids.publish)) === "Goal: Spring launch", "its new name, live", 10_000, 100);
+});
+
+test("a task that needs an agent who isn't in the chat: the card names it; one button adds it, with no Try again, and the work goes on", async () => {
+  stopTask(h.app, ids.publish, { summary: "{agent} isn't in this chat, so I can't ask for the review.", reason: "", retry: "build landing-page", missing: { agent: "researcher", job: "the researcher" } });
+  const t = h.app.svc.task(ids.publish);
+  h.app.svc.bus.emitEvent({ type: "task", chatId: t.chatId, task: t });
+  const words = (sel: string) => page.$eval(sel, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()).catch(() => "");
+  await waitFor(async () => (await words(`[data-task="${ids.publish}"] [data-stopped-card]`)) === "Stopped Researcher isn't in this chat, so I can't ask for the review.", "the card's sentence", 10_000, 100);
+  await page.click(`[data-task="${ids.publish}"] .board-card-t b`);
+  await page.waitForSelector(`${DIALOG} [data-stopped]`);
+  assert.equal(await words(`${DIALOG} [data-stopped]`), "Stopped Researcher isn't in this chat, so I can't ask for the review. Add Researcher to this chat");
+  await shot("missing-agent");
+  await page.click(`${DIALOG} [data-add-agent]`);
+  await page.waitForSelector(`${DIALOG} [data-retrying]`, { timeout: 10_000 });
+  const last = h.app.db.prepare("SELECT body FROM messages WHERE chat_id = ? AND author_type = 'user' ORDER BY ts DESC LIMIT 1").get(ids.launch) as { body: string };
+  assert.equal(last.body, "@designer build landing-page");
+  assert.ok(h.app.svc.chatAgents(ids.launch).some((x) => x.handle === "researcher"), "added");
+  await closeWindow();
 });
 
 test("clicking a card opens its task over the board, not its chat (more in board-task.e2e.ts)", async () => {
