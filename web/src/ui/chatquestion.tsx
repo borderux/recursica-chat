@@ -16,6 +16,9 @@ import { chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
 import "../board.css";
 import "../chatquestion.css";
 
+/** A stopped task waits in Needs you for its button, not for an answer (ui/stoppedbox.tsx). */
+const asking = (t?: Task): Task["status"] => (!t ? "cancelled" : t.stopped ? "todo" : t.status);
+
 /** The task's status, live: from the chat's tasks, then each `task` event; undefined while it loads. */
 function useTaskStatus(taskId: string, chatId: string): Task["status"] | undefined {
   const [status, setStatus] = useState<Task["status"] | undefined>(undefined);
@@ -23,14 +26,14 @@ function useTaskStatus(taskId: string, chatId: string): Task["status"] | undefin
     let on = true;
     api
       .get<{ tasks: Task[] }>(`/api/tasks?chat=${encodeURIComponent(chatId)}`)
-      .then((r) => on && setStatus(r.tasks.find((t) => t.id === taskId)?.status ?? "cancelled"))
+      .then((r) => on && setStatus(asking(r.tasks.find((t) => t.id === taskId))))
       .catch(() => {});
     return () => {
       on = false;
     };
   }, [taskId, chatId]);
   useBus((e) => {
-    if (e.type === "task" && e.task.id === taskId) setStatus(e.task.status);
+    if (e.type === "task" && e.task.id === taskId) setStatus(asking(e.task));
   });
   return status;
 }
