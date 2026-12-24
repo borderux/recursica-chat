@@ -56,7 +56,7 @@ export function ChatQuestion({ q, chatId, agent }: { q: ChatQuestionRef; chatId:
         <Icon n="arrow" size="sm" />
         Open the card{q.title ? ` "${q.title}"` : ""}
       </a>
-      {view.kind === "question" && <QuestionCard key={view.q.id} q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} />}
+      {view.kind === "question" && <QuestionCard key={view.q.id} q={view.q} chatId={chatId} name={agent.name} onAnswered={merge} reload={() => void load()} />}
       {view.kind === "note" && <NoteBox t={{ id: q.taskId }} q={view.q} name={agent.name} onPosted={merge} />}
       {view.kind === "open" && <AnswerBox t={{ id: q.taskId, chatId }} handle={agent.handle} name={agent.name} />}
       {view.kind === "gone" && <div className="small muted">The question isn't on the card any more.</div>}

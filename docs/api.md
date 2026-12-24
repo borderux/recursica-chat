@@ -137,7 +137,7 @@ An agent has a name, a handle and, if the server's operator gave it one, a key.
 What a service gets, a program that drives agents from outside:
 
 - `GET /api/service/agents`: `{ agents: [{ id, key, handle, name }] }`. `GET /api/service/me`: `agents` is the list of handles, and `agentList` the same list as `/api/service/agents`.
-- `GET /api/service/chats` and `/api/service/chats/:id`: each agent in `members` is `{ type: "agent", id, key, handle, name }`. A person is `{ type: "user", handle }`.
+- `GET /api/service/chats` and `/api/service/chats/:id`: each agent in `members` is `{ type: "agent", id, key, handle, name }`. A person is `{ type: "user", handle, name }`, with `workRoles` while [work roles](#work-roles) are on: a list, empty for a person who holds none or is deactivated.
 - A request, and the reply to a private instruction: `agent` is the agent's handle now, `agentId` its id and `agentKey` its key or null. A request `from` an agent has `agentId` and `agentKey` too.
 
 ## Chats and messages
@@ -274,8 +274,8 @@ The server keeps them in three nullable columns of `task_comments`: `choices` (t
   - 409: the question was answered already, `"This question was answered already by <name>"`. A question takes one answer.
   - 403, with [work roles](#work-roles), each with a plain reason, in this order. An admin or the owner is refused too: work roles aren't the access role. The web app shows the reason under the question's buttons.
     - the question's roles are all gone from the file, or the feature is off: no one may answer, `"This question is for Approver, a role no longer on this server, so no one can answer it."`;
-    - the person holds no work role: `"You have no role yet, so you can't answer questions. An admin can give you a role on the People page."`;
-    - the question is for some work roles and the person holds none of them: `"This question is for a Reviewer or an Approver. An admin can give you a role on the People page."`.
+    - the question is for some work roles and the person holds none of them: which role can, then the people in the task's chat who hold one, `"Only a Reviewer can confirm this. Person B can confirm it."`, or `"Only a Reviewer can confirm this. Nobody in this chat is a Reviewer. Someone in this chat can add one."`. It never names a person who isn't in the chat, or a deactivated one;
+    - the question is for no role in particular and the person holds none: `"You have no role yet, so you can't answer questions. An admin can give you a role on the People page."`.
   - 400: `choice` isn't one of the question's values.
   - 400: `trains` on a question without `training` (or while the setting is off), or a `trains` that isn't `true` or `false`.
 

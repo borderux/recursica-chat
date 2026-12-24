@@ -480,7 +480,8 @@ test("what a service gets: each agent's id, key, handle and name, on its routes,
 
     const chat = (await owner.post("/api/chats", { name: "Group", agents: [a.id, b.id] })).json.chat;
     const elsewhere = (await owner.post("/api/chats", { name: "Elsewhere", agents: [b.id] })).json.chat;
-    const person = { type: "user", handle: (Object.values((await owner.get("/api/profiles")).json.profiles)[0] as any).handle };
+    const who = Object.values((await owner.get("/api/profiles")).json.profiles)[0] as any;
+    const person = { type: "user", handle: who.handle, name: "Tash" };
     const members = (c: any) => c.members.sort((x: any, y: any) => String(x.handle).localeCompare(y.handle));
     const want = members({ members: [person, { type: "agent", ...mine }, { type: "agent", ...other }] });
     const chats = (await call("GET", "/api/service/chats")).json.chats;
