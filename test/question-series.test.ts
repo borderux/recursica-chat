@@ -67,6 +67,22 @@ test("a series is asked one at a time: a second open one is refused, each answer
   }
 });
 
+test("a lesser choice is kept as one, so its button is smaller, and it's answered like any other", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const choices = [{ value: "all", label: "Fix it on every screen" }, { value: "here", label: "Only on this screen", small: true }];
+    const one = await s.ask(1, { choices });
+    assert.equal(one.status, 201, JSON.stringify(one.json));
+    const kept = (await s.comments()).find((c) => c.id === one.json.comment.id).choices;
+    assert.deepEqual(kept.map((c: any) => [c.label, c.small]), [["Fix it on every screen", undefined], ["Only on this screen", true]]);
+    assert.equal((await s.answer(one.json.comment.id, "here")).status, 201);
+    assert.equal((await s.ask(2, { choices: [{ ...choices[1], small: "yes" }] })).status, 400);
+  } finally {
+    await h.close();
+  }
+});
+
 test("a choice that ends the series moves the task on at once", async () => {
   const h = await startApp();
   try {

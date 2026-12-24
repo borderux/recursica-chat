@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The answers to one of a series of quick questions (server/src/questionseries.ts): one button per
-// choice, named by its label, in a row, and the choice that ends the series set apart as the way out.
+// choice, named by its label, in a row, a lesser one smaller, and the choice that ends the series set
+// apart as the way out.
 // Answered, the choice taken and who took it. A question with files, a recommendation or an answer in
 // the person's own words keeps the table of options (ui/questioncard.tsx).
 import type { ReactNode } from "react";
@@ -21,7 +22,7 @@ export function QuestionButtons({ q, live, busy, by, onChoose }: { q: TaskCommen
     <div className="q-quick" role="group" aria-label="Your answer">
       {choices.map((c) =>
         live ? (
-          <button key={c.value} type="button" className={c.ends ? "btn sm q-way-out" : "btn"} data-choice={c.value} disabled={busy} title={c.description} onClick={() => onChoose(c.value)}>
+          <button key={c.value} type="button" className={c.ends ? "btn sm q-way-out" : c.small ? "btn sm" : "btn"} data-choice={c.value} disabled={busy} title={c.description} onClick={() => onChoose(c.value)}>
             {c.label}
           </button>
         ) : (
