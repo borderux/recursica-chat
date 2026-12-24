@@ -164,7 +164,8 @@ export interface TaskComment {
 }
 
 const ready = new WeakSet<object>();
-function table(db: DB): void {
+/** The task_comments table with every column of questions and answers. Exported for questionsinchat.ts, which can be the first to read it. */
+export function table(db: DB): void {
   if (ready.has(db)) return;
   sharedTaskComments(db); // the table itself (sharedtables.ts)
   // questions and answers: added in place to a table made before them

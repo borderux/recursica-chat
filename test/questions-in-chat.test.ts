@@ -264,3 +264,21 @@ test(
     }
   },
 );
+
+test("a server that has shown no task yet: the look runs without an error, and so does post-open-questions", async () => {
+  const h = await startApp();
+  try {
+    const columns = () => (h.app.db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as { name: string }[]).map((c) => c.name);
+    assert.ok(!columns().includes("title"), "a new database: the columns of questions come later");
+    assert.equal(new QuestionsInChat(h.app).look(), 0);
+    assert.ok(columns().includes("title"), "the look added them");
+  } finally {
+    await h.close();
+  }
+  const other = await startApp();
+  try {
+    assert.match(postOpenQuestionsNow(other.app), /^posted 0; skipped 0: /);
+  } finally {
+    await other.close();
+  }
+});
