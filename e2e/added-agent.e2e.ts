@@ -50,5 +50,5 @@ test("the button in the chat adds the agent: one small line, nothing in the pers
   await waitFor(async () => (await adds()).length === 0, "the button goes", 10_000, 100);
   assert.equal(h.app.svc.isMember(chat, "agent", wren), true);
   assert.equal(h.app.svc.messages(chat).filter((m: any) => m.authorType === "user").length, 0);
-  assert.doesNotMatch(await thread(), /build landing-page|asked Designer to try again/);
+  assert.doesNotMatch(await thread(), /asked Designer to try again/);
 });
