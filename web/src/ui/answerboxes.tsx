@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { api, type Task, type TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
+import { choiceText } from "../questionmenus.ts";
 
 /**
  * An answer that waits for the person's note, such as what to change: the note goes on the task as a
@@ -17,7 +18,8 @@ export function NoteBox({ t, q, name, onPosted }: { t: Pick<Task, "id">; q: Task
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const a = q.answer!;
-  const label = q.choices?.find((c) => c.value === a.choice)?.label ?? a.choice;
+  const taken = q.choices?.find((c) => c.value === a.choice);
+  const label = taken ? choiceText(taken) : a.choice;
   const by = a.by.type === "user" && a.by.id === me.id ? "You" : a.by.name || "Someone";
   const send = (e: FormEvent) => {
     e.preventDefault();
