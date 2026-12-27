@@ -18,6 +18,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - **A task that needs an agent not in its chat** says so by the agent's name, with one button that adds the agent and goes on. Someone who can't add it sees who can, and Try again waits until the agent is there.
 - **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept.
 - **A question nobody answers can be closed** by the program that asked it: its card shows what was taken and that nobody answered, never a person's name. An approval always waits for a person.
+- **A question can be passed on** to somebody who knows, where the program that asks offers it: a role or a person in the chat, or somebody outside it, added with the same click by a person who may add them. A question can also be for one person.
 
 ### Changed
 

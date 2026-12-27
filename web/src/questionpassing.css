@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Passing a question on: the button under a question's choices, and its list (ui/questionpassing.tsx). */
+.q-pass { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.q-pass-panel { width: 100%; min-width: 0; display: grid; gap: 8px; justify-items: start; padding: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); }
+.q-pass-panel:focus { outline: none; }
+.q-pass-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.q-pass-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; width: 100%; }
+.q-pass-list { list-style: none; margin: 0; padding: 0; width: 100%; max-height: 320px; overflow-y: auto; }
+.q-pass-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 2px; border-top: 1px solid var(--line); }
+.q-pass-list > li:first-child { border-top: 0; }
+.q-pass-list .btn { flex: none; }
+.q-pass-who { min-width: 0; overflow-wrap: anywhere; }
+.q-pass-note { display: block; margin-top: 2px; }
+.q-pass-add { margin: 0; color: var(--ink-2); line-height: 1.45; }
+/* a phone: buttons big enough for a thumb */
+@media (max-width: 600px) {
+  .q-pass .btn, .q-pass-open { min-height: 44px; }
+}

@@ -20,7 +20,7 @@ export function ClosedQuestion({ q }: { q: TaskComment }) {
               <tr key={c.value} data-option={c.value} className={c.value === taken ? "q-chosen" : "q-not"}>
                 <th scope="row">
                   <div className="q-name">{choiceText(c)}</div>
-                  {c.value === taken && <span className="small q-by" data-taken>Taken</span>}
+                  {c.value === taken && <span className="small q-by" data-taken>{q.passedOn ? "For now" : "Taken"}</span>}
                 </th>
                 <td>{c.description ?? ""}</td>
               </tr>

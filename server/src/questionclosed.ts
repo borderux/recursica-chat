@@ -13,6 +13,8 @@
 //   answer, and an answer to a closed question is refused (taskcomments.ts answerQuestion).
 // - 403: an approval (a choice whose value is "approve") waits for a person, however long; and a question
 //   another service's agent asked. 404: no such question on the task. 400: anything else wrong.
+// - A question a person passed on (questionpassing.ts) is closed by that, with no choice. Its service may close
+//   it once more, with the choice it goes on with meanwhile: `closed` then carries both.
 // - A closed question waits for nobody: it leaves the task's openQuestions, openQuestion and Needs you, and
 //   a task no other question holds there goes to Working, with nobody named as having answered.
 // - Storage: one more nullable column of task_comments, closed: JSON { at, choice?, leftOpen? }. The
@@ -32,6 +34,8 @@ export interface Closed {
   choice?: string;
   /** That choice leaves the matter open. */
   leftOpen?: true;
+  /** A person passed it on (questionpassing.ts), which ended it: `choice` is then what the agent goes on with meanwhile. */
+  passedOn?: true;
 }
 
 /** What a person is told who answers a closed question. */
@@ -74,10 +78,11 @@ export function closeQuestion(app: App, taskId: string, questionId: string, mine
   if (raw.leftOpen !== undefined && raw.leftOpen !== null && typeof raw.leftOpen !== "boolean") throw new CommentRefusal(400, "leftOpen must be true or false");
   const taken = takenChoice(raw.choice, choices);
   if (raw.leftOpen === true && !taken) throw new CommentRefusal(400, "leftOpen goes with the choice that leaves it open");
-  const closed: Closed = { at, ...(taken ? { choice: taken.value } : {}), ...(raw.leftOpen === true ? { leftOpen: true as const } : {}) };
-  // one statement: it takes the question only while it has no answer and isn't closed
+  const passed = !!q.passed_on;
+  const closed: Closed = { at, ...(passed ? { passedOn: true as const } : {}), ...(taken ? { choice: taken.value } : {}), ...(raw.leftOpen === true ? { leftOpen: true as const } : {}) };
+  // one statement: it takes the question only while it has no answer and isn't closed, or was only passed on
   const done = db
-    .prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)")
+    .prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND (closed IS NULL OR (passed_on IS NOT NULL AND json_extract(closed, '$.choice') IS NULL)) AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)")
     .run(JSON.stringify(closed), questionId, questionId);
   if (!Number(done.changes)) return stands(app, taskId, questionId);
   if (openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, null, at);
