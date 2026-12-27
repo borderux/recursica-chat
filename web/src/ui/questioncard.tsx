@@ -26,7 +26,8 @@
 //   choices as buttons (ui/questionmenus.tsx);
 // - the picture it is about, with the spot marked (ui/questionpicture.tsx).
 // - a question nobody answered in time (server/src/questionclosed.ts): its choices without a button, the one
-//   the agent took marked, and a line that says so (ui/questionclosed.tsx).
+//   the agent took marked, and a line that says so (ui/questionclosed.tsx). The same for one passed on;
+// - where the agent offers it, a button to pass the question on to somebody else (ui/questionpassing.tsx).
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
 import { useId, useRef, useState, type FormEvent } from "react";
@@ -37,8 +38,9 @@ import { Markdown } from "./Markdown.tsx";
 import { MentionedAgents } from "./mention.tsx";
 import { LocalTime } from "./localtime.tsx";
 import { AnswerSentence, usePersonName } from "./answersentence.tsx";
-import { useMyRoles } from "./workroles.tsx";
-import { mayAnswer, whoMayAnswer } from "../workroles.ts";
+import { useMayAnswer } from "./workroles.tsx";
+import { whoMayAnswer } from "../workroles.ts";
+import { PassOn } from "./questionpassing.tsx";
 import { questionLine } from "../answersentence.ts";
 import { textUnderTitle } from "../questionsaid.ts";
 import { trainingView, withTrains } from "../trainingchoice.ts";
@@ -81,8 +83,7 @@ function Recommended({ reason }: { reason?: string }) {
 export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[] }) {
   const { fail } = useStore();
   const answerer = usePersonName();
-  const mine = useMyRoles();
-  const can = mayAnswer(q, mine);
+  const can = useMayAnswer()(q);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
   const [own, setOwn] = useState("");
@@ -138,7 +139,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
     if (text) answer({ text });
   };
   const live = !ans && !q.closed && can;
-  const who = whoMayAnswer(q.workRoles);
+  const who = q.forPerson ? q.forPerson.name || "someone else" : whoMayAnswer(q.workRoles);
   // the window's title already says it: said once
   const said = !!q.title && shown.includes(q.title);
   const text = textUnderTitle(q.title, q.body); // the question once, not in its title and again under it
@@ -267,6 +268,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
           }}
         />
       )}
+      {live && q.passOn && <PassOn q={q} busy={busy} onPassed={onAnswered} reload={reload} />}
       <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />
       {/* the answer, said once: on its row; this only tells a screen reader that it's in */}
       <div className="q-live" aria-live="polite">

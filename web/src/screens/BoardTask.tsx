@@ -34,7 +34,7 @@ import { RetryingBox, StoppedBox } from "../ui/stoppedbox.tsx";
 import { needsYouBox, openQuestion } from "../needsyou.ts";
 import { AnswerBox, NoteBox } from "../ui/answerboxes.tsx";
 import { AnsweredLine } from "../ui/taskquestions.tsx";
-import { useMyRoles } from "../ui/workroles.tsx";
+import { useMayAnswer, useMyRoles } from "../ui/workroles.tsx";
 import { mayAnswer, shownRoles } from "../workroles.ts";
 import { lastLine, progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
@@ -76,8 +76,7 @@ export function StatusMenu({ t, label, className, onMove }: { t: Task; label: st
 function NeedsYouBox({ t, handle, name, comments, shown }: { t: Task; handle: string; name: string; comments: ReturnType<typeof useTaskComments>; shown: string[] }) {
   const { list, setList, load } = comments;
   // a question this person may answer first (work roles, ui/workroles.tsx)
-  const myRoles = useMyRoles();
-  const mine = (c: { workRoles?: string[] }) => mayAnswer(c, myRoles);
+  const mine = useMayAnswer();
   const box = needsYouBox(list, mine);
   const q = box && "question" in box ? box.question : box && "note" in box ? box.note : undefined;
   const merge = (x: TaskComment) => setList((l) => mergeComment(l ?? [], x));
@@ -93,8 +92,7 @@ function NeedsYouBox({ t, handle, name, comments, shown }: { t: Task; handle: st
  */
 function OpenQuestionBox({ t, name, comments, shown }: { t: Task; name: string; comments: ReturnType<typeof useTaskComments>; shown: string[] }) {
   const { list, setList, load } = comments;
-  const myRoles = useMyRoles();
-  const q = openQuestion(list, (c) => mayAnswer(c, myRoles));
+  const q = openQuestion(list, useMayAnswer());
   if (!q) return null;
   return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} />;
 }
@@ -108,16 +106,17 @@ export function Who({ av, name }: { av: ReactNode; name: string }) {
   );
 }
 
-/** Who acts next while a question waits: the roles that may answer it, or anyone in the chat. */
-function NextUp({ roles }: { roles: string[] }) {
+/** Who acts next while a question waits: the person it's for, the roles that may answer it, or anyone in the chat. */
+function NextUp({ roles, person }: { roles: string[]; person?: { id: string; name: string } }) {
+  const { me } = useStore();
   const mine = useMyRoles();
   const shown = shownRoles(roles);
-  const you = mine !== null && mine.length > 0 && mayAnswer({ workRoles: roles }, mine);
+  const you = mine !== null && mine.length > 0 && mayAnswer({ workRoles: roles, forPerson: person }, mine, me.id);
   return (
     <span className="board-name bt-next">
       <Icon n="users" size="sm" />
       <span>
-        {shown.length ? shown.join(" or ") : "Anyone in the chat"}
+        {person ? person.name : shown.length ? shown.join(" or ") : "Anyone in the chat"}
         {you && <span className="muted"> (you can answer)</span>}
       </span>
     </span>
@@ -404,7 +403,7 @@ export function TaskModal(props: TaskModalProps) {
           ) : (
             <>
               <dt>Assignee</dt>
-              <dd>{waiting ? <NextUp roles={waiting.roles} /> : <Assignee t={t} size={22} />}</dd>
+              <dd>{waiting ? <NextUp roles={waiting.roles} person={waiting.person} /> : <Assignee t={t} size={22} />}</dd>
             </>
           )}
           <dt>Agent</dt>

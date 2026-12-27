@@ -34,7 +34,8 @@ const article = (name: string) => (/^[aeiou]/i.test(name) ? `an ${name}` : `a ${
  * anyone with a role; one with roles, a person who holds one of them. Only what the app shows: the
  * server checks, and its answer counts.
  */
-export function mayAnswer(q: { workRoles?: string[] }, mine: string[] | null): boolean {
+export function mayAnswer(q: { workRoles?: string[]; forPerson?: { id: string } }, mine: string[] | null, me?: string): boolean {
+  if (q.forPerson && me !== undefined && q.forPerson.id !== me) return false; // for one other person (questionpassing.ts)
   if (mine === null) return true;
   if (!mine.length) return false;
   if (!q.workRoles?.length) return true;

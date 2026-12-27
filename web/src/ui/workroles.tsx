@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { api, type User } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { Modal } from "./ui.tsx";
-import { rolesText, setWorkRoles, workRolesList } from "../workroles.ts";
+import { mayAnswer, rolesText, setWorkRoles, workRolesList } from "../workroles.ts";
 import "../workroles.css";
 
 let reading: Promise<string[] | null> | null = null;
@@ -45,6 +45,13 @@ export function useMyRoles(): string[] | null {
   const { me, users } = useStore();
   if (!useWorkRoles()) return null;
   return users.find((u) => u.id === me.id)?.workRoles ?? null;
+}
+
+/** Whether the signed-in person may answer a question, by its roles and the one person it's for. */
+export function useMayAnswer(): (q: Parameters<typeof mayAnswer>[0]) => boolean {
+  const { me } = useStore();
+  const mine = useMyRoles();
+  return (q) => mayAnswer(q, mine, me.id);
 }
 
 /** A person's roles, under their email on the People page. */

@@ -177,7 +177,7 @@ export interface Task {
   /** How many of those ask for an approval: a choice's value is "approve" (server/src/taskcomments.ts). */
   openApprovals?: number;
   /** The question that waits first: its title, and the roles that may answer it as people see them (none: anyone). */
-  openQuestion?: { id: string; title?: string; roles: string[] } | null;
+  openQuestion?: { id: string; title?: string; roles: string[]; person?: { id: string; name: string } } | null;
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
   answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number; question?: string; decided?: string; own?: true } | null;
   /** Once it's done or cancelled: who finished it, how (done, cancelled, approved, answered) and when (server/src/taskfinished.ts). */
@@ -228,7 +228,11 @@ export interface TaskComment {
   /** On a question answered from a dropdown: more than one, the choice that goes with no other, and whether its answer can be changed (server/src/questionpick.ts). */
   pick?: { many?: true; none?: string; again?: true };
   /** On a question its agent closed because nobody answered in time: when, the choice it went on with, and whether that leaves it open (server/src/questionclosed.ts). Its `answer` stays null. */
-  closed?: { at: number; choice?: string; leftOpen?: true };
+  closed?: { at: number; choice?: string; leftOpen?: true; passedOn?: true };
+  /** On a question a person may pass on to somebody else: the button's words, and the roles to choose from; the one person it's for; and who passed it on, and to whom (server/src/questionpassing.ts). */
+  passOn?: { label: string; to: { value: string; label: string; workRoles: string[]; expected?: true }[] };
+  forPerson?: { type: "user" | "agent"; id: string; name: string; handle?: string };
+  passedOn?: { at: number; by: { id: string; name: string; handle?: string }; to?: { value: string; label: string }; people: { id: string; name: string; handle?: string }[]; added?: true };
 }
 export interface Memory {
   id: string;

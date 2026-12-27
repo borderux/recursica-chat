@@ -10,8 +10,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, ApiError, type TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { useMyRoles } from "./workroles.tsx";
-import { mayAnswer } from "../workroles.ts";
+import { useMayAnswer } from "./workroles.tsx";
 import { withTrains } from "../trainingchoice.ts";
 import { questionLine } from "../answersentence.ts";
 import { afterClick, canUse, dropdownWords } from "../questionpick.ts";
@@ -147,7 +146,7 @@ export function PickForm({ q, trains = true, onClose, onAnswered, reload }: Form
 
 /** "Change" beside an answer that can be changed, for a person who may answer; then the dropdown in its place. */
 export function ChangePick({ q, onAnswered, reload }: Pick<FormProps, "q" | "onAnswered" | "reload">) {
-  const can = mayAnswer(q, useMyRoles());
+  const can = useMayAnswer()(q);
   const [changing, setChanging] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const was = useRef(false);

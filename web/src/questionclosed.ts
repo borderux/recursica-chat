@@ -4,8 +4,9 @@
 import type { TaskComment } from "./api.ts";
 import { decidedSentence, questionLine } from "./answersentence.ts";
 import { choiceText } from "./questionmenus.ts";
+import { passedTo, passedWords } from "./questionpassing.ts";
 
-type Closing = Pick<TaskComment, "title" | "body" | "choices" | "closed">;
+type Closing = Pick<TaskComment, "title" | "body" | "choices" | "closed" | "passedOn">;
 
 const NOBODY = "Nobody answered in time, so this";
 const takenOf = (q: Closing) => q.choices?.find((c) => c.value === q.closed?.choice);
@@ -13,6 +14,7 @@ const takenOf = (q: Closing) => q.choices?.find((c) => c.value === q.closed?.cho
 /** The line under a closed question's choices; "" while it isn't closed. */
 export function closedWords(q: Closing): string {
   if (!q.closed) return "";
+  if (q.passedOn) return passedWords(q); // a person passed it on, so it isn't that nobody answered
   if (q.closed.leftOpen) return `${NOBODY} is still open.`;
   return takenOf(q) ? `${NOBODY} was taken. To change it, write it in the chat.` : `${NOBODY} question is closed.`;
 }
@@ -20,9 +22,9 @@ export function closedWords(q: Closing): string {
 /** The same in the record of a task's questions, up to its time: what was taken, then that nobody answered. */
 export function closedLead(q: Closing): string {
   const c = takenOf(q);
-  if (!c) {
+  if (!c || q.passedOn) {
     const asked = questionLine(q);
-    return `${asked}${/[.!?]$/.test(asked) ? "" : "."} Nobody answered in time`;
+    return `${asked}${/[.!?]$/.test(asked) ? "" : "."} ${q.passedOn ? `${c && !q.closed?.leftOpen ? `For now: ${choiceText(c)}. ` : ""}${passedTo(q)}` : "Nobody answered in time"}`;
   }
   return `${decidedSentence({ question: questionLine(q), label: choiceText(c), decided: c.decided })} ${q.closed?.leftOpen ? "Nobody answered in time" : `${NOBODY} was taken`}`;
 }
