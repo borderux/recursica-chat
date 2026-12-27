@@ -98,17 +98,20 @@ test("a role nobody here has: who could be added, what that means, and Escape go
 });
 
 test("a phone: the list fits its width", async () => {
-  await page.setViewport({ width: 390, height: 844 });
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
   await page.waitForSelector("[data-pass-on]");
   await page.click("[data-pass-on]");
   await page.waitForSelector("[data-pass-role]");
-  assert.equal(await page.$eval(".q-pass-panel", (e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth), true);
   await shot("phone");
-  await page.keyboard.press("Escape");
-  await page.setViewport({ width: 1440, height: 900 });
+  const m = await page.$eval(".q-pass-panel", (e) => ({ inner: e.scrollWidth, box: e.clientWidth, left: e.getBoundingClientRect().left, right: e.getBoundingClientRect().right, view: innerWidth, page: document.documentElement.scrollWidth, tall: [...e.querySelectorAll("button")].map((b) => b.getBoundingClientRect().height) }));
+  assert.ok(m.inner <= m.box && m.left >= 0 && m.right <= m.view + 0.5 && m.page <= m.view, JSON.stringify(m));
+  assert.ok(m.tall.every((x) => x >= 43.9), `big enough for a thumb: ${JSON.stringify(m.tall)}`);
 });
 
 test("one click adds them and passes it on: the card says who has it, and nothing is left to answer with", async () => {
+  await page.setViewport({ width: 1440, height: 900 });
+  await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
   await page.waitForSelector("[data-pass-on]");
   await page.click("[data-pass-on]");
   await page.waitForSelector('[data-pass-role="reviewer"] button');
