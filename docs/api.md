@@ -137,7 +137,7 @@ An agent has a name, a handle and, if the server's operator gave it one, a key.
 What a service gets, a program that drives agents from outside:
 
 - `GET /api/service/agents`: `{ agents: [{ id, key, handle, name }] }`. `GET /api/service/me`: `agents` is the list of handles, and `agentList` the same list as `/api/service/agents`.
-- `GET /api/service/chats` and `/api/service/chats/:id`: each agent in `members` is `{ type: "agent", id, key, handle, name }`. A person is `{ type: "user", handle }`.
+- `GET /api/service/chats` and `/api/service/chats/:id`: each agent in `members` is `{ type: "agent", id, key, handle, name }`. A person is `{ type: "user", handle }`, and while [work roles](#work-roles) are on also has `workRoles`, a list of the ones they hold (empty when they hold none), so a service can tell whether anyone in the chat may answer a question before it asks. The field is absent while the feature is off. It says nothing about people outside the chat.
 - A request, and the reply to a private instruction: `agent` is the agent's handle now, `agentId` its id and `agentKey` its key or null. A request `from` an agent has `agentId` and `agentKey` too.
 
 ## Chats and messages
