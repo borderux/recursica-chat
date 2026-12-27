@@ -14,7 +14,7 @@ import { setRolesOfPerson, useWorkRoles } from "../server/src/workroles.ts";
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHOTS = process.env.E2E_SHOTS ?? "";
 const ASKED = "How should saving an order show?";
-let h: Harness, browser: Browser, page: Page, chat: string, asked: string, reviewer: string;
+let h: Harness, browser: Browser, page: Page, chat: string, task: string, asked: string, reviewer: string;
 let service: (path: string, body: unknown) => Promise<any>;
 const shot = async (name: string) => void (SHOTS && (await page.screenshot({ path: join(SHOTS, `question-passing-${name}.png`) as `${string}.png` })));
 const panel = () => page.$eval(".q-pass-panel", (e) => (e as HTMLElement).innerText);
@@ -44,7 +44,7 @@ before(async () => {
     assert.ok(r.ok, await r.clone().text());
     return r.json();
   };
-  const task = h.app.svc.createTask({ chatId: chat, title: "Design the order page", assigneeType: "agent", assigneeId: designer, createdBy: designer }).id;
+  task = h.app.svc.createTask({ chatId: chat, title: "Design the order page", assigneeType: "agent", assigneeId: designer, createdBy: designer }).id;
   h.app.svc.updateTask(task, { status: "working" });
   const choices = [
     { value: "toast", label: "Show a toast", description: "People stay on the page.", recommended: true, reason: "It keeps people on the page." },
@@ -97,11 +97,13 @@ test("a role nobody here has: who could be added, what that means, and Escape go
   assert.equal(h.app.svc.isMember(chat, "user", reviewer), false, "looking adds nobody");
 });
 
-test("a phone: the list fits its width", async () => {
+test("a phone: in the task's window, the list fits its width", async () => {
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
-  await page.waitForSelector("[data-pass-on]");
-  await page.click("[data-pass-on]");
+  // the chat's own page is as wide as a computer's; on a phone a question is answered in its task's window
+  await page.goto(`${h.url}/board?task=${task}`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[role=dialog] [data-pass-on]");
+  await page.$eval("[role=dialog] [data-pass-on]", (e) => e.scrollIntoView({ block: "center" }));
+  await page.tap("[role=dialog] [data-pass-on]");
   await page.waitForSelector("[data-pass-role]");
   await shot("phone");
   const m = await page.$eval(".q-pass-panel", (e) => ({ inner: e.scrollWidth, box: e.clientWidth, left: e.getBoundingClientRect().left, right: e.getBoundingClientRect().right, view: innerWidth, page: document.documentElement.scrollWidth, tall: [...e.querySelectorAll("button")].map((b) => b.getBoundingClientRect().height) }));

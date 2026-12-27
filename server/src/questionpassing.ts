@@ -13,9 +13,9 @@
 //   takes no workRoles. Only they may answer it, and they need a role as for every question. It shows as
 //   `forPerson: { type, id, name, handle }`.
 // - GET /api/tasks/:id/comments/:cid/pass-on, for a person who may answer it: { mayAdd, roles: [{ value, label,
-//   expected?, here, outside }], people: { here, outside } }, each person { id, name, handle, canAnswer }. `here`:
+//   expected?, you?, here, outside }], people: { here, outside } }, each person { id, name, handle, canAnswer }. `here`:
 //   in the chat. `outside`: not in it, only for a person who may add members to this chat, and for a role only
-//   when nobody in the chat has it. Never the person asking, nor a deactivated one. No service and no agent
+//   when nobody in the chat has it. `you: true`: the person asking has the role. Never the person asking, nor a deactivated one. No service and no agent
 //   reads this list: they see only who is in their chats.
 // - POST the same path { to?, person?, add? }. `to`: a role's value; `person`: one person's id; `add: true`: that
 //   person isn't in the chat, so add them first, as POST /api/chats/:id/members does. The right to add is checked
@@ -205,7 +205,7 @@ export function passList(app: App, taskId: string, questionId: string, userId: s
     mayAdd: can,
     roles: passOn.to.map((r) => {
       const here = all.here.filter((p) => holds(app.db, p.id, r));
-      return { value: r.value, label: r.label, ...(r.expected ? { expected: true as const } : {}), here, outside: can && !here.length ? all.outside.filter((p) => holds(app.db, p.id, r)) : [] };
+      return { value: r.value, label: r.label, ...(r.expected ? { expected: true as const } : {}), ...(holds(app.db, userId, r) ? { you: true as const } : {}), here, outside: can && !here.length ? all.outside.filter((p) => holds(app.db, p.id, r)) : [] };
     }),
     people: { here: all.here, outside: can ? all.outside : [] },
   };

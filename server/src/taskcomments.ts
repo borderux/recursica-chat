@@ -721,7 +721,7 @@ export function taskCommentTools(app: App): ToolDef[] {
     if (c.deleted) return "(comment deleted)";
     if (c.choices) {
       const asked = `${c.body} [question: choices ${c.choices.map((x) => `${x.value} (${choiceText(x)}${x.now ? ", in use now" : ""}${x.unavailable ? `, can't be picked: ${x.unavailable}` : ""})`).join(", ")}]`;
-      if (c.passedOn) return `${asked} (passed on to ${c.passedOn.people.map(who).join(", ") || `the role ${c.passedOn.to?.label}, which nobody in the chat has`}${c.closed?.choice ? `; ${c.closed.choice} was taken for now` : ""})`;
+      if (c.passedOn) return `${asked} (${c.passedOn.people.length ? `passed on to ${c.passedOn.people.map(who).join(", ")}` : `open for the role ${c.passedOn.to?.label}`}${c.closed?.choice ? `; ${c.closed.choice} was taken for now` : ""})`;
       if (c.closed) return `${asked} (closed: nobody answered in time${c.closed.choice ? `, and ${c.closed.choice} was taken` : ""})`;
       if (!c.answer) return `${asked} (not answered yet)`;
       return `${asked} Answered: ${answeredLine(c, personName(c.answer.by), new Date(c.answer.at).toISOString())}`;

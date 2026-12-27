@@ -6,7 +6,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, type TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { ADD_LABEL, ADD_WORDS, NO_ROLE_WORDS, openLabel, roleLine, type PassList, type PassPerson, type PassRole } from "../questionpassing.ts";
+import { ADD_LABEL, ADD_WORDS, NO_ROLE_WORDS, openLabel, roleLine, roleTitle, type PassList, type PassPerson, type PassRole } from "../questionpassing.ts";
 import "../questionpassing.css";
 
 /** With more people than this by name, a search box. */
@@ -109,7 +109,7 @@ export function PassOn({ q, busy, onPassed, reload }: { q: TaskComment; busy: bo
           }}
         >
           <div className="q-pass-head">
-            <b id={titleId}>{role ? `Nobody in this chat has the role ${role.label}` : step === "name" ? "Who should answer this?" : "Who should answer this instead?"}</b>
+            <b id={titleId}>{role ? roleTitle(role) : step === "name" ? "Who should answer this?" : "Who should answer this instead?"}</b>
             {step !== "roles" && (
               <button type="button" className="linkbtn" onClick={back}>
                 Back
@@ -122,7 +122,7 @@ export function PassOn({ q, busy, onPassed, reload }: { q: TaskComment; busy: bo
                 <li key={r.value} data-pass-role={r.value}>
                   <span className="q-pass-who">
                     <b>{r.label}</b>
-                    <span className="small muted q-pass-note">{roleLine(r)}</span>
+                    <span className="small muted q-pass-note">{roleLine(r, list.mayAdd)}</span>
                   </span>
                   {r.here.length ? (
                     <button type="button" className="btn sm" disabled={off} aria-label={`Ask: ${r.label}`} onClick={() => void send({ to: r.value })}>

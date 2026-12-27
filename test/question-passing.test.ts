@@ -11,7 +11,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { setRolesOfPerson, useWorkRoles } from "../server/src/workroles.ts";
 import { taskCommentTools } from "../server/src/taskcomments.ts";
 import { closedLead, closedWords } from "../web/src/questionclosed.ts";
-import { passedTo, roleLine } from "../web/src/questionpassing.ts";
+import { passedTo, roleLine, roleTitle } from "../web/src/questionpassing.ts";
 import { mayAnswer } from "../web/src/workroles.ts";
 
 const PASSWORD = "example-password-1";
@@ -146,7 +146,7 @@ test("nobody in the chat has the role: it's open for that role, and nobody is ad
       assert.equal((await s.pass(s.a.c, id, { to })).status, 200);
       const q = await s.read(id);
       assert.deepEqual(q.passedOn.people, []);
-      assert.match(closedWords(q), /^Open for the role (Reviewer|Legal): nobody in this chat has it yet\.$/);
+      assert.match(closedWords(q), /^Open for the role (Reviewer|Legal)\.$/);
     }
     assert.equal(s.inChat(s.c.id), false);
   }));
@@ -181,6 +181,7 @@ test("the right to add is checked again at the click: refused, nobody is added a
     s.db.prepare("UPDATE chats SET kind = 'dm' WHERE id = ?").run(s.chat.id);
     const now = (await s.list(s.a.c, id)).json;
     assert.deepEqual([now.mayAdd, now.people.outside, now.roles[1].outside], [false, [], []], "and the list shows nobody outside");
+    assert.equal(roleLine(now.roles[1], now.mayAdd), "Nobody in this chat has this role", "never that nobody has it: they just can't see who does");
     const r = await s.pass(s.a.c, id, { person: s.c.id, add: true });
     assert.deepEqual([r.status, r.json.error], [403, "You can't add people to this chat"]);
     assert.equal(s.inChat(s.c.id), false);
@@ -200,6 +201,19 @@ test("an answer first: the passing is refused and nobody is added", () =>
     assert.equal(s.inChat(s.c.id), false);
     const q = await s.read(id);
     assert.deepEqual([q.answer.choice, q.passedOn, q.closed], ["toast", undefined, undefined]);
+  }));
+
+test("the person asking is the only one with the role: nobody else has it, and they aren't in the list", () =>
+  withApp(async (s) => {
+    const id = await s.ask();
+    const list = async () => (await s.list(s.b.c, id)).json;
+    const alone = await list();
+    assert.deepEqual([alone.roles[0].you, alone.roles[0].here, alone.roles[1].you], [true, [], undefined]);
+    assert.equal(roleLine(alone.roles[0], alone.mayAdd), "Nobody else has this role yet");
+    setRolesOfPerson(s.db, s.d.id, ["Developer"]);
+    const more = await list();
+    assert.deepEqual(ids(more.roles[0].outside), [s.d.id]);
+    assert.equal(roleLine(more.roles[0], more.mayAdd), "Nobody else in this chat has this role");
   }));
 
 test("one person by name: in the chat, or added; never one without a role, turned off, or the person asking", () =>
@@ -310,7 +324,11 @@ test("two servers: each lists only the people who have an account on it", async 
 
 test("the words beside a role", () => {
   const p = (name: string) => ({ id: name, name, handle: name, canAnswer: true });
-  assert.equal(roleLine({ here: [p("Person A"), p("Person B")], outside: [] }), "Person A and Person B");
-  assert.equal(roleLine({ here: [], outside: [p("Person C")] }), "Nobody in this chat has this role");
-  assert.equal(roleLine({ here: [], outside: [] }), "Nobody has this role yet");
+  assert.equal(roleLine({ here: [p("Person A"), p("Person B")], outside: [] }, true), "Person A and Person B");
+  assert.equal(roleLine({ here: [], outside: [p("Person C")] }, true), "Nobody in this chat has this role");
+  assert.equal(roleLine({ here: [], outside: [] }, true), "Nobody has this role yet");
+  assert.equal(roleLine({ here: [], outside: [] }, false), "Nobody in this chat has this role");
+  assert.equal(roleLine({ here: [], outside: [], you: true }, true), "Nobody else has this role yet");
+  assert.equal(roleLine({ here: [], outside: [], you: true }, false), "Nobody else in this chat has this role");
+  assert.deepEqual([roleTitle({ label: "Reviewer" }), roleTitle({ label: "Reviewer", you: true })], ["Nobody in this chat has the role Reviewer", "Nobody else in this chat has the role Reviewer"]);
 });
