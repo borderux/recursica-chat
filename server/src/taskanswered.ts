@@ -58,17 +58,20 @@ function table(db: DB): void {
  * the answer, clears the progress line and refreshes its plan card. The caller sends the task event,
  * after the comment events (taskcomments.ts announce), so the task goes out once, as it now is. A task
  * at any other status is left as it is, and so is one that still waits on a person (taskwaiting.ts
- * waitsOnPerson), so an agent's next Working can't put it back. Returns whether it moved.
+ * waitsOnPerson), so an agent's next Working can't put it back. `answerId` null: its question was closed with
+ * no answer (questionclosed.ts), so the task says of nobody that they answered. Returns whether it moved.
  */
-export function moveOnAnswer(app: App, taskId: string, answerId: string, at = now()): boolean {
+export function moveOnAnswer(app: App, taskId: string, answerId: string | null, at = now()): boolean {
   table(app.db);
   const t = app.svc.task(taskId);
   // still waiting on a person by the rule that holds it at Needs you, such as a note to come (taskwaiting.ts)
   // or stopped: the answer is kept, and the task goes on once a person has clicked its button (taskstopped.ts)
   if (!t || t.status !== "needs_you" || waitsOnPerson(app.db, taskId) || stoppedOf(app.db, t)) return false;
-  app.db
-    .prepare("INSERT INTO task_answered(task_id, answer_id, status, at) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET answer_id = excluded.answer_id, status = excluded.status, at = excluded.at")
-    .run(taskId, answerId, MOVED_TO, at);
+  if (answerId === null) app.db.prepare("DELETE FROM task_answered WHERE task_id = ?").run(taskId);
+  else
+    app.db
+      .prepare("INSERT INTO task_answered(task_id, answer_id, status, at) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET answer_id = excluded.answer_id, status = excluded.status, at = excluded.at")
+      .run(taskId, answerId, MOVED_TO, at);
   writeProgress(app.db, taskId, "");
   app.db.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?").run(MOVED_TO, now(), taskId);
   if (t.planId) app.svc.refreshPlanCard(t.planId);

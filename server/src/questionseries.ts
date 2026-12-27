@@ -73,7 +73,7 @@ export function parsePicture(db: DB, taskId: string, raw: unknown, isQuestion: b
 export function oneAtATime(db: DB, taskId: string, s: Series | undefined): void {
   if (!s) return;
   const open = db
-    .prepare("SELECT 1 FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND json_extract(q.series, '$.id') = ? AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id)")
+    .prepare("SELECT 1 FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND json_extract(q.series, '$.id') = ? AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id)")
     .get(taskId, s.id);
   if (open) throw new CommentRefusal(409, "a question of this series waits for its answer: ask the next one after it");
 }

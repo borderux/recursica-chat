@@ -25,6 +25,8 @@
 // - a question whose choices sit in small menus (server/src/questionmenus.ts): the menus, then the other
 //   choices as buttons (ui/questionmenus.tsx);
 // - the picture it is about, with the spot marked (ui/questionpicture.tsx).
+// - a question nobody answered in time (server/src/questionclosed.ts): its choices without a button, the one
+//   the agent took marked, and a line that says so (ui/questionclosed.tsx).
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
 import { useId, useRef, useState, type FormEvent } from "react";
@@ -45,6 +47,8 @@ import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
 import { QuestionMenus } from "./questionmenus.tsx";
 import { hasMenus } from "../questionmenus.ts";
+import { ClosedQuestion } from "./questionclosed.tsx";
+import { closedLead } from "../questionclosed.ts";
 import { ChangePick, PickForm } from "./questionpick.tsx";
 import { earlierAnswers, pickedLabels } from "../questionpick.ts";
 import { nextWords, seriesWords } from "../questionseries.ts";
@@ -133,7 +137,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
     const text = own.trim();
     if (text) answer({ text });
   };
-  const live = !ans && can;
+  const live = !ans && !q.closed && can;
   const who = whoMayAnswer(q.workRoles);
   // the window's title already says it: said once
   const said = !!q.title && shown.includes(q.title);
@@ -143,11 +147,13 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
   return (
     <section className="bt-answer q-card" aria-label={q.title || `${name} needs you`} data-open-question={q.id}>
       {step && <div className="q-step" data-question-step={step}>{step}</div>}
-      {!said && <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>}
+      {!said && <div className="q-title">{q.title || (ans || q.closed ? `${name} asked` : `${name} needs you`)}</div>}
       {text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
       {q.picture && <QuestionPicture picture={q.picture} />}
-      {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
-      {q.pick ? (
+      {!ans && !q.closed && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
+      {q.closed ? (
+        <ClosedQuestion q={q} />
+      ) : q.pick ? (
         ans ? (
           <div className="q-taken" data-option={ans.choice}>
             <b>{pickedLabels(q)}</b> <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />
@@ -267,7 +273,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
         {ans ? <AnswerSentence q={q} /> : ""}
       </div>
       {next && <p className="small q-next" role="status">{next}</p>}
-      {refused && !ans && (
+      {refused && !ans && !q.closed && (
         <div className="small wr-refused" role="alert">
           {refused}
         </div>
@@ -303,6 +309,10 @@ export function QuestionRecord({ list, onAnswered, reload }: { list: TaskComment
                   Before: {a.body}, <LocalTime ms={a.createdAt} iso={new Date(a.createdAt).toISOString()} kind="time" />, by {answerer(a.author)}.
                 </div>
               ))}
+            </li>
+          ) : q.closed ? (
+            <li key={q.id} data-record={q.id}>
+              {closedLead(q)}, <LocalTime ms={q.closed.at} iso={new Date(q.closed.at).toISOString()} kind="time" />.
             </li>
           ) : (
             <li key={q.id} data-record={q.id}>

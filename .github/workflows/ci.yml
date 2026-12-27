@@ -49,7 +49,7 @@ jobs:
       - run: npm ci
       - run: npx tsc -p web --noEmit
       - run: npm run build
-      - run: node --test --test-concurrency=1 e2e/question-once.e2e.ts e2e/question-menus.e2e.ts
+      - run: node --test --test-concurrency=1 e2e/question-once.e2e.ts e2e/question-menus.e2e.ts e2e/question-closed.e2e.ts
         env:
           CHROME_PATH: /usr/bin/google-chrome
 

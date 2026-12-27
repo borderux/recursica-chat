@@ -77,6 +77,7 @@
 // Questions one at a time, and the picture a question is about: `series`, `picture` and a choice's `ends`
 // (questionseries.ts). A question answered from a dropdown, one choice or more, that may be answered
 // again: `pick` (questionpick.ts). Small menus on the card, a choice's `menu` and `now`: questionmenus.ts.
+// A question its agent closes because nobody answered in time, `closed`: questionclosed.ts.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -95,6 +96,7 @@ import { sharedTaskComments } from "./sharedtables.ts";
 import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
+import { CLOSED_TEXT, closeQuestion, closedField, type Closed } from "./questionclosed.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
@@ -173,6 +175,8 @@ export interface TaskComment {
   picture?: Picture;
   /** On a question answered from a dropdown (questionpick.ts): its answer then carries `choices`. */
   pick?: QuestionPick;
+  /** On a question its agent closed because nobody answered in time (questionclosed.ts): `answer` stays null. */
+  closed?: Closed;
 }
 
 const ready = new WeakSet<object>();
@@ -182,7 +186,7 @@ export function table(db: DB): void {
   sharedTaskComments(db); // the table itself (sharedtables.ts)
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions", "series", "picture", "pick", "picks"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions", "series", "picture", "pick", "picks", "closed"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -190,9 +194,12 @@ export function table(db: DB): void {
 /** A request about comments that can't be done: the status to answer with, and why. */
 export class CommentRefusal extends Error {
   readonly status: 400 | 403 | 404 | 409;
-  constructor(status: 400 | 403 | 404 | 409, message: string) {
+  /** Fields beside `error` in the reply, for a program to read. */
+  readonly more: Record<string, unknown>;
+  constructor(status: 400 | 403 | 404 | 409, message: string, more: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
+    this.more = more;
   }
 }
 
@@ -275,7 +282,7 @@ export function parseQuestionTitle(raw: unknown): string | undefined {
   return t;
 }
 
-function storedChoices(raw: unknown): Choice[] | null {
+export function storedChoices(raw: unknown): Choice[] | null {
   if (typeof raw !== "string" || !raw) return null;
   try {
     const v = JSON.parse(raw);
@@ -325,6 +332,7 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     ...(choices ? trainingField(r.training) : {}),
     ...(choices ? seriesFields(r) : {}),
     ...(choices && r.pick ? { pick: storedPick(r.pick) } : {}),
+    ...(choices ? closedField(r.closed) : {}),
   };
 }
 
@@ -350,19 +358,19 @@ export function openApprovalsOf(db: DB, taskId: string): number {
   return (
     db
       .prepare(
-        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AND EXISTS (SELECT 1 FROM json_each(q.choices) c WHERE json_extract(c.value, '$.value') = 'approve')",
+        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AND EXISTS (SELECT 1 FROM json_each(q.choices) c WHERE json_extract(c.value, '$.value') = 'approve')",
       )
       .get(taskId) as any
   ).n;
 }
 
-/** How many of a task's questions wait for an answer, not deleted: the task JSON's openQuestions. */
+/** How many of a task's questions wait for an answer, not deleted and not closed (questionclosed.ts): the task JSON's openQuestions. */
 export function openQuestionsOf(db: DB, taskId: string): number {
   table(db);
   return (
     db
       .prepare(
-        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id)",
+        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id)",
       )
       .get(taskId) as any
   ).n;
@@ -376,7 +384,7 @@ export function openQuestionsOf(db: DB, taskId: string): number {
 export function openQuestionOf(db: DB, taskId: string): { id: string; title?: string; roles: string[] } | null {
   table(db);
   const q = db
-    .prepare("SELECT id, title, work_roles FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
+    .prepare("SELECT id, title, work_roles FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
     .get(taskId) as any;
   if (!q) return null;
   return { id: q.id, ...(q.title ? { title: q.title } : {}), roles: shownRoles(workRolesOf(db), questionRoles(db, q.work_roles)) };
@@ -401,7 +409,7 @@ export function commentCountOf(db: DB, taskId: string): number {
 }
 
 /** Sends task_comment for each comment, in order, then task; returns the first comment. */
-function announce(app: App, taskId: string, ...commentIds: string[]): TaskComment {
+export function announce(app: App, taskId: string, ...commentIds: string[]): TaskComment {
   const task = app.svc.task(taskId);
   const comments = commentIds.map((cid) => commentById(app.db, cid));
   for (const comment of comments) app.svc.bus.emitEvent({ type: "task_comment", chatId: task.chatId, taskId, comment });
@@ -459,6 +467,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (q.deleted_at !== null) throw new CommentRefusal(400, "That comment was deleted");
   const choices = storedChoices(q.choices);
   if (!choices) throw new CommentRefusal(400, "That comment isn't a question");
+  if (q.closed) throw new CommentRefusal(409, CLOSED_TEXT); // its agent went on without an answer (questionclosed.ts)
   const pick = storedPick(q.pick);
   const prior = answerRowOf(db, questionId);
   if (prior && !pick?.again) throw new CommentRefusal(409, `This question was answered already by ${authorName(db, prior.author_type, prior.author_id) || "someone"}`);
@@ -568,7 +577,7 @@ const answer = async (c: any, f: () => unknown) => {
   try {
     return await f();
   } catch (e) {
-    if (e instanceof CommentRefusal) return c.json({ error: e.message }, e.status);
+    if (e instanceof CommentRefusal) return c.json({ error: e.message, ...e.more }, e.status);
     throw e;
   }
 };
@@ -663,6 +672,16 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card)) }, 201);
     });
   });
+  // its own question, which nobody answered in time (questionclosed.ts)
+  api.post("/api/service/tasks/:id/comments/:cid/close", async (c) => {
+    const b = await jsonBody(c);
+    return answer(c, () => {
+      const s = me(c);
+      const t = serviceTask(s, c.req.param("id"));
+      const driven = new Set(drivenAgents(db, s.id).map((a) => a.id));
+      return c.json({ comment: seen(closeQuestion(app, t.id, c.req.param("cid"), (id) => driven.has(id), { choice: fieldOf(b, "choice"), leftOpen: fieldOf(b, "leftOpen") })) });
+    });
+  });
 }
 
 // ---------------------------------------------------------------- agents' tools
@@ -692,6 +711,7 @@ export function taskCommentTools(app: App): ToolDef[] {
     if (c.deleted) return "(comment deleted)";
     if (c.choices) {
       const asked = `${c.body} [question: choices ${c.choices.map((x) => `${x.value} (${choiceText(x)}${x.now ? ", in use now" : ""}${x.unavailable ? `, can't be picked: ${x.unavailable}` : ""})`).join(", ")}]`;
+      if (c.closed) return `${asked} (closed: nobody answered in time${c.closed.choice ? `, and ${c.closed.choice} was taken` : ""})`;
       if (!c.answer) return `${asked} (not answered yet)`;
       return `${asked} Answered: ${answeredLine(c, personName(c.answer.by), new Date(c.answer.at).toISOString())}`;
     }

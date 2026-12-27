@@ -8,10 +8,10 @@ import type { TaskComment } from "./api.ts";
 
 /**
  * The first question still waiting for an answer, oldest first: one with choices, not answered, not
- * deleted. One this person may answer (`mine`, for work roles) first, then any.
+ * closed (questionclosed.ts), not deleted. One this person may answer (`mine`, for work roles) first, then any.
  */
 export const openQuestion = (list: TaskComment[] | null, mine: (q: TaskComment) => boolean = () => true): TaskComment | undefined => {
-  const waiting = list?.filter((c) => !c.deleted && !!c.choices?.length && !c.answer) ?? [];
+  const waiting = list?.filter((c) => !c.deleted && !!c.choices?.length && !c.answer && !c.closed) ?? [];
   return waiting.find(mine) ?? waiting[0];
 };
 
@@ -44,7 +44,7 @@ export function waitingNote(list: TaskComment[] | null): TaskComment | undefined
  * - a question waits: that question, with its buttons;
  * - comments loading: nothing yet, never the Answer box;
  * - an answer waits for its note: the note box, `note` the question answered;
- * - the latest question is answered and the agent wrote nothing since: that question, answered, and no
+ * - the latest question is answered or closed and the agent wrote nothing since: that question, as it ended, and no
  *   free-text box, since the agent asked nothing open;
  * - otherwise (no question at all, or the agent wrote a comment after the last answer): the Answer box,
  *   for an open question.
@@ -56,7 +56,7 @@ export function needsYouBox(list: TaskComment[] | null, mine?: (q: TaskComment) 
   const note = waitingNote(list);
   if (note) return { note };
   const last = latestQuestion(list);
-  if (last?.answer) {
+  if (last?.answer || last?.closed) {
     const after = list.slice(answerAt(list, last) + 1);
     if (!after.some((c) => c.author.type === "agent" && !c.deleted && !c.choices?.length)) return { question: last };
   }
