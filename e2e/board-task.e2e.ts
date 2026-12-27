@@ -48,6 +48,7 @@ const shot = async (name: string, sel = "") => {
   await (el ? el.screenshot({ path }) : page.screenshot({ path }));
 };
 const openCard = async (id: string) => {
+  await page.waitForSelector(`[data-task="${id}"] .board-card-t b`); // back from another page, the board loads first
   await page.click(`[data-task="${id}"] .board-card-t b`);
   await waitOpen("the task opens");
   await waitFor(async () => taskInUrl() === id, "the task in the address", 5000, 50);
