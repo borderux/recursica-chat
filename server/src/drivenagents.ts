@@ -224,7 +224,7 @@ export class DrivenAgents {
     const r = this.app.db.prepare("SELECT * FROM service_replies WHERE delivery_id = ?").get(deliveryId) as any;
     return r ? { deliveryId: r.delivery_id, agent: this.app.svc.agent(r.agent_id)?.handle ?? "", ...agentRef(this.app.db, r.agent_id), chatId: r.chat_id, body: r.body, ts: r.ts } : null;
   }
-  private handleOf(type: string, fid: string): string {
+  handleOf(type: string, fid: string): string {
     if (type === "user") return personHandle(this.app.db as any, fid) ?? "";
     if (type === "agent") return this.app.svc.agent(fid)?.handle ?? "";
     return fid; // a trigger's name
