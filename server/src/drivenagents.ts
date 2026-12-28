@@ -304,7 +304,7 @@ export class DrivenAgents {
       return c.json({ requests: rows.map((r) => this.request(r.id)) });
     });
     const ownRequest = (c: any) => {
-      const r = db.prepare("SELECT id, service_id, state FROM service_requests WHERE id = ?").get(c.req.param("id")) as any;
+      const r = db.prepare("SELECT id, service_id, state, message_id, agent_id FROM service_requests WHERE id = ?").get(c.req.param("id")) as any;
       if (!r || r.service_id !== me(c).id) throw new HttpRefusal(404, "no such request");
       return r;
     };

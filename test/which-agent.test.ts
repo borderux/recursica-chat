@@ -311,8 +311,10 @@ test("an agent no service drives keeps its conversation; switched off, what was 
     const plain = await mockAgent(s.owner, "helper");
     h.app.svc.addMember(s.chat.id, "agent", plain.id);
     s.spoke(plain);
+    const given: string[] = [];
+    h.app.svc.deliver = (d) => (given.push(d.agentId), null);
     const t = await s.say("and the title?");
     assert.equal(s.row(t.id), undefined);
-    assert.deepEqual(s.got(t.id), []);
+    assert.deepEqual(given, [plain.id]);
   });
 });
