@@ -12,7 +12,8 @@
 //   earlier question of it (questionsinchat.ts): that message shows the series' latest question.
 // - `picture: { file, alt, spot }`: a PNG or JPEG on the same task (taskimages.ts), what it shows in
 //   words, and the spot the question is about: { x, y, w, h }, each a part of the picture from 0 to 1.
-//   The web app draws the mark over the picture, so the file stays as it was.
+//   The web app draws the mark over the picture, so the file stays as it was. `spot` may be left out: the
+//   question is about the whole picture, and nothing is marked (questionMenus in the features says so).
 // - Storage: two more nullable columns of task_comments, series and picture, each JSON.
 // - GET /api/service/features carries questionSeries and questionPictures, always true, so a service
 //   sends them only to a server that shows them.
@@ -30,7 +31,7 @@ export interface Series {
 export interface Picture {
   file: string;
   alt: string;
-  spot: { x: number; y: number; w: number; h: number };
+  spot?: { x: number; y: number; w: number; h: number };
 }
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -61,10 +62,11 @@ export function parsePicture(db: DB, taskId: string, raw: unknown, isQuestion: b
   const said = typeof alt === "string" ? alt.replace(/\s+/g, " ").trim() : "";
   if (!said || said.length > MAX_ALT) refuse(`picture.alt says what the picture shows, in 1 to ${MAX_ALT} characters`);
   const part = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
-  if (!spot || typeof spot !== "object" || ![spot.x, spot.y, spot.w, spot.h].every(part) || !spot.w || !spot.h || spot.x + spot.w > 1.001 || spot.y + spot.h > 1.001) refuse("picture.spot must be { x, y, w, h }, each a part of the picture from 0 to 1, inside it");
+  const whole = spot === undefined || spot === null;
+  if (!whole && (typeof spot !== "object" || ![spot.x, spot.y, spot.w, spot.h].every(part) || !spot.w || !spot.h || spot.x + spot.w > 1.001 || spot.y + spot.h > 1.001)) refuse("picture.spot must be { x, y, w, h }, each a part of the picture from 0 to 1, inside it");
   const f = db.prepare("SELECT name FROM files WHERE id = ? AND task_id = ?").get(file, taskId) as { name: string } | undefined;
   if (!f || !/\.(png|jpe?g)$/i.test(f.name)) refuse("picture.file isn't a PNG or JPEG on this task");
-  return { file, alt: said, spot: { x: spot.x, y: spot.y, w: spot.w, h: spot.h } };
+  return { file, alt: said, ...(whole ? {} : { spot: { x: spot.x, y: spot.y, w: spot.w, h: spot.h } }) };
 }
 
 /** Refuses (409) a question whose series has one waiting on the task: a person is asked one at a time. */
