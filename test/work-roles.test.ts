@@ -2,7 +2,7 @@
 // Work roles (server/src/workroles.ts, web/src/workroles.ts): the install's file and its checks, off
 // when unset or bad; the list for signed-in people and services only; new accounts' roles from any
 // path; an admin sets a person's roles; services see them on a person's comments, answers and requests to
-// a driven agent; no role
+// a driven agent, and on the people of a chat they see; no role
 // means no answers, and a question for some roles takes an answer only from a person who holds one; a
 // question whose roles are gone takes none; delete-person removes the rows. Generic names only.
 import { test } from "node:test";
@@ -425,6 +425,35 @@ test("a request to a driven agent carries the person's roles on from, on the soc
     assert.equal("workRoles" in (await s.service("GET", `/api/service/requests/${fromA.id}`)).json.request.from, false, "off: absent");
   } finally {
     for (const ws of sockets) ws.terminate();
+    await h.close();
+  }
+});
+
+test("a chat a service sees: each person's roles, [] with none; people outside it not named; nothing while off", async () => {
+  const h = await startApp();
+  try {
+    const db = h.app.db;
+    useWorkRoles(db, { roles: ROLES.roles, newPeople: [] });
+    const s = await seed(h);
+    const outside = await addPerson(h, s.owner, "person-d@example.com");
+    await s.admin.c.put(`/api/users/${s.a.id}/work-roles`, { workRoles: ["Reviewer", "Role A"] });
+    await s.admin.c.put(`/api/users/${outside.id}/work-roles`, { workRoles: ["Approver"] });
+
+    const members = async () => (await s.service("GET", `/api/service/chats/${s.chat.id}`)).json.chat.members as any[];
+    const people = (list: any[]) => list.filter((m) => m.type === "user");
+    const now = await members();
+    assert.equal(people(now).length, 4, "the chat's four people");
+    assert.deepEqual(people(now).filter((m) => m.workRoles.length).map((m) => m.workRoles), [["Role A", "Reviewer"]], "the one who holds some, in the list's order");
+    assert.equal(people(now).filter((m) => m.workRoles.length === 0).length, 3, "[] for a person with none");
+    assert.ok(people(now).every((m) => m.handle), "the handle is still there");
+    assert.equal(now.some((m) => m.workRoles?.includes("Approver")), false, "nothing about a person outside the chat");
+    assert.equal(now.some((m) => m.type === "agent" && "workRoles" in m), false, "never on an agent");
+    const listed = ((await s.service("GET", "/api/service/chats")).json.chats as any[]).find((c) => c.id === s.chat.id);
+    assert.deepEqual(listed.members, now, "the list route says the same");
+
+    useWorkRoles(db, null);
+    assert.equal((await members()).some((m) => "workRoles" in m), false, "off: absent");
+  } finally {
     await h.close();
   }
 });

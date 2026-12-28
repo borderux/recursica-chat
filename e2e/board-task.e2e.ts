@@ -48,8 +48,7 @@ const shot = async (name: string, sel = "") => {
   await (el ? el.screenshot({ path }) : page.screenshot({ path }));
 };
 const openCard = async (id: string) => {
-  // after Back the task may be open before the board has its cards
-  await page.waitForSelector(`[data-task="${id}"] .board-card-t b`, { timeout: 10_000 });
+  await page.waitForSelector(`[data-task="${id}"] .board-card-t b`); // back from another page, the board loads first
   await page.click(`[data-task="${id}"] .board-card-t b`);
   await waitOpen("the task opens");
   await waitFor(async () => taskInUrl() === id, "the task in the address", 5000, 50);
@@ -259,6 +258,8 @@ test("Open in chat goes to the task's chat, and Back comes back to the open task
   assert.equal(taskInUrl(), ids.draft);
   await page.keyboard.press("Escape");
   await waitClosed("closed");
+  // one step back, to the board, and never past it
+  await waitFor(() => page.url() === `${h.url}/board`, "closing leaves the board", 5000, 50);
 });
 
 test("a status change in the window moves the card behind it, and a refused one goes back", async () => {
@@ -321,8 +322,9 @@ test("a task an agent runs: Cancel task only, an Answer box when it needs you, w
   await openCard(ids.email);
   assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"], ${DIALOG} button[aria-label^="Reopen"], .overlay [data-cancel-task]`).then((l) => l.length), 0, "no status control at all");
   assert.equal(await page.$$(`[data-task="${ids.email}"] select, [data-task="${ids.email}"] button`).then((l) => l.length), 0, "none on the card either");
-  assert.match(await dialogText(), /Finished\s*Done by Writer, today at \d{1,2}:\d\d(\s[AP]M)?/);
-  assert.match(await page.$eval(`[data-task="${ids.email}"] .board-finished`, (e) => (e as HTMLElement).innerText), /^Done by Writer, today at /, "the card says it too");
+  // it finished three hours ago: yesterday, for a run shortly after midnight
+  assert.match(await dialogText(), /Finished\s*Done by Writer, (?:today|yesterday) at \d{1,2}:\d\d(\s[AP]M)?/);
+  assert.match(await page.$eval(`[data-task="${ids.email}"] .board-finished`, (e) => (e as HTMLElement).innerText), /^Done by Writer, (?:today|yesterday) at /, "the card says it too");
   await page.keyboard.press("Escape");
   await waitClosed("closed");
 });

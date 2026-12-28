@@ -13,6 +13,7 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - **Tool calls written as text** are spotted and the agent is asked once more, instead of posting the markup.
 - **Live Working mark** on a task while its agent works in the task's chat.
 - **Rename an agent** on its page, as an admin: its @mention follows the name, every open page shows it at once, and old messages still show the agent they reached. An agent can have a permanent key for programs outside the server (`cli.ts agent-key`).
+- **An agent's thinking is kept by its length alone.** Its text is no longer written to the session log or shown on the Watch page. Thoughts already in a session log stay there, and the page shows only their length.
 - Dependabot with a 7-day cool-down.
 - **A mention of someone not in the chat** tells its sender at once, under the message, with a button to add them. Once added, they get the message as if just sent: an agent only a message from the last day, and the line says so.
 - **A task that needs an agent not in its chat** says so by the agent's name, with one button that adds the agent and goes on. Someone who can't add it sees who can, and Try again waits until the agent is there.

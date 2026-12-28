@@ -8,6 +8,7 @@
 // A person is named by their name; their username only when they have none. The web app says the same
 // in web/src/answersentence.ts, and a test holds the two to one wording.
 import type { TaskComment } from "./taskcomments.ts";
+import { choiceText } from "./questionmenus.ts";
 import { joined } from "./questionpick.ts";
 
 /** What an answered line is made of: the question's line, the choice's label and decided, or the person's own words. */
@@ -50,7 +51,7 @@ export function answerParts(q: Pick<TaskComment, "title" | "body" | "choices" | 
   // picked from a dropdown, one or more: every label (questionpick.ts)
   if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);
-  return { question: questionLine(q), label: c?.label ?? a.choice, decided: c?.decided };
+  return { question: questionLine(q), label: c ? choiceText(c) : a.choice, decided: c?.decided };
 }
 
 /** The whole answered line, with `when` as the caller writes times, and the answer's files by name. */
