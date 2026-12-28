@@ -586,6 +586,7 @@ export class DrivenAgents {
     this.requests.on("reply", onReply);
     const onUnnamed = (sid: string, event: unknown) => sid === s.id && send(event);
     this.requests.on("unnamed", onUnnamed);
+    const left = this.which.connected(s.id);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
       const ids = this.chatIds(s.id);
@@ -609,6 +610,7 @@ export class DrivenAgents {
       this.requests.off("request", onRequest);
       this.requests.off("reply", onReply);
       this.requests.off("unnamed", onUnnamed);
+      left();
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });
