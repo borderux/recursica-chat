@@ -63,7 +63,7 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows }: { q: Chat
         }}
       >
         <Icon n="arrow" size="sm" />
-        Open the card{q.title && !(asked && sameWords(q.title, asked.title || asked.body)) ? ` "${q.title}"` : ""}
+        Open the card{q.title && !(asked && sameWords(q.title, asked.title || asked.body)) ? `: ${q.title}` : ""}
       </a>
       {view.kind === "question" && <QuestionCard key={view.q.id} q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} />}
       {view.kind === "note" && <NoteBox t={{ id: q.taskId }} q={view.q} name={agent.name} onPosted={merge} />}

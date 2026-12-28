@@ -12,7 +12,7 @@
 // Routes for a service (serviceaccounts.ts's checks, and drivenagents.ts's scope: the chat is one the
 // service's agents are in, else 404; the agent one it drives, else 403, and in that chat, else 409):
 //
-// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, missingAgents, fileAnswers, trainingChoice, typing, removeFiles, questionSeries, questionPictures, questionPick }. Answers whether
+// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, missingAgents, fileAnswers, trainingChoice, typing, removeFiles, questionSeries, questionPictures, questionPick, questionMenus }. Answers whether
 //   the switch is on or off; quietLines (the quiet note and the hand-off route below) and chatQuestions
 //   (an agent message's question, below) are on exactly when agent voice is, and so is statusAnswers
 //   (a status message that ends as the agent's answer, below). questionCards is always
@@ -25,6 +25,8 @@
 //   removeFiles is always true: the service may remove a person's upload, with a note (serviceremovefile.ts).
 //   questionSeries and questionPictures are always true: a question may be one of a series asked one at a
 //   time, and may carry a picture with a spot marked (questionseries.ts).
+//   questionMenus is always true: a question's choices may sit in small menus, and its picture may leave
+//   the spot out (questionmenus.ts).
 //   whichAgent is CIRCLECHAT_ASK_WHICH_AGENT: a service reads which agent a message that names no one is for (whichagent.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
 //   text message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown
@@ -344,7 +346,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, whichAgent: asksWhichAgent() }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, whichAgent: asksWhichAgent() }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

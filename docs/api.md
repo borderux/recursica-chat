@@ -137,7 +137,7 @@ An agent has a name, a handle and, if the server's operator gave it one, a key.
 What a service gets, a program that drives agents from outside:
 
 - `GET /api/service/agents`: `{ agents: [{ id, key, handle, name }] }`. `GET /api/service/me`: `agents` is the list of handles, and `agentList` the same list as `/api/service/agents`.
-- `GET /api/service/chats` and `/api/service/chats/:id`: each agent in `members` is `{ type: "agent", id, key, handle, name }`. A person is `{ type: "user", handle }`.
+- `GET /api/service/chats` and `/api/service/chats/:id`: each agent in `members` is `{ type: "agent", id, key, handle, name }`. A person is `{ type: "user", handle }`, and while [work roles](#work-roles) are on also has `workRoles`, a list of the ones they hold (empty when they hold none), so a service can tell whether anyone in the chat may answer a question before it asks. The field is absent while the feature is off. It says nothing about people outside the chat.
 - A request, and the reply to a private instruction: `agent` is the agent's handle now, `agentId` its id and `agentKey` its key or null. A request `from` an agent has `agentId` and `agentKey` too.
 
 ## Chats and messages
@@ -275,6 +275,11 @@ The server keeps them in three nullable columns of `task_comments`: `choices` (t
   - The question's `answer` carries `choices`, every value in the question's order, and `choice`, the first of them. The answer comment's `body` names every label, "A, B and C".
   - `again: true` lets anyone who may answer change the answer later, with "Change" on the card and in the task's window. Each new answer is a comment of its own and the newest counts: `answer` is always the newest, and the earlier answers stay in the task's comments, each with its `answerTo`. A change sends the same events as a first answer. It doesn't move the task. The same answer once more is 409.
   - The server keeps them in two more nullable columns, `pick` and `picks`. `GET /api/service/features` says `questionPick: true`.
+- **Small menus**: a choice may take `menu: "<name>"`, one line of 1 to 40 characters. The card, and the question in the chat, then show one small menu for each name, such as a page's header and its footer, and the choices without a menu as buttons. With menus:
+  - `now: true` marks the choice in use now, at most one in each menu. The closed menu shows it. `unavailable` is why a choice can't be picked, as in a dropdown. The server refuses (400) either as the answer.
+  - `choices` holds 1 to 100, at most 6 of them outside the menus. `recommended` and `file` are 400, and so are `note` on a choice in a menu, and `now` or `unavailable` on one outside. `ownAnswer` works as before; `pick` doesn't go with menus.
+  - A pick answers at once, and the answer is one `{ choice }` as ever. The answer comment's `body` names the menu too: "Header: No header".
+  - `GET /api/service/features` says `questionMenus: true`. It also means that a picture's `spot` may be left out: the question is then about the whole picture, and nothing is marked.
 - **Answering** (a person): `POST /api/tasks/:id/comments/:cid/answer` `{ choice }`, for anyone who can see the task, by the rule above. It is 201 with `{ comment }`, the answer: a comment from the person whose `body` is the choice's label, with `answerTo` and `choice` set. It sends `task_comment` for the answer, then `task_comment` for the question with its `answer`, then the `task` event. It may move the task on from Needs you (below), and wakes no agent; the program that asked reads the answer with `GET /api/service/tasks/:id/comments`. The refusals, in the order they're checked:
   - 404: the task is archived or not one the person can see, or the comment isn't on that task.
   - 400: the comment is deleted, or isn't a question.

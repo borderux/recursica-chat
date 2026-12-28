@@ -76,7 +76,7 @@
 //
 // Questions one at a time, and the picture a question is about: `series`, `picture` and a choice's `ends`
 // (questionseries.ts). A question answered from a dropdown, one choice or more, that may be answered
-// again: `pick` (questionpick.ts).
+// again: `pick` (questionpick.ts). Small menus on the card, a choice's `menu` and `now`: questionmenus.ts.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -95,6 +95,7 @@ import { sharedTaskComments } from "./sharedtables.ts";
 import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
+import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
 
@@ -132,7 +133,10 @@ export interface Choice {
   ends?: true;
   /** A lesser choice, such as "Only on this screen": its button is smaller (questionbuttons.tsx). */
   small?: true;
-  /** Why it can't be picked, on a question with a pick only (questionpick.ts). */
+  /** The small menu it's in, by name, and whether it's the one in use now (questionmenus.ts). */
+  menu?: string;
+  now?: true;
+  /** Why it can't be picked, on a question with a pick or in a menu (questionpick.ts, questionmenus.ts). */
   unavailable?: string;
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
@@ -209,7 +213,8 @@ export function parseCommentBody(raw: unknown): string {
  * that says what's wrong.
  */
 export function parseChoices(raw: unknown, pick?: QuestionPick): Choice[] {
-  const [min, max] = pick ? [1, MAX_PICK_CHOICES] : [MIN_CHOICES, MAX_CHOICES];
+  const menus = !pick && asksMenus(raw);
+  const [min, max] = pick || menus ? [1, MAX_PICK_CHOICES] : [MIN_CHOICES, MAX_CHOICES];
   if (!Array.isArray(raw)) throw new CommentRefusal(400, "choices must be a list of { value, label }");
   if (raw.length < min || raw.length > max) throw new CommentRefusal(400, `a question has ${min} to ${max} choices, not ${raw.length}`);
   const out: Choice[] = [];
@@ -242,9 +247,11 @@ export function parseChoices(raw: unknown, pick?: QuestionPick): Choice[] {
     if (c.ends !== undefined && typeof c.ends !== "boolean") throw new CommentRefusal(400, `choice ${n}'s ends must be true or false`);
     if (c.small !== undefined && typeof c.small !== "boolean") throw new CommentRefusal(400, `choice ${n}'s small must be true or false`);
     const unavailable = pick ? parseUnavailable(c.unavailable, n) : undefined;
-    out.push({ value: c.value, label, ...(unavailable ? { unavailable } : {}), ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}), ...(c.ends === true ? { ends: true as const } : {}), ...(c.small === true ? { small: true as const } : {}) });
+    const inMenu = menus ? parseMenu(c, n) : {};
+    out.push({ value: c.value, label, ...(unavailable ? { unavailable } : {}), ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}), ...(c.ends === true ? { ends: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...inMenu });
   });
   if (pick) checkPick(pick, out);
+  if (menus) checkMenus(out);
   return out;
 }
 
@@ -466,7 +473,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const own = !pick && rawChoice === undefined && rawText !== undefined;
   if (own && !q.own_answer) throw new CommentRefusal(400, "This question takes one of its choices only");
   const text = own ? parseCommentBody(rawText) : "";
-  const picked = own ? { value: OWN, label: text } : all ? { value: all[0].value, label: joined(all.map((c) => c.label)) } : choices.find((c) => c.value === rawChoice);
+  const picked = own ? { value: OWN, label: text } : all ? { value: all[0].value, label: joined(all.map((c) => c.label)) } : menuAnswer(choices.find((c) => c.value === rawChoice));
   if (!picked) throw new CommentRefusal(400, `choice must be one of: ${choices.map((c) => c.value).join(", ")}`);
   // a file choice: the person's uploads on this task (designfiles.ts)
   const isFile = "file" in picked && picked.file === true;
@@ -684,7 +691,7 @@ export function taskCommentTools(app: App): ToolDef[] {
   const text = (c: TaskComment) => {
     if (c.deleted) return "(comment deleted)";
     if (c.choices) {
-      const asked = `${c.body} [question: choices ${c.choices.map((x) => `${x.value} (${x.label}${x.unavailable ? `, can't be picked: ${x.unavailable}` : ""})`).join(", ")}]`;
+      const asked = `${c.body} [question: choices ${c.choices.map((x) => `${x.value} (${choiceText(x)}${x.now ? ", in use now" : ""}${x.unavailable ? `, can't be picked: ${x.unavailable}` : ""})`).join(", ")}]`;
       if (!c.answer) return `${asked} (not answered yet)`;
       return `${asked} Answered: ${answeredLine(c, personName(c.answer.by), new Date(c.answer.at).toISOString())}`;
     }
