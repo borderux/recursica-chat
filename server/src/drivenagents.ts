@@ -324,6 +324,7 @@ export class DrivenAgents {
         const r = ownRequest(c);
         const state = String((await body(c)).state ?? "") as RequestState;
         if (!NEXT[r.state as RequestState].includes(state)) throw new HttpRefusal(409, `a ${r.state} request can't become ${state || "that"}`);
+        if (state !== "declined") this.which.took(r.message_id, r.agent_id);
         db.prepare("UPDATE service_requests SET state = ?, updated_at = ? WHERE id = ?").run(state, now(), r.id);
         return c.json({ request: this.request(r.id) });
       }),
