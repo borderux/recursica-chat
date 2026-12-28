@@ -179,11 +179,11 @@ test("while work runs, the agent that spoke last gets the message at once; read 
     await s.one.call("PATCH", path, { answer: { kind: "one", agent: "writer" } });
     assert.deepEqual(s.got(w.id), [["designer", "first"], ["writer", "chosen"]]);
 
-    // it goes on with the very agent that had it first: not given twice
+    // it goes on with the very agent that had let it go: given to it again
     const again = await s.say("and the title?");
     await s.one.call("PATCH", `/api/service/unnamed/${again.id}`, { answer: { kind: "not-mine" } });
     await s.one.call("PATCH", `/api/service/unnamed/${again.id}`, { answer: { kind: "goes-on", agent: "designer" } });
-    assert.deepEqual(s.got(again.id), [["designer", "first"]]);
+    assert.deepEqual(s.got(again.id), [["designer", "goes-on"], ["designer", "goes-on"]], "it let the message go, so it is given it again");
 
     // nobody picks it up: read for the others after all
     const lost = await s.say("is anyone there?");
