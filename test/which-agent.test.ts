@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { startApp, setupOwner, mockAgent, waitFor, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { asksWhichAgent, PICK_UP_MS, UNREAD_LINE, UNREAD_MS, WhichAgent } from "../server/src/whichagent.ts";
+import { asksWhichAgent, GONE_MS, PICK_UP_MS, UNREAD_LINE, UNREAD_MS, WhichAgent } from "../server/src/whichagent.ts";
 import { now } from "../server/src/db.ts";
 
 const KEY = "CIRCLECHAT_ASK_WHICH_AGENT";
@@ -149,7 +149,7 @@ test("not taken in time: the next service is asked, then the first again; one th
     assert.equal(which.look(now() + PICK_UP_MS + 1), 1);
     assert.equal(holder(), "example-service");
     assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { state: "taken" })).status, 200);
-    assert.equal(which.look(now() + UNREAD_MS - 5000), 0, "nearly ten minutes of reading");
+    assert.equal(which.look(now() + GONE_MS - 5000), 0, "nearly five minutes of reading, with no word");
     assert.equal(holder(), "example-service");
   });
 });
@@ -271,7 +271,7 @@ test("not read in ten minutes: let go, and the chat is told once for each outage
     const look = () => h.app.driven.which.look(now() + UNREAD_MS + 1);
     const a = await s.say("please plan a page");
     await s.one.call("PATCH", `/api/service/unnamed/${a.id}`, { state: "taken" });
-    h.app.driven.which.look(now() + UNREAD_MS - 5000);
+    h.app.driven.which.look(now() + GONE_MS - 5000);
     assert.equal(lines(), 0);
     look();
     assert.equal(lines(), 1);
@@ -288,12 +288,30 @@ test("not read in ten minutes: let go, and the chat is told once for each outage
   });
 });
 
+test("one person alone is answered when the service that reads stops halfway, and a stop needs no reading", async () => {
+  await using(1, async (s, h) => {
+    const m = await s.say("please write the interview questions");
+    assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { state: "taken" })).status, 200);
+    h.app.driven.which.look(now() + GONE_MS + 1);
+    assert.deepEqual((await s.two.call("GET", "/api/service/unnamed")).json.questions.map((q: any) => q.messageId), [m.id], "the next one is asked");
+    assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { answer: { kind: "one", agent: "designer" } })).status, 409, "the first one's answer comes too late");
+    assert.equal((await s.two.call("PATCH", `/api/service/unnamed/${m.id}`, { answer: { kind: "one", agent: "writer" } })).status, 200);
+    assert.deepEqual(s.got(m.id), [["writer", "chosen"]]);
+    // nobody reads anything now: a stop reaches the agent with the work all the same
+    const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Build it" })).json.task;
+    await s.one.call("PATCH", `/api/service/tasks/${task.id}`, { status: "working", assignee: "designer" });
+    assert.deepEqual(s.got((await s.say("stop")).id).map((x) => x[0]), ["designer"]);
+    s.spoke(s.designer);
+    assert.deepEqual(s.got((await s.say("leave it, I don't want this any more")).id), [["designer", "first"]]);
+  });
+});
+
 test("a service that says it still reads a message keeps it, however long its model is busy", async () => {
   await using(2, async (s, h) => {
     const m = await s.say("please plan a page");
     const take = () => s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { state: "taken" });
     await take();
-    s.db.prepare("UPDATE unnamed_messages SET read_from = read_from - ?").run(UNREAD_MS - 1000);
+    s.db.prepare("UPDATE unnamed_messages SET read_from = read_from - ?").run(GONE_MS - 1000);
     assert.equal((await take()).status, 200);
     h.app.driven.which.look(now() + 5000);
     assert.equal(s.row(m.id).state, "taken");

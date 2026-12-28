@@ -53,7 +53,8 @@
 //
 // A message is let go once its service gave no sign of life for UNREAD_MS: a late answer does nothing, and the chat
 // gets one line that says so. A service whose model is busy says { state: "taken" } again while it waits, and the time
-// starts anew. One line for each chat and outage: no second one until a message was read again, in any chat. Two
+// starts anew. One that took a message and then gave none for GONE_MS is taken for gone, and the next is asked.
+// One line for each chat and outage: no second one until a message was read again, in any chat. Two
 // kinds of message are never let go without a word, since each may be a stop:
 // - one that the first agent's service hasn't picked up yet stays with it, is asked about on and on, and gets the
 //   line of its own that says so (drivenagents.ts noteWaiting);
@@ -95,6 +96,8 @@ const OLD_MS = 24 * 60 * 60_000;
 const OPEN_WORK = "'working','checking','needs_you'";
 const STOP = /^\s*stop[\s.!]*$/i;
 
+/** How long a service that took a message may give no sign of life before the next one is asked. */
+export const GONE_MS = 5 * 60_000;
 /** How long a message waits with no sign of life from a service that reads it, before the chat is told it couldn't be. */
 export const UNREAD_MS = 10 * 60_000;
 export const UNREAD_LINE = "A message here couldn't be read. If it was for an agent, please write it again and name the agent with an @.";
@@ -299,6 +302,8 @@ export class WhichAgent {
   /** Moves on each message that waited PICK_UP_MS for someone to take it. Returns how many. */
   look(at = now()): number {
     this.unread(at);
+    // a service that stopped halfway: the message is free for the next one, at once
+    this.app.db.prepare("UPDATE unnamed_messages SET state = 'asked', asked_at = 0 WHERE state = 'taken' AND read_from <= ?").run(at - GONE_MS);
     const rows = this.app.db.prepare("SELECT * FROM unnamed_messages WHERE state IN ('first','asked') AND asked_at <= ?").all(at - PICK_UP_MS) as unknown as Row[];
     let n = 0;
     for (const r of rows) {
