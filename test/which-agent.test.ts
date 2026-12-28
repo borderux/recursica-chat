@@ -101,6 +101,8 @@ test("one service is asked, and the agent it names gets the stored message, once
     ws.close();
     assert.deepEqual(s.got(m.id), [], "no agent has it yet");
     assert.deepEqual([question.messageId, question.text, question.alone, question.last, question.from.type], [m.id, "please write the interview questions", false, "", "user"]);
+    assert.deepEqual(question.people.map((p: any) => p.name).includes("Person A"), true, "the people's names, so a message to one of them can be told apart");
+    assert.ok(question.people.every((p: any) => p.handle && !p.handle.includes("@")));
     assert.deepEqual(question.agents.map((a: any) => a.handle).sort(), ["designer", "reviewer", "writer"]);
     assert.deepEqual((await s.two.call("GET", "/api/service/unnamed")).json.questions, []);
     const path = `/api/service/unnamed/${m.id}`;
@@ -223,8 +225,9 @@ test("a message that names someone isn't read: the agents named get it, and one 
     const p = await s.say(`@${h} nice job!`);
     assert.deepEqual(s.got(p.id), []);
     assert.equal(s.row(p.id), undefined);
-    // also with one agent in the group
+    // also with one agent in the group, while another person is there
     const small = (await s.owner.post("/api/chats", { name: "Small", agents: [s.writer.id] })).json.chat;
+    s.db.prepare("INSERT INTO chat_members(chat_id, member_type, member_id) SELECT ?, 'user', id FROM users WHERE email = 'person-a@example.com'").run(small.id);
     assert.deepEqual(s.got((await s.say(`@${h} nice job!`, s.owner, small.id)).id), []);
   });
 });
@@ -273,7 +276,8 @@ test("work that waits on a person counts as open, and the agent with the work ge
     const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Build it" })).json.task;
     for (const status of ["checking", "needs_you"]) {
       assert.equal((await s.one.call("PATCH", `/api/service/tasks/${task.id}`, { status, assignee: "designer" })).status, 200);
-      for (const body of ["leave it, I don't want this any more", "stop"]) assert.deepEqual(s.got((await s.say(body)).id), [["designer", "first"]], `${status}: ${body}`);
+      assert.deepEqual(s.got((await s.say("leave it, I don't want this any more")).id), [["designer", "first"]], status);
+      assert.deepEqual(s.got((await s.say("stop")).id), [["designer", undefined]], `${status}: a bare stop`);
     }
     s.spoke(s.writer);
     assert.deepEqual(s.got((await s.say("leave it")).id), [["writer", "first"]], "the agent that spoke last, once there is one");
@@ -316,5 +320,88 @@ test("an agent no service drives keeps its conversation; switched off, what was 
     const t = await s.say("and the title?");
     assert.equal(s.row(t.id), undefined);
     assert.deepEqual(given, [plain.id]);
+  });
+});
+
+test('a bare "stop" goes to each agent with open work when the one that spoke last has none', async () => {
+  await using(2, async (s) => {
+    const open = async (agent: string, svc = s.one) => {
+      const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Build it" })).json.task;
+      assert.equal((await svc.call("PATCH", `/api/service/tasks/${task.id}`, { status: "working", assignee: agent })).status, 200);
+    };
+    const to = async () => {
+      const m = await s.say("stop");
+      assert.equal(s.row(m.id), undefined, "nothing to read");
+      return s.got(m.id).map((x) => x[0]).sort();
+    };
+    s.spoke(s.writer);
+    await open("designer");
+    assert.deepEqual(await to(), ["designer"]);
+    await open("reviewer");
+    assert.deepEqual(await to(), ["designer", "reviewer"]);
+    await open("writer", s.two);
+    assert.deepEqual(await to(), ["writer"], "the one that spoke last has work: it's meant");
+  });
+});
+
+test("one person alone: a person's name in a message is only talked about, and an agent still hears it", async () => {
+  await using(1, async (s) => {
+    await s.owner.post("/api/users", { email: "person-b@example.com", name: "Person B", password: "example-password-1", role: "member" });
+    const h = (s.db.prepare("SELECT handle FROM user_handles WHERE user_id = (SELECT id FROM users WHERE email = 'person-b@example.com')").get() as any)?.handle ?? "person-b";
+    const m = await s.say(`@${h} likes it, make it blue`);
+    assert.equal((await s.one.call("GET", "/api/service/unnamed")).json.questions[0].messageId, m.id);
+    assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { answer: { kind: "nobody" } })).status, 409);
+    const small = (await s.owner.post("/api/chats", { name: "Small", agents: [s.writer.id] })).json.chat;
+    assert.deepEqual(s.got((await s.say(`@${h} likes it, make it blue`, s.owner, small.id)).id), [["writer", undefined]]);
+  });
+});
+
+test("the services of the agents with open work hear of a message at once, without its words, and every one when it's settled", async () => {
+  await using(2, async (s, h) => {
+    const events: any[] = [];
+    const ws = new WebSocket(h.url.replace("http", "ws") + "/ws/service", { headers: { authorization: `Bearer ${s.two.token}` } });
+    ws.on("message", (d) => events.push(JSON.parse(String(d))));
+    await waitFor(() => events.find((e) => e.type === "hello"), "the service's hello");
+    const of = (type: string, mid: string) => events.filter((e) => e.type === type && e.messageId === mid);
+    s.spoke(s.designer);
+    const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Write it" })).json.task;
+    await s.two.call("PATCH", `/api/service/tasks/${task.id}`, { status: "working", assignee: "writer" });
+    const m = await s.say("leave it, I don't want this any more");
+    assert.deepEqual(s.got(m.id), [["designer", "first"]]);
+    await waitFor(() => of("service_unnamed_open", m.id).length, "the writer's service hears of it");
+    assert.deepEqual(of("service_unnamed_open", m.id), [{ type: "service_unnamed_open", messageId: m.id, chatId: s.chat.id, agents: ["writer"] }]);
+    assert.deepEqual((await s.two.call("GET", "/api/service/unnamed")).json.open, [{ messageId: m.id, chatId: s.chat.id }], "after a restart too");
+    // closed by the agent that has it: settled at once
+    const req = (s.db.prepare("SELECT id FROM service_requests WHERE message_id = ?").get(m.id) as any).id;
+    await s.one.call("PATCH", `/api/service/requests/${req}`, { state: "taken" });
+    assert.equal(of("service_unnamed_settled", m.id).length, 0);
+    await s.one.call("PATCH", `/api/service/requests/${req}`, { state: "done" });
+    await waitFor(() => of("service_unnamed_settled", m.id).length, "settled");
+    // passed on and answered
+    const w = await s.say("please write the interview questions");
+    await s.one.call("PATCH", `/api/service/unnamed/${w.id}`, { answer: { kind: "not-mine" } });
+    await s.one.call("PATCH", `/api/service/unnamed/${w.id}`, { answer: { kind: "nobody" } });
+    await waitFor(() => of("service_unnamed_settled", w.id).length === 1, "settled once");
+    assert.deepEqual((await s.two.call("GET", "/api/service/unnamed")).json.open, []);
+    ws.close();
+  });
+});
+
+test("switched off while the first agent still has its request: nobody gets a second one", async () => {
+  await using(2, async (s, h) => {
+    s.spoke(s.designer);
+    const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Build it" })).json.task;
+    await s.one.call("PATCH", `/api/service/tasks/${task.id}`, { status: "working", assignee: "designer" });
+    const m = await s.say("leave it");
+    h.app.driven.which.look(now() + PICK_UP_MS + 1);
+    assert.equal(s.row(m.id).state, "asked");
+    s.spoke(s.writer);
+    process.env[KEY] = "off";
+    try {
+      new WhichAgent(h.app, () => {}).start();
+    } finally {
+      process.env[KEY] = "on";
+    }
+    assert.deepEqual(s.got(m.id).map((x) => x[0]), ["designer"]);
   });
 });

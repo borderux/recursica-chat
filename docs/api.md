@@ -376,19 +376,20 @@ How each model performed, for the **Metrics** page. Every signed-in person may r
 
 While `CIRCLECHAT_ASK_WHICH_AGENT=on` (off by default), a person's message in a group that names no one is read by one service, which says which agent it's for. The server never reads it itself. `GET /api/service/features` says `whichAgent: true`; while off, the routes below don't exist and the agent that spoke last gets such a message, as before.
 
-- **Not read this way:** a message that names someone, a direct chat, a group of one person and one agent, a group with no agent a service drives, or where one that no service drives spoke last, and a message that says nothing but "stop", which goes to the agent that spoke last.
+- **Not read this way:** a message that names an agent, or a person where another person is in the chat, a direct chat, a group of one person and one agent, a group with no agent a service drives, or where one that no service drives spoke last, and a message that says nothing but "stop", which goes to the agent that spoke last, or, when that one has no work open and others have, to each of those.
 - **While work is open in the chat** (a task at Working, Checking or Needs you, or a request a service took), the message goes at once to the agent that spoke last, or to the agent with the work when that one isn't in the chat, so a stop never waits. The request carries `unnamed: "first"`. Its service answers `{ kind: "not-mine" }`, before it closes the request, when the message is neither a stop nor about that agent's own work. Then it's read for the others.
 - **Who reads:** the service of one agent in the chat, in a fixed order. Another is asked only when the question wasn't taken within 30 seconds.
 - **One side wins:** a service that takes its first request while others read has the message again, and their answer is 409. Once another agent is named, the first request is closed as `declined`.
+- **Work can wait while a message is read:** `/ws/service` tells the services of the agents with open work at once, as `{ type: "service_unnamed_open", messageId, chatId, agents }` with their handles and nothing of the text, and every service in the chat once the message is answered or let go, as `{ type: "service_unnamed_settled", messageId, chatId }`.
 - **Switched off** with messages still being read: at the next start each one of the last day goes to the agent that spoke last.
 
 | Method | Path | Body | Answer |
 | --- | --- | --- | --- |
-| GET | `/api/service/unnamed` | | `{ questions }`, the ones this service is asked now. A new one comes on `/ws/service` as `service_unnamed` |
+| GET | `/api/service/unnamed` | | `{ questions, open }`: the ones this service is asked now, and each message of its chats that isn't settled, as `{ messageId, chatId }`. A new one comes on `/ws/service` as `service_unnamed` |
 | PATCH | `/api/service/unnamed/:messageId` | `{ state: "taken" }` | `{ question }`. 409 when another service is asked |
 | PATCH | `/api/service/unnamed/:messageId` | `{ answer }` | `{ ok: true, agent }`, once. 409 for a late or second answer |
 
-A `question` is `{ messageId, chatId, from, text, files, agents, alone, last, state, createdAt }`: `agents` (`{ handle, name, agentId, agentKey }`) are those an answer may name, by handle or key, `alone` says that one person is alone with agents, and `last` is the agent that spoke last. An `answer` is `{ kind: "one", agent }`, `{ kind: "two", agents }`, `{ kind: "goes-on", agent }`, `{ kind: "nobody" }` (409 while `alone`) or `{ kind: "not-mine" }`. The agent it names, the first of two, gets the stored message as a request with `unnamed` set to `"chosen"`, `"which"` (with `unnamedAgents`) or `"goes-on"`.
+A `question` is `{ messageId, chatId, from, text, files, people, agents, alone, last, state, createdAt }`: `people` (`{ handle, name }`) are the people in the chat, `agents` (`{ handle, name, agentId, agentKey }`) are those an answer may name, by handle or key, `alone` says that one person is alone with agents, and `last` is the agent that spoke last. An `answer` is `{ kind: "one", agent }`, `{ kind: "two", agents }`, `{ kind: "goes-on", agent }`, `{ kind: "nobody" }` (409 while `alone`) or `{ kind: "not-mine" }`. The agent it names, the first of two, gets the stored message as a request with `unnamed` set to `"chosen"`, `"which"` (with `unnamedAgents`) or `"goes-on"`.
 
 ## Integrations
 
