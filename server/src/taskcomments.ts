@@ -424,7 +424,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   if (!choices && (title !== undefined || card.ownAnswer === true || details !== undefined)) throw new CommentRefusal(400, "title, ownAnswer and details are for a question, with choices");
   const training = parseTraining(card.training, !!choices);
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
-  const notWriters = choices && markWriters(app.db, taskId, rawChoices, choices, !!pick);
+  const notWriters = choices && markWriters(app.db, taskId, rawChoices, choices, !!pick || !!training);
   if (notWriters) throw new CommentRefusal(400, notWriters);
   const series = parseSeries(card.series, !!choices);
   const picture = parsePicture(app.db, taskId, card.picture, !!choices);

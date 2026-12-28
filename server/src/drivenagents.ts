@@ -136,7 +136,7 @@ export class DrivenAgents {
     this.app = app;
     requestTables(app);
     this.questions = new QuestionsInChat(app);
-    this.which = new WhichAgent(app, (sid, question) => this.requests.emit("unnamed", sid, question));
+    this.which = new WhichAgent(app, (sid, event) => this.requests.emit("unnamed", sid, event));
     this.requests.setMaxListeners(0);
     app.svc.divert = (d) => this.take(d);
     app.svc.instruction = (deliveryId) => {
@@ -324,8 +324,8 @@ export class DrivenAgents {
         const r = ownRequest(c);
         const state = String((await body(c)).state ?? "") as RequestState;
         if (!NEXT[r.state as RequestState].includes(state)) throw new HttpRefusal(409, `a ${r.state} request can't become ${state || "that"}`);
-        if (state !== "declined") this.which.took(r.message_id, r.agent_id);
         db.prepare("UPDATE service_requests SET state = ?, updated_at = ? WHERE id = ?").run(state, now(), r.id);
+        this.which.took(r.message_id, r.agent_id, state);
         return c.json({ request: this.request(r.id) });
       }),
     );
@@ -584,7 +584,7 @@ export class DrivenAgents {
     this.requests.on("request", onRequest);
     const onReply = (sid: string, reply: unknown) => sid === s.id && send({ type: "service_reply", reply });
     this.requests.on("reply", onReply);
-    const onUnnamed = (sid: string, question: unknown) => sid === s.id && send({ type: "service_unnamed", question });
+    const onUnnamed = (sid: string, event: unknown) => sid === s.id && send(event);
     this.requests.on("unnamed", onUnnamed);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
