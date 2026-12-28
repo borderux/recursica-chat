@@ -405,3 +405,18 @@ test("switched off while the first agent still has its request: nobody gets a se
     assert.deepEqual(s.got(m.id).map((x) => x[0]), ["designer"]);
   });
 });
+
+test('an agent that said "not-mine" gets the message again when the reading says it goes on with it', async () => {
+  await using(1, async (s) => {
+    s.spoke(s.designer);
+    const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Build it" })).json.task;
+    await s.one.call("PATCH", `/api/service/tasks/${task.id}`, { status: "working", assignee: "designer" });
+    const m = await s.say("many thanks");
+    const req = (s.db.prepare("SELECT id FROM service_requests WHERE message_id = ?").get(m.id) as any).id;
+    await s.one.call("PATCH", `/api/service/requests/${req}`, { state: "taken" });
+    assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { answer: { kind: "not-mine" } })).status, 200);
+    await s.one.call("PATCH", `/api/service/requests/${req}`, { state: "done" });
+    assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { answer: { kind: "goes-on", agent: "designer" } })).status, 200);
+    assert.deepEqual(s.got(m.id), [["designer", "goes-on"], ["designer", "goes-on"]], "one person alone is never left without an answer");
+  });
+});
