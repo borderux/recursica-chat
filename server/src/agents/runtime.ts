@@ -20,6 +20,7 @@ import { ModelProxy } from "./modelproxy.ts";
 import { egressDockerArgs, type Egress } from "./egress.ts";
 import { startProblem } from "./sandboxes.ts";
 import { dockerEnv } from "./dockerenv.ts";
+import { thoughtLine, withoutThought } from "./thoughts.ts";
 import { looksLikeTextToolCall, TOOL_CALL_REMINDER } from "./textcall.ts";
 
 const execFileP = promisify(execFile);
@@ -103,7 +104,8 @@ export class AgentWorker {
   }
   /** Streamed text arrives a few tokens at a time. Consecutive chunks of the same kind become one entry. */
   private streaming: { e: ActivityEntry; chatId: string } | null = null;
-  private chunk(kind: "message" | "thought", text: string, chatId = this.activeChat ?? ""): void {
+  private chunk(kind: "message", text: string, chatId = this.activeChat ?? ""): void {
+    this.flushThought();
     const s = this.streaming;
     if (s && s.e.kind === kind && s.chatId === chatId && s.e.text.length + text.length <= 4000) {
       s.e.text += text;
@@ -120,7 +122,25 @@ export class AgentWorker {
     this.streaming = { e, chatId };
     this.svc.bus.emitEvent({ type: "agent_activity", agentId: this.agentId, chatId, entry: e });
   }
+  /** A thought that still comes in: when it began and how long it is. Its text is kept nowhere (thoughts.ts). */
+  private thinking: { ts: number; length: number; chatId: string } | null = null;
+  private thought(text: string, chatId: string): void {
+    this.status.heartbeat = now();
+    if (this.thinking?.chatId === chatId) {
+      this.thinking.length += text.length;
+      return;
+    }
+    this.flushStream();
+    if (text) this.thinking = { ts: now(), length: text.length, chatId };
+  }
+  private flushThought(): void {
+    const t = this.thinking;
+    if (!t) return;
+    this.thinking = null;
+    this.keep({ ts: t.ts, kind: "thought", text: thoughtLine(t.length), chatId: t.chatId });
+  }
   private flushStream(): void {
+    this.flushThought();
     const s = this.streaming;
     if (!s) return;
     this.streaming = null;
@@ -130,14 +150,18 @@ export class AgentWorker {
   }
   private log(entry: Omit<ActivityEntry, "ts">, chatId = this.activeChat ?? ""): void {
     this.flushStream();
-    const e: ActivityEntry = { ts: now(), ...entry, text: entry.text.slice(0, 4000), chatId };
+    const e = { ts: now(), ...entry, text: entry.text.slice(0, 4000), chatId };
     this.status.heartbeat = e.ts;
+    this.keep(e);
+  }
+  /** One whole entry: in memory, in the session log, and to the people who watch. */
+  private keep(e: ActivityEntry & { chatId: string }): void {
     this.activity.push(e);
     if (this.activity.length > 500) this.activity.splice(0, this.activity.length - 500);
     try {
-      appendFileSync(this.logPath, JSON.stringify({ ...e, chatId }) + "\n");
+      appendFileSync(this.logPath, JSON.stringify(e) + "\n");
     } catch {}
-    this.svc.bus.emitEvent({ type: "agent_activity", agentId: this.agentId, chatId, entry: e });
+    this.svc.bus.emitEvent({ type: "agent_activity", agentId: this.agentId, chatId: e.chatId, entry: e });
   }
   /** An entry from outside the engine, such as from the service that drives this agent (drivenagents.ts). */
   note(text: string, chatId = ""): void {
@@ -153,7 +177,8 @@ export class AgentWorker {
         .trim()
         .split("\n")
         .slice(-limit)
-        .map((l) => json<ActivityEntry>(l, { ts: 0, kind: "error", text: "?" }));
+        .map((l) => json<ActivityEntry>(l, { ts: 0, kind: "error", text: "?" }))
+        .map(withoutThought);
     } catch {
       return [];
     }
@@ -667,7 +692,7 @@ export class AgentWorker {
         }
         break;
       case "agent_thought_chunk":
-        if (u.content?.type === "text") this.chunk("thought", u.content.text, chatId);
+        if (u.content?.type === "text") this.thought(u.content.text, chatId);
         break;
       case "tool_call":
         this.log({ kind: "tool", text: u.title ?? "tool", status: u.status ?? "pending", toolCallId: u.toolCallId, toolKind: u.kind }, chatId);

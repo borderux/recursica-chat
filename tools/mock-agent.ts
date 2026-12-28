@@ -69,7 +69,7 @@ async function onPrompt(id: number, params: any) {
   const lines = body.split("\n").map((l) => l.trim());
   const out: string[] = [];
   let silent = false;
-  update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: `reading message (turn ${s.turns})` } });
+  update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: `reading message${".".repeat(s.turns)}` } }); // a thought is kept by its length, so the length says which turn it is
   for (const line of lines) {
     if (s.cancelled) break;
     if (line.startsWith("!crash")) process.exit(1);

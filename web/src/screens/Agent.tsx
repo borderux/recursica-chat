@@ -581,7 +581,7 @@ function toLines(entries: ActivityEntry[]): Line[] {
   const toolIdx = new Map<string, number>();
   entries.forEach((e, i) => {
     const prev = out[out.length - 1];
-    if ((e.kind === "message" || e.kind === "thought") && prev && prev.kind === e.kind && e.ts - prev.ts < 15_000) {
+    if (e.kind === "message" && prev && prev.kind === e.kind && e.ts - prev.ts < 15_000) {
       prev.text += e.text;
       return;
     }
