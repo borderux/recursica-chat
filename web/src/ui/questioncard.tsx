@@ -22,6 +22,8 @@
 // - one of a series asked one at a time: its place, "2 of 5", and, once answered, that the next comes here;
 // - a question with a pick (server/src/questionpick.ts): a dropdown of its choices instead of the table, one
 //   or more at once, and, where its answer can be changed, "Change" (ui/questionpick.tsx);
+// - a question whose choices sit in small menus (server/src/questionmenus.ts): the menus, then the other
+//   choices as buttons (ui/questionmenus.tsx);
 // - the picture it is about, with the spot marked (ui/questionpicture.tsx).
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
@@ -41,6 +43,8 @@ import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
+import { QuestionMenus } from "./questionmenus.tsx";
+import { hasMenus } from "../questionmenus.ts";
 import { ChangePick, PickForm } from "./questionpick.tsx";
 import { earlierAnswers, pickedLabels } from "../questionpick.ts";
 import { nextWords, seriesWords } from "../questionseries.ts";
@@ -154,6 +158,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
         ) : (
           <ul className="q-pick-names small muted">{choices.map((c) => <li key={c.value}>{c.label}</li>)}</ul>
         )
+      ) : hasMenus(q) ? (
+        <QuestionMenus q={q} live={live} busy={busy} by={ans && <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />} onChoose={(choice) => void answer({ choice })} onOwn={(text) => void answer({ text })} />
       ) : quickAnswers(q) ? (
         <QuestionButtons q={q} live={live} busy={busy} by={ans && <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />} onChoose={(choice) => void answer({ choice })} />
       ) : (

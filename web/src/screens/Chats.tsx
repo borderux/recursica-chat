@@ -23,6 +23,8 @@ import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
+import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
+import { boardUrl, NO_FILTERS } from "../board.ts";
 import { askedLater } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
@@ -525,7 +527,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
           </div>
         </div>
         {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} chatId={chat.id} />}
-        {dmAgent && ["working", "waiting", "blocked"].includes(vis(dmAgent.status)) && <NowStrip agents={[dmAgent]} chatId={chat.id} />}
+        {dmAgent && <NowStrip agents={[dmAgent]} chatId={chat.id} onlyNews />}
         <div className="thread" ref={threadRef} onScroll={onScroll}>
           {more && (
             <button className="btn sm ghost" style={{ alignSelf: "center" }} onClick={loadEarlier}>
@@ -586,23 +588,30 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   );
 }
 
-function NowStrip({ agents: raw, chatId }: { agents: Agent[]; chatId: string }) {
+/** `onlyNews`: nothing for an agent that is just ready, as in a direct chat, whose head says that. */
+function NowStrip({ agents: raw, chatId, onlyNews }: { agents: Agent[]; chatId: string; onlyNews?: boolean }) {
   const { go, pending } = useStore();
+  const waiting = useAgentsWaiting(chatId);
+  // an agent that is free but has a card in Needs you waits for an answer: it isn't "ready" (waitingforyou.ts)
+  const waits = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) ? waiting.get(a.id) : undefined);
   // a gateway approval doesn't change the agent's state, so look at what's pending too
   const agents = raw.map((a) =>
     pending.some((p) => p.agentId === a.id) && a.status.state !== "waiting_approval" ? { ...a, status: { ...a.status, state: "waiting_approval" as const } } : a,
   );
   const order = { working: 0, waiting: 1, blocked: 2, idle: 3, sleeping: 4 };
-  const list = [...agents].sort((a, b) => order[vis(a.status)] - order[vis(b.status)]);
+  const rank = (a: Agent) => (waits(a) ? order.waiting : order[vis(a.status)]);
+  const list = [...agents].sort((a, b) => rank(a) - rank(b)).filter((a) => !onlyNews || rank(a) <= order.blocked);
+  if (!list.length) return null;
   return (
     <div className="now">
       <span className="muted">Now</span>
       {list.map((a) => {
-        const v = vis(a.status);
-        const detail =
+        const w = waits(a);
+        const v = w ? "waiting" : vis(a.status);
+        const detail = w ? w.says :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
         return (
-          <span key={a.id} className="now-pill" onClick={() => go(v === "waiting" ? "/needs" : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
+          <span key={a.id} className="now-pill" onClick={() => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? "/needs" : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
             <AgentAv a={a} size={30} dot={false} />
             <b title={jobTip(a)}>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>

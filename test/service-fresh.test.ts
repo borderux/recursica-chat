@@ -41,7 +41,7 @@ async function setup() {
   };
   /** The turn number the mock engine read each message at, in order: 1 for a new session. */
   const turns = async () =>
-    ((await owner.get(`/api/agents/${designer.id}/activity`)).json.activity as any[]).map((e) => /reading message \(turn (\d+)\)/.exec(e.text)?.[1]).filter(Boolean).map(Number);
+    ((await owner.get(`/api/agents/${designer.id}/activity`)).json.activity as any[]).map((e) => /^Thinking, (\d+) characters$/.exec(e.text)?.[1]).filter(Boolean).map((n) => Number(n) - "reading message".length);
   const stored = () => db.prepare("SELECT engine_session_id AS id FROM agent_sessions WHERE agent_id = ? AND scope = ?").all(designer.id, group.id) as any[];
   return { h, owner, designer, group, call, instruct, turns, stored };
 }

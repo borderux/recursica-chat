@@ -71,7 +71,7 @@ import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceTyping } from "./servicetyping.ts";
 import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
-import { registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
+import { personWorkRoles, registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
 import { QuestionsInChat } from "./questionsinchat.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
@@ -274,7 +274,7 @@ export class DrivenAgents {
       }
     };
     const memberOut = (m: { type: string; id: string }) =>
-      m.type === "agent" ? { type: "agent", id: m.id, key: keyOf(db, m.id), handle: svc.agent(m.id)?.handle ?? "", name: svc.agent(m.id)?.name ?? "" } : { type: "user", handle: personHandle(db as any, m.id) ?? "" };
+      m.type === "agent" ? { type: "agent", id: m.id, key: keyOf(db, m.id), handle: svc.agent(m.id)?.handle ?? "", name: svc.agent(m.id)?.name ?? "" } : { type: "user", handle: personHandle(db as any, m.id) ?? "", ...personWorkRoles(db, m.id) }; // who in the chat holds which work role, for services only (workroles.ts)
     const chatOut = (chat: any) => ({ id: chat.id, kind: chat.kind, name: chat.name, createdAt: chat.createdAt, members: (chat.members ?? []).map(memberOut) });
 
     api.get("/api/service/agents", (c) => c.json({ agents: drivenAgents(db, me(c).id) }));

@@ -45,6 +45,9 @@
 //   direct message carries their roles as `from.workRoles`, on the socket's service_request and in the
 //   request routes, so the service can check who asked before it acts: the roles they hold when the
 //   service reads the request.
+// - And for the people of a chat a service sees (GET /api/service/chats and /api/service/chats/:id): each has
+//   `workRoles` while on, [] for a person who holds none, so a service can tell whether anyone there may
+//   answer before it asks. Nothing about people outside the chat.
 import { existsSync, readFileSync } from "node:fs";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
@@ -225,7 +228,7 @@ export function workRolesList(db: DB): { workRoles: { roles: string[]; unlisted:
   return { workRoles: c ? { roles: [...c.roles], unlisted: [...(c.unlisted ?? [])] } : null };
 }
 
-/** What each person in GET /api/users gains: their `workRoles` while on, else nothing. */
+/** What each person in GET /api/users, and in a service's list of a chat's members, gains: their `workRoles` while on, else nothing. */
 export function personWorkRoles(db: DB, userId: string): { workRoles?: string[] } {
   return workRolesOf(db) ? { workRoles: rolesOfPerson(db, userId) } : {};
 }
