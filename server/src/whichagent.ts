@@ -23,7 +23,7 @@
 //   PICK_UP_MS, never because its answer takes long. After the last comes the first again.
 // - GET /api/service/unnamed → { questions }: the ones this service is asked now, after a restart too. A new one
 //   comes on /ws/service as { type: "service_unnamed", question }.
-//   question: { messageId, chatId, from, text, files, agents: [{ handle, key, name }], alone, last, state, createdAt }.
+//   question: { messageId, chatId, from, text, files, agents: [{ handle, name, agentId, agentKey }], alone, last, state, createdAt }.
 //   agents: who may be named in an answer. alone: one person with agents, so someone always answers.
 //   last: the handle of the agent that spoke last, or "".
 // - PATCH /api/service/unnamed/:messageId { state: "taken" } → { question }. Only the service asked, 409 otherwise.
@@ -274,7 +274,7 @@ export class WhichAgent {
     if (kind === "nobody" && this.alone(svc.chat(r.chat_id) ?? {})) throw new Refusal(409, "one person alone with agents always gets an answer: name an agent");
     const ids = named.map((x) => {
       const h = String(x ?? "").replace(/^@/, "").toLowerCase();
-      const got = here.find((y) => driverOf(db, y.id) && (y.handle === h || agentRef(db, y.id).key === h));
+      const got = here.find((y) => driverOf(db, y.id) && (y.handle === h || agentRef(db, y.id).agentKey === h));
       if (!got) throw new Refusal(409, `@${h} isn't an agent a service drives in that chat`);
       return got.id;
     });

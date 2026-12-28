@@ -386,7 +386,7 @@ While `CIRCLECHAT_ASK_WHICH_AGENT=on` (off by default), a person's message in a 
 | PATCH | `/api/service/unnamed/:messageId` | `{ state: "taken" }` | `{ question }`. 409 when another service is asked |
 | PATCH | `/api/service/unnamed/:messageId` | `{ answer }` | `{ ok: true, agent }`, once. 409 for a late or second answer |
 
-A `question` is `{ messageId, chatId, from, text, files, agents, alone, last, state, createdAt }`: `agents` are those an answer may name, `alone` says that one person is alone with agents, and `last` is the agent that spoke last. An `answer` is `{ kind: "one", agent }`, `{ kind: "two", agents }`, `{ kind: "goes-on", agent }`, `{ kind: "nobody" }` (409 while `alone`) or `{ kind: "not-mine" }`. The agent it names, the first of two, gets the stored message as a request with `unnamed` set to `"chosen"`, `"which"` (with `unnamedAgents`) or `"goes-on"`.
+A `question` is `{ messageId, chatId, from, text, files, agents, alone, last, state, createdAt }`: `agents` (`{ handle, name, agentId, agentKey }`) are those an answer may name, by handle or key, `alone` says that one person is alone with agents, and `last` is the agent that spoke last. An `answer` is `{ kind: "one", agent }`, `{ kind: "two", agents }`, `{ kind: "goes-on", agent }`, `{ kind: "nobody" }` (409 while `alone`) or `{ kind: "not-mine" }`. The agent it names, the first of two, gets the stored message as a request with `unnamed` set to `"chosen"`, `"which"` (with `unnamedAgents`) or `"goes-on"`.
 
 ## Integrations
 
