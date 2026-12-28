@@ -376,9 +376,11 @@ How each model performed, for the **Metrics** page. Every signed-in person may r
 
 While `CIRCLECHAT_ASK_WHICH_AGENT=on` (off by default), a person's message in a group that names no one is read by one service, which says which agent it's for. The server never reads it itself. `GET /api/service/features` says `whichAgent: true`; while off, the routes below don't exist and the agent that spoke last gets such a message, as before.
 
-- **Not read this way:** a message that names someone, a direct chat, a group of one person and one agent, a group with no agent a service drives, and a message that says nothing but "stop", which goes to the agent that spoke last.
-- **While work runs in the chat**, the message goes at once to the agent that spoke last, so a stop never waits. The request carries `unnamed: "first"`. Its service answers `{ kind: "not-mine" }`, before it closes the request, when the message is neither a stop nor about that agent's own work. Then it's read for the others.
+- **Not read this way:** a message that names someone, a direct chat, a group of one person and one agent, a group with no agent a service drives, or where one that no service drives spoke last, and a message that says nothing but "stop", which goes to the agent that spoke last.
+- **While work is open in the chat** (a task at Working, Checking or Needs you, or a request a service took), the message goes at once to the agent that spoke last, or to the agent with the work when that one isn't in the chat, so a stop never waits. The request carries `unnamed: "first"`. Its service answers `{ kind: "not-mine" }`, before it closes the request, when the message is neither a stop nor about that agent's own work. Then it's read for the others.
 - **Who reads:** the service of one agent in the chat, in a fixed order. Another is asked only when the question wasn't taken within 30 seconds.
+- **One side wins:** a service that takes its first request while others read has the message again, and their answer is 409. Once another agent is named, the first request is closed as `declined`.
+- **Switched off** with messages still being read: at the next start each one of the last day goes to the agent that spoke last.
 
 | Method | Path | Body | Answer |
 | --- | --- | --- | --- |

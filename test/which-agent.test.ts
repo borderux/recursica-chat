@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { startApp, setupOwner, mockAgent, waitFor, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { asksWhichAgent, PICK_UP_MS } from "../server/src/whichagent.ts";
+import { asksWhichAgent, PICK_UP_MS, WhichAgent } from "../server/src/whichagent.ts";
 import { now } from "../server/src/db.ts";
 
 const KEY = "CIRCLECHAT_ASK_WHICH_AGENT";
@@ -226,5 +226,93 @@ test("a message that names someone isn't read: the agents named get it, and one 
     // also with one agent in the group
     const small = (await s.owner.post("/api/chats", { name: "Small", agents: [s.writer.id] })).json.chat;
     assert.deepEqual(s.got((await s.say(`@${h} nice job!`, s.owner, small.id)).id), []);
+  });
+});
+
+test("the first agent's service comes back while the others read: one side wins, and the message is never lost", async () => {
+  await using(2, async (s, h) => {
+    s.spoke(s.designer);
+    const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Build it" })).json.task;
+    await s.one.call("PATCH", `/api/service/tasks/${task.id}`, { status: "working", assignee: "designer" });
+    const late = () => h.app.driven.which.look(now() + PICK_UP_MS + 1);
+    const req = (mid: string) => (s.db.prepare("SELECT id, state FROM service_requests WHERE message_id = ? ORDER BY rowid LIMIT 1").get(mid) as any);
+    const take = (mid: string) => s.one.call("PATCH", `/api/service/requests/${req(mid).id}`, { state: "taken" });
+    const path = (mid: string) => `/api/service/unnamed/${mid}`;
+
+    // it takes its request: the others' answer comes too late, and it may still say it isn't its own
+    const a = await s.say("leave it, please");
+    late();
+    assert.equal(s.row(a.id).state, "asked");
+    assert.equal((await take(a.id)).status, 200);
+    assert.equal((await s.one.call("PATCH", path(a.id), { answer: { kind: "one", agent: "writer" } })).status, 409);
+    assert.deepEqual(s.got(a.id), [["designer", "first"]]);
+    assert.equal((await s.one.call("PATCH", path(a.id), { answer: { kind: "not-mine" } })).status, 200);
+    assert.equal((await s.one.call("PATCH", `/api/service/requests/${req(a.id).id}`, { state: "done" })).status, 200);
+    assert.notEqual(s.row(a.id).state, "first", "closing it after that takes nothing back");
+
+    // another agent was named: its first request is closed
+    const b = await s.say("please write the interview questions");
+    late();
+    const asked = s.row(b.id).service_id;
+    const reader = (s.db.prepare("SELECT name FROM service_accounts WHERE id = ?").get(asked) as any).name === "example-service" ? s.one : s.two;
+    assert.equal((await reader.call("PATCH", path(b.id), { answer: { kind: "one", agent: "writer" } })).status, 200);
+    assert.equal(req(b.id).state, "declined");
+    assert.equal((await take(b.id)).status, 409);
+
+    // it goes on with that very agent: its request stays open
+    const c = await s.say("and the title?");
+    late();
+    assert.equal((await s.one.call("PATCH", path(c.id), { answer: { kind: "goes-on", agent: "designer" } })).status, 200);
+    assert.equal(req(c.id).state, "pending");
+    assert.equal((await take(c.id)).status, 200);
+  });
+});
+
+test("work that waits on a person counts as open, and the agent with the work gets the message when none spoke", async () => {
+  await using(2, async (s) => {
+    const task = (await s.owner.post("/api/tasks", { chatId: s.chat.id, title: "Build it" })).json.task;
+    for (const status of ["checking", "needs_you"]) {
+      assert.equal((await s.one.call("PATCH", `/api/service/tasks/${task.id}`, { status, assignee: "designer" })).status, 200);
+      for (const body of ["leave it, I don't want this any more", "stop"]) assert.deepEqual(s.got((await s.say(body)).id), [["designer", "first"]], `${status}: ${body}`);
+    }
+    s.spoke(s.writer);
+    assert.deepEqual(s.got((await s.say("leave it")).id), [["writer", "first"]], "the agent that spoke last, once there is one");
+  });
+});
+
+test("a step that fails changes nothing: the message can still be answered", async () => {
+  await using(2, async (s, h) => {
+    const m = await s.say("please plan a page");
+    const deliver = h.app.svc.deliver;
+    h.app.svc.deliver = () => {
+      throw new Error("no room");
+    };
+    const path = `/api/service/unnamed/${m.id}`;
+    assert.equal((await s.one.call("PATCH", path, { answer: { kind: "one", agent: "designer" } })).status, 500);
+    h.app.svc.deliver = deliver;
+    assert.equal(s.row(m.id).state, "asked");
+    assert.equal((await s.one.call("PATCH", path, { answer: { kind: "one", agent: "designer" } })).status, 200);
+    assert.deepEqual(s.got(m.id), [["designer", "chosen"]]);
+  });
+});
+
+test("an agent no service drives keeps its conversation; switched off, what was being read goes to the agent that spoke last", async () => {
+  await using(2, async (s, h) => {
+    const m = await s.say("please plan a page");
+    s.spoke(s.writer);
+    process.env[KEY] = "off";
+    try {
+      new WhichAgent(h.app, () => {}).start();
+    } finally {
+      process.env[KEY] = "on";
+    }
+    assert.deepEqual(s.got(m.id), [["writer", undefined]]);
+    assert.deepEqual([s.row(m.id).state, s.row(m.id).answer], ["done", "off"]);
+    const plain = await mockAgent(s.owner, "helper");
+    h.app.svc.addMember(s.chat.id, "agent", plain.id);
+    s.spoke(plain);
+    const t = await s.say("and the title?");
+    assert.equal(s.row(t.id), undefined);
+    assert.deepEqual(s.got(t.id), []);
   });
 });
