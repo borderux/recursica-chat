@@ -42,7 +42,7 @@
 //     { kind: "not-mine" }: only from the service of the agent that got it first, above.
 // - The agent named gets the server's own stored message: same words, writer, work roles and files. Its
 //   request (drivenagents.ts) carries `unnamed`: "chosen", "which" (with `unnamedAgents`), "goes-on" or "first".
-//   An agent that got the message first isn't given it again by "goes-on".
+//   An agent that got the message first isn't given it again by "goes-on", unless it had said "not-mine".
 //
 // Afterward, from the service of the agent that got the message as new work ("chosen" or "which"), as a person
 // pressed on that agent's question:
@@ -377,8 +377,8 @@ export class WhichAgent {
     const agents = JSON.parse(r.agents) as string[];
     if (agents[0] === agentId && r.answer === "one") return { unnamed: "chosen" };
     if (agents[0] === agentId && r.answer === "two") return { unnamed: "which", unnamedAgents: agents.map((x) => this.app.svc.agent(x)?.handle ?? "").filter(Boolean) };
-    if (r.first_agent === agentId) return { unnamed: "first" };
-    return agents[0] === agentId && r.answer === "goes-on" ? { unnamed: "goes-on" } : {};
+    if (agents[0] === agentId && r.answer === "goes-on" && (r.passed || r.first_agent !== agentId)) return { unnamed: "goes-on" };
+    return r.first_agent === agentId ? { unnamed: "first" } : {};
   }
 
   /**
@@ -422,8 +422,8 @@ export class WhichAgent {
         .prepare("UPDATE unnamed_messages SET state = 'done', answer = ?, agents = ?, ended_at = ? WHERE message_id = ? AND service_id = ? AND state IN ('asked','taken')")
         .run(kind, JSON.stringify(ids), now(), mid, s.id);
       if (!Number(done.changes)) throw new Refusal(409, "this message has its answer");
-      // the agent that got it first has it already, unless it is now the one to ask about new work
-      if (!(kind === "goes-on" && ids[0] === r.first_agent)) {
+      // the agent that got it first has it already, unless it let it go or is now the one to ask about new work
+      if (!(kind === "goes-on" && ids[0] === r.first_agent && !r.passed)) {
         this.close(mid, r.first_agent);
         if (ids.length) this.hand(mid, ids[0]);
       }
