@@ -73,6 +73,7 @@ import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
 import { registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
 import { QuestionsInChat } from "./questionsinchat.ts";
+import { WhichAgent } from "./whichagent.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
 const STATES = ["pending", "taken", "done", "declined"] as const;
@@ -128,11 +129,14 @@ export class DrivenAgents {
   private wss = new WebSocketServer({ noServer: true });
   /** Each agent's question on a task, in the task's chat too (questionsinchat.ts). */
   readonly questions: QuestionsInChat;
+  /** Which agent a message that names no one is for (whichagent.ts). */
+  readonly which: WhichAgent;
 
   constructor(app: App) {
     this.app = app;
     requestTables(app);
     this.questions = new QuestionsInChat(app);
+    this.which = new WhichAgent(app, (sid, question) => this.requests.emit("unnamed", sid, question));
     this.requests.setMaxListeners(0);
     app.svc.divert = (d) => this.take(d);
     app.svc.instruction = (deliveryId) => {
@@ -145,11 +149,13 @@ export class DrivenAgents {
     this.timer = setInterval(() => this.noteWaiting(), 30_000);
     this.timer.unref?.();
     this.questions.start();
+    this.which.start();
   }
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.questions.stop();
+    this.which.stop();
     for (const ws of this.wss.clients) ws.terminate();
   }
 
@@ -179,23 +185,31 @@ export class DrivenAgents {
       ...agentRef(this.app.db, r.agent_id),
       chatId: r.chat_id,
       chatKind: chat?.kind ?? "",
-      // a person's work roles, for services only (workroles.ts)
-      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id), ...(r.from_type === "agent" ? agentRef(this.app.db, r.from_id) : {}), ...senderRoles(this.app.db, r.from_type, r.from_id) },
+      ...this.messageParts(r.from_type, r.from_id, r.message_id),
       text: r.text,
       messageId: r.message_id,
-      // the files a person attached to the message (uploads.ts), with whether each one's text is ready
-      files: r.message_id
-        ? (
-            this.app.db
-              .prepare("SELECT f.*, t.state AS text_state, t.reason AS text_reason, t.pages AS text_pages FROM files f LEFT JOIN file_texts t ON t.file_id = f.id WHERE f.message_id = ? ORDER BY f.created_at")
-              .all(r.message_id) as any[]
-          ).map(fileJson)
-        : [],
+      ...this.which.mark(r.message_id, r.agent_id),
       hop: r.hop,
       goalId: r.goal_id,
       state: r.state,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
+    };
+  }
+  /** Who wrote a message, and its files, as a service sees them. */
+  messageParts(fromType: string, fromId: string, messageId: string): { from: any; files: any[] } {
+    const { db } = this.app;
+    return {
+      // a person's work roles, for services only (workroles.ts)
+      from: { type: fromType, handle: this.handleOf(fromType, fromId), ...(fromType === "agent" ? agentRef(db, fromId) : {}), ...senderRoles(db, fromType, fromId) },
+      // the files a person attached to the message (uploads.ts), with whether each one's text is ready
+      files: messageId
+        ? (
+            db
+              .prepare("SELECT f.*, t.state AS text_state, t.reason AS text_reason, t.pages AS text_pages FROM files f LEFT JOIN file_texts t ON t.file_id = f.id WHERE f.message_id = ? ORDER BY f.created_at")
+              .all(messageId) as any[]
+          ).map(fileJson)
+        : [],
     };
   }
   /** The reply to a private instruction: kept for the service, and sent on its socket. */
@@ -483,6 +497,7 @@ export class DrivenAgents {
     // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
     registerServiceTyping(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
+    this.which.routes(api, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceRemoveFile(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 
     // archive or restore a task of an agent the service drives (archive.ts): it leaves every list, and stays
@@ -568,6 +583,8 @@ export class DrivenAgents {
     this.requests.on("request", onRequest);
     const onReply = (sid: string, reply: unknown) => sid === s.id && send({ type: "service_reply", reply });
     this.requests.on("reply", onReply);
+    const onUnnamed = (sid: string, question: unknown) => sid === s.id && send({ type: "service_unnamed", question });
+    this.requests.on("unnamed", onUnnamed);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
       const ids = this.chatIds(s.id);
@@ -590,6 +607,7 @@ export class DrivenAgents {
       off();
       this.requests.off("request", onRequest);
       this.requests.off("reply", onReply);
+      this.requests.off("unnamed", onUnnamed);
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });

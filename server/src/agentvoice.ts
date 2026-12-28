@@ -25,6 +25,7 @@
 //   removeFiles is always true: the service may remove a person's upload, with a note (serviceremovefile.ts).
 //   questionSeries and questionPictures are always true: a question may be one of a series asked one at a
 //   time, and may carry a picture with a spot marked (questionseries.ts).
+//   whichAgent is CIRCLECHAT_ASK_WHICH_AGENT: a service reads which agent a message that names no one is for (whichagent.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
 //   text message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown
 //   only: it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
@@ -91,6 +92,7 @@ import { id } from "./crypto.ts";
 import { handlesIn, mentions } from "./services.ts";
 import { keepMentions } from "./agentkeys.ts";
 import { chatQuestion } from "./chatquestions.ts";
+import { asksWhichAgent } from "./whichagent.ts";
 import { trainingChoice } from "./trainingchoice.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
@@ -342,7 +344,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, whichAgent: asksWhichAgent() }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

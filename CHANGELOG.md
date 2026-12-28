@@ -18,6 +18,8 @@ Several of these come from ideas in [Borderux's fork](https://github.com/borderu
 - **A task that needs an agent not in its chat** says so by the agent's name, with one button that adds the agent and goes on. Someone who can't add it sees who can, and Try again waits until the agent is there.
 - **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept.
 
+- **A message that names no one can find its agent.** With `CIRCLECHAT_ASK_WHICH_AGENT=on`, one service reads it and says which agent it's for, instead of the agent that spoke last getting every one. A stop never waits for that. Off by default.
+
 ### Changed
 
 - **Buttons never write in a person's name.** Try again, Add an agent and Reopen leave one small line, such as "Person A added Wren.", and the agent gets the request. The button that adds a missing agent is in the chat too.

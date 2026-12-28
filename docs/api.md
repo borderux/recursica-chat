@@ -372,6 +372,22 @@ How each model performed, for the **Metrics** page. Every signed-in person may r
 |---|---|---|---|
 | GET | `/api/metrics/models?range=24h\|7d\|30d&bucket=hour\|day&agent=<name>` | | `range` defaults to `24h`; `bucket` to `hour` for `24h` and `day` otherwise; `agent` is optional, 1 to 64 of letters, digits, `.`, `-` and `_`. `{ configured: false }` when the settings are unset or the gateway has no metrics key. Otherwise `{ configured: true, range, bucket, generatedAt, agents, rows, totals }`: `rows` per bucket `start`, `route` and `model`; `totals` per `route` and `model` over the range; each with `calls`, `failed`, `tokensIn`, `tokensOut`, `tpsMedian` and `tpsP10` (output tokens per second, the median and the slowest 10%), `ttftMedianMs` and `ttftP90Ms` (time to first token). Any number may be `null`. 400 for another range, bucket or agent, without asking the gateway. 502 with a plain sentence when the gateway fails, refuses the key or doesn't answer within 8 seconds. |
 
+### Messages that name no one
+
+While `CIRCLECHAT_ASK_WHICH_AGENT=on` (off by default), a person's message in a group that names no one is read by one service, which says which agent it's for. The server never reads it itself. `GET /api/service/features` says `whichAgent: true`; while off, the routes below don't exist and the agent that spoke last gets such a message, as before.
+
+- **Not read this way:** a message that names someone, a direct chat, a group of one person and one agent, a group with no agent a service drives, and a message that says nothing but "stop", which goes to the agent that spoke last.
+- **While work runs in the chat**, the message goes at once to the agent that spoke last, so a stop never waits. The request carries `unnamed: "first"`. Its service answers `{ kind: "not-mine" }`, before it closes the request, when the message is neither a stop nor about that agent's own work. Then it's read for the others.
+- **Who reads:** the service of one agent in the chat, in a fixed order. Another is asked only when the question wasn't taken within 30 seconds.
+
+| Method | Path | Body | Answer |
+| --- | --- | --- | --- |
+| GET | `/api/service/unnamed` | | `{ questions }`, the ones this service is asked now. A new one comes on `/ws/service` as `service_unnamed` |
+| PATCH | `/api/service/unnamed/:messageId` | `{ state: "taken" }` | `{ question }`. 409 when another service is asked |
+| PATCH | `/api/service/unnamed/:messageId` | `{ answer }` | `{ ok: true, agent }`, once. 409 for a late or second answer |
+
+A `question` is `{ messageId, chatId, from, text, files, agents, alone, last, state, createdAt }`: `agents` are those an answer may name, `alone` says that one person is alone with agents, and `last` is the agent that spoke last. An `answer` is `{ kind: "one", agent }`, `{ kind: "two", agents }`, `{ kind: "goes-on", agent }`, `{ kind: "nobody" }` (409 while `alone`) or `{ kind: "not-mine" }`. The agent it names, the first of two, gets the stored message as a request with `unnamed` set to `"chosen"`, `"which"` (with `unnamedAgents`) or `"goes-on"`.
+
 ## Integrations
 
 | Method | Path | Role | Body or query | Notes |
