@@ -258,6 +258,8 @@ test("Open in chat goes to the task's chat, and Back comes back to the open task
   assert.equal(taskInUrl(), ids.draft);
   await page.keyboard.press("Escape");
   await waitClosed("closed");
+  // one step back, to the board, and never past it
+  await waitFor(() => page.url() === `${h.url}/board`, "closing leaves the board", 5000, 50);
 });
 
 test("a status change in the window moves the card behind it, and a refused one goes back", async () => {
