@@ -369,6 +369,7 @@ test("the first agent's service comes back while the others read: one side wins,
     late();
     assert.equal((await s.one.call("PATCH", path(c.id), { answer: { kind: "goes-on", agent: "designer" } })).status, 200);
     assert.equal(req(c.id).state, "pending");
+    assert.deepEqual(s.got(c.id), [["designer", "first"]], "it never let the message go, so it isn't given twice");
     assert.equal((await take(c.id)).status, 200);
   });
 });
