@@ -10,7 +10,8 @@ import type { TaskComment } from "../api.ts";
 /** Whether a question's answers show as a row of buttons. */
 export const quickAnswers = (q: TaskComment): boolean => !!q.series && !q.ownAnswer && !q.choices?.some((c) => c.file || c.recommended);
 
-export function QuestionButtons({ q, live, busy, by, onChoose }: { q: TaskComment; live: boolean; busy: boolean; by?: ReactNode; onChoose: (choice: string) => void }) {
+/** `theirs`: the choices this person may take though the rest isn't theirs to answer. */
+export function QuestionButtons({ q, live, theirs = [], busy, by, onChoose }: { q: TaskComment; live: boolean; theirs?: readonly string[]; busy: boolean; by?: ReactNode; onChoose: (choice: string) => void }) {
   const choices = q.choices ?? [];
   if (q.answer)
     return (
@@ -21,7 +22,7 @@ export function QuestionButtons({ q, live, busy, by, onChoose }: { q: TaskCommen
   return (
     <div className="q-quick" role="group" aria-label="Your answer">
       {choices.map((c) =>
-        live ? (
+        live || theirs.includes(c.value) ? (
           <button key={c.value} type="button" className={c.ends ? "btn sm q-way-out" : c.small ? "btn sm" : "btn"} data-choice={c.value} disabled={busy} title={c.description} onClick={() => onChoose(c.value)}>
             {c.label}
           </button>

@@ -96,6 +96,7 @@ import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
+import { isWriters, markWriters } from "./writerchoice.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
 
 export const MAX_COMMENT = 4000;
@@ -134,6 +135,8 @@ export interface Choice {
   small?: true;
   /** Why it can't be picked, on a question with a pick only (questionpick.ts). */
   unavailable?: string;
+  /** The person who may take it whatever their work roles: they wrote the message it is about (writerchoice.ts). */
+  writer?: string;
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
 type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
@@ -421,6 +424,8 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   if (!choices && (title !== undefined || card.ownAnswer === true || details !== undefined)) throw new CommentRefusal(400, "title, ownAnswer and details are for a question, with choices");
   const training = parseTraining(card.training, !!choices);
   if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
+  const notWriters = choices && markWriters(app.db, taskId, rawChoices, choices, !!pick);
+  if (notWriters) throw new CommentRefusal(400, notWriters);
   const series = parseSeries(card.series, !!choices);
   const picture = parsePicture(app.db, taskId, card.picture, !!choices);
   oneAtATime(app.db, taskId, series);
@@ -457,7 +462,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (prior && !pick?.again) throw new CommentRefusal(409, `This question was answered already by ${authorName(db, prior.author_type, prior.author_id) || "someone"}`);
   // work roles: a person with none answers nothing, and a question for some takes only them (workroles.ts)
   const refused = answerRefusal(db, q.work_roles, userId);
-  if (refused) throw new CommentRefusal(403, refused);
+  if (refused && !(rawText === undefined && isWriters(choices, rawChoice, userId))) throw new CommentRefusal(403, refused);
   // from a dropdown: a list of values, and only there (questionpick.ts)
   if (!pick && rawChoices !== undefined) throw new CommentRefusal(400, "This question takes one choice: answer with choice");
   if (pick && (rawChoice !== undefined || rawText !== undefined)) throw new CommentRefusal(400, "This question is answered with choices, a list of its values");

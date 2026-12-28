@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { startApp, setupOwner, mockAgent, waitFor, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { asksWhichAgent, PICK_UP_MS } from "../server/src/whichagent.ts";
+import { asksWhichAgent, PICK_UP_MS, UNREAD_LINE, UNREAD_MS } from "../server/src/whichagent.ts";
 import { now } from "../server/src/db.ts";
 
 const KEY = "CIRCLECHAT_ASK_WHICH_AGENT";
@@ -116,7 +116,7 @@ test("one service is asked, and the agent it names gets the stored message, once
     assert.equal((await s.one.call("PATCH", path, { answer: { kind: "one", agent: "designer" } })).status, 409, "a second answer does nothing");
     assert.deepEqual(s.got(m.id), [["writer", "chosen"]]);
     const kept = s.row(m.id);
-    assert.deepEqual([kept.state, kept.answer, kept.text], ["done", "one", ""]);
+    assert.deepEqual([kept.state, kept.answer, kept.text], ["done", "one", "please write the interview questions"]);
     assert.ok(kept.handed_at >= kept.created_at);
   });
 });
@@ -147,7 +147,7 @@ test("not taken in time: the next service is asked, then the first again; one th
     assert.equal(which.look(now() + PICK_UP_MS + 1), 1);
     assert.equal(holder(), "example-service");
     assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${m.id}`, { state: "taken" })).status, 200);
-    assert.equal(which.look(now() + 60 * 60_000), 0, "an hour of reading");
+    assert.equal(which.look(now() + UNREAD_MS - 5000), 0, "nearly ten minutes of reading");
     assert.equal(holder(), "example-service");
   });
 });
@@ -226,5 +226,61 @@ test("a message that names someone isn't read: the agents named get it, and one 
     // also with one agent in the group
     const small = (await s.owner.post("/api/chats", { name: "Small", agents: [s.writer.id] })).json.chat;
     assert.deepEqual(s.got((await s.say(`@${h} nice job!`, s.owner, small.id)).id), []);
+  });
+});
+
+test("sent on: the next agent gets the same stored message and asks again; each step once", async () => {
+  await using(2, async (s) => {
+    const m = await s.say("please write the interview questions");
+    const path = `/api/service/unnamed/${m.id}`;
+    assert.equal((await s.one.call("PATCH", path, { sendTo: "writer" })).status, 409, "it's with no agent yet");
+    await s.one.call("PATCH", path, { answer: { kind: "one", agent: "designer" } });
+    assert.equal((await s.two.call("PATCH", path, { sendTo: "writer" })).status, 409, "only the agent that has it sends it on");
+    assert.equal((await s.one.call("PATCH", path, { sendTo: "designer" })).status, 409);
+    assert.equal((await s.one.call("PATCH", path, { sendTo: "nobody-here" })).status, 409);
+    assert.deepEqual((await s.one.call("PATCH", path, { sendTo: "@writer" })).json, { ok: true, agent: "writer" });
+    assert.equal((await s.one.call("PATCH", path, { sendTo: "reviewer" })).status, 409, "a second press does nothing");
+    assert.equal((await s.one.call("PATCH", path, { neither: true })).status, 409);
+    assert.deepEqual(s.got(m.id).map((x) => x[0]), ["designer", "writer"]);
+    const texts = s.db.prepare("SELECT DISTINCT text, from_id FROM service_requests WHERE message_id = ?").all(m.id) as any[];
+    assert.equal(texts.length, 1, "the same words from the same person");
+    assert.equal((await s.two.call("PATCH", path, { sendTo: "reviewer" })).status, 200, "and on again");
+    assert.deepEqual(s.got(m.id).at(-1), ["reviewer", "chosen"]);
+  });
+});
+
+test("neither: for no agent, for good, and the next question says which messages were", async () => {
+  await using(2, async (s) => {
+    const m = await s.say("the launch page needs work");
+    const path = `/api/service/unnamed/${m.id}`;
+    await s.one.call("PATCH", path, { answer: { kind: "two", agents: ["designer", "writer"] } });
+    assert.deepEqual((await s.one.call("PATCH", path, { neither: true })).json, { ok: true, agent: "" });
+    assert.equal((await s.one.call("PATCH", path, { sendTo: "writer" })).status, 409);
+    assert.deepEqual([s.row(m.id).answer, s.row(m.id).text], ["neither", ""]);
+    await s.say("and the colors too");
+    assert.deepEqual((await s.one.call("GET", "/api/service/unnamed")).json.questions[0].neither, [m.id]);
+  });
+});
+
+test("not read in ten minutes: let go, and the chat is told once for each outage", async () => {
+  await using(2, async (s, h) => {
+    const lines = () => (s.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND body = ?").get(s.chat.id, UNREAD_LINE) as any).n;
+    const look = () => h.app.driven.which.look(now() + UNREAD_MS + 1);
+    const a = await s.say("please plan a page");
+    await s.one.call("PATCH", `/api/service/unnamed/${a.id}`, { state: "taken" });
+    h.app.driven.which.look(now() + UNREAD_MS - 5000);
+    assert.equal(lines(), 0);
+    look();
+    assert.equal(lines(), 1);
+    assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${a.id}`, { answer: { kind: "one", agent: "designer" } })).status, 409, "too late: they may have written it again");
+    assert.deepEqual(s.got(a.id), []);
+    await s.say("is anyone there?");
+    look();
+    assert.equal(lines(), 1, "the same outage");
+    const c = await s.say("please write the interview questions");
+    assert.equal((await s.one.call("PATCH", `/api/service/unnamed/${c.id}`, { answer: { kind: "one", agent: "writer" } })).status, 200);
+    await s.say("and a title");
+    look();
+    assert.equal(lines(), 2, "a new outage");
   });
 });

@@ -38,6 +38,16 @@
 //   request (drivenagents.ts) carries `unnamed`: "chosen", "which" (with `unnamedAgents`), "goes-on" or "first".
 //   An agent that got the message first isn't given it again by "goes-on".
 //
+// Afterward, from the service of the agent that got the message as new work ("chosen" or "which"), as a person
+// pressed on that agent's question:
+// - PATCH /api/service/unnamed/:messageId { sendTo } → { ok: true, agent }: the stored message goes to that agent in
+//   the chat, which asks again by its own rules ("chosen"). Each step once: the agent that sent it on has it no more.
+// - PATCH /api/service/unnamed/:messageId { neither: true } → { ok: true, agent: "" }: it was for no agent, for good.
+//   A question's `neither` lists the last such messages of its chat, so more talk about one isn't asked about.
+//
+// A message nobody could read within UNREAD_MS is let go: a late answer does nothing, and the chat gets one line
+// that says so. One for each chat and outage: no second line until a message in the chat was read again.
+//
 // Kept: one row for each such message (unnamed_messages), with who was asked, when it was handed over, and the
 // kind of the answer. Never why: the server neither asks for a reason nor keeps one.
 import type { Hono } from "hono";
@@ -63,6 +73,12 @@ export const PICK_UP_MS = 30_000;
 const LOOK_MS = 5000;
 const STOP = /^\s*stop[\s.!]*$/i;
 
+/** How long a message waits to be read, from its first question, before the chat is told it couldn't be. */
+export const UNREAD_MS = 10 * 60_000;
+export const UNREAD_LINE = "A message here couldn't be read. If it was for an agent, please write it again and name the agent with an @.";
+/** How many messages that were for nobody a question lists. */
+const NEITHER = 10;
+
 /** How an agent came by a message that named no one. */
 export type Unnamed = "first" | "chosen" | "which" | "goes-on";
 interface Row {
@@ -78,13 +94,16 @@ interface Row {
   agents: string;
   created_at: number;
   handed_at: number | null;
+  /** When it was first asked about, and when it was done. */
+  read_from: number | null;
+  ended_at: number | null;
 }
 
 export function unnamedTable(db: DB): void {
   db.exec(`CREATE TABLE IF NOT EXISTS unnamed_messages (
       message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, chat_id TEXT NOT NULL, text TEXT NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('first','asked','taken','done')), service_id TEXT NOT NULL DEFAULT '', first_agent TEXT NOT NULL DEFAULT '',
-      asked_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT '', agents TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, handed_at INTEGER
+      asked_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT '', agents TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, handed_at INTEGER, read_from INTEGER, ended_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS unnamed_messages_state ON unnamed_messages(state);`);
 }
@@ -192,28 +211,40 @@ export class WhichAgent {
     if (!r) return;
     const all = this.readers(this.app.svc.chatAgents(r.chat_id));
     // every agent a service drives has left the chat since: nobody is left to read it
-    if (!all.length) return void this.app.db.prepare("UPDATE unnamed_messages SET state = 'done', answer = 'nobody', text = '' WHERE message_id = ? AND state != 'done'").run(mid);
+    if (!all.length) return void this.app.db.prepare("UPDATE unnamed_messages SET state = 'done', answer = 'first', text = '', ended_at = ? WHERE message_id = ? AND state != 'done'").run(now(), mid);
     const next = all[(all.indexOf(r.service_id) + 1) % all.length];
     const done = this.app.db
-      .prepare("UPDATE unnamed_messages SET state = 'asked', service_id = ?, asked_at = ? WHERE message_id = ? AND state IN ('first','asked') AND service_id = ?")
-      .run(next, now(), mid, r.service_id);
+      .prepare("UPDATE unnamed_messages SET state = 'asked', service_id = ?, asked_at = ?, read_from = COALESCE(read_from, ?) WHERE message_id = ? AND state IN ('first','asked') AND service_id = ?")
+      .run(next, now(), now(), mid, r.service_id);
     if (Number(done.changes)) this.tell(next, this.question(mid));
   }
   /** Moves on each message that waited PICK_UP_MS for someone to take it. Returns how many. */
   look(at = now()): number {
+    this.unread(at);
     const rows = this.app.db.prepare("SELECT * FROM unnamed_messages WHERE state IN ('first','asked') AND asked_at <= ?").all(at - PICK_UP_MS) as unknown as Row[];
     let n = 0;
     for (const r of rows) {
       if (r.state === "first") {
         const got = this.app.db.prepare("SELECT state FROM service_requests WHERE message_id = ? AND agent_id = ?").get(r.message_id, r.first_agent) as { state: string } | undefined;
         // closed without "not-mine": the agent took it as its own. Its service still reading it: however long that takes
-        if (got?.state !== "pending" && got?.state !== "taken") this.app.db.prepare("UPDATE unnamed_messages SET state = 'done', answer = 'first', text = '' WHERE message_id = ? AND state = 'first'").run(r.message_id);
+        if (got?.state !== "pending" && got?.state !== "taken") this.app.db.prepare("UPDATE unnamed_messages SET state = 'done', answer = 'first', text = '', ended_at = ? WHERE message_id = ? AND state = 'first'").run(now(), r.message_id);
         if (got?.state !== "pending") continue;
       }
       this.ask(r.message_id);
       n++;
     }
     return n;
+  }
+  /** Lets go of each message nobody could read in time, and tells its chat, once for each outage. */
+  private unread(at: number): void {
+    const { db, svc } = this.app;
+    const rows = db.prepare("SELECT * FROM unnamed_messages WHERE state IN ('asked','taken') AND read_from <= ? ORDER BY created_at").all(at - UNREAD_MS) as unknown as Row[];
+    for (const r of rows) {
+      // the last message of this chat that a service was asked about: unread too, and the chat knows
+      const before = db.prepare("SELECT answer FROM unnamed_messages WHERE chat_id = ? AND state = 'done' AND answer != 'first' ORDER BY ended_at DESC, rowid DESC LIMIT 1").get(r.chat_id) as { answer: string } | undefined;
+      const done = db.prepare("UPDATE unnamed_messages SET state = 'done', answer = 'unread', text = '', ended_at = ? WHERE message_id = ? AND state IN ('asked','taken')").run(now(), r.message_id);
+      if (Number(done.changes) && before?.answer !== "unread") svc.insertMessage({ chatId: r.chat_id, authorType: "system", authorId: "", kind: "system", body: UNREAD_LINE, meta: { reason: "message_unread" } });
+    }
   }
   question(mid: string): any {
     const { db, svc } = this.app;
@@ -230,6 +261,7 @@ export class WhichAgent {
       agents: here.filter((a) => driverOf(db, a.id)).map((a) => ({ handle: a.handle, name: a.name, ...agentRef(db, a.id) })),
       alone: this.alone(chat ?? {}),
       last: this.lastSpoke(r.chat_id, mid, here)?.handle ?? "",
+      neither: (db.prepare("SELECT message_id FROM unnamed_messages WHERE chat_id = ? AND answer = 'neither' ORDER BY created_at DESC, rowid DESC LIMIT ?").all(r.chat_id, NEITHER) as { message_id: string }[]).map((x) => x.message_id),
       state: r.state,
       createdAt: r.created_at,
     };
@@ -268,26 +300,45 @@ export class WhichAgent {
       return "";
     }
     if (r.service_id !== s.id || !["asked", "taken"].includes(r.state)) throw new Refusal(409, "this message isn't yours to read");
-    const here = svc.chatAgents(r.chat_id);
     const named = kind === "two" ? a.agents : kind === "one" || kind === "goes-on" ? [a.agent] : [];
     if (!["one", "two", "goes-on", "nobody"].includes(kind) || !Array.isArray(named) || (kind === "two" && named.length !== 2)) throw new Refusal(400, "answer.kind is one, two (with two agents), goes-on, nobody or not-mine");
     if (kind === "nobody" && this.alone(svc.chat(r.chat_id) ?? {})) throw new Refusal(409, "one person alone with agents always gets an answer: name an agent");
-    const ids = named.map((x) => {
-      const h = String(x ?? "").replace(/^@/, "").toLowerCase();
-      const got = here.find((y) => driverOf(db, y.id) && (y.handle === h || agentRef(db, y.id).agentKey === h));
-      if (!got) throw new Refusal(409, `@${h} isn't an agent a service drives in that chat`);
-      return got.id;
-    });
+    const ids = named.map((x) => this.named(r.chat_id, x).id);
     if (new Set(ids).size !== ids.length) throw new Refusal(400, "name two different agents");
     // one step: only the first answer finds the row open
     const done = db
-      .prepare("UPDATE unnamed_messages SET state = 'done', answer = ?, agents = ? WHERE message_id = ? AND service_id = ? AND state IN ('asked','taken')")
-      .run(kind, JSON.stringify(ids), mid, s.id);
+      .prepare("UPDATE unnamed_messages SET state = 'done', answer = ?, agents = ?, ended_at = ? WHERE message_id = ? AND service_id = ? AND state IN ('asked','taken')")
+      .run(kind, JSON.stringify(ids), now(), mid, s.id);
     if (!Number(done.changes)) throw new Refusal(409, "this message has its answer");
     // the agent that got it first has it already, unless it is now the one to ask about new work
     if (ids.length && !(kind === "goes-on" && ids[0] === r.first_agent)) this.hand(mid, ids[0]);
-    db.prepare("UPDATE unnamed_messages SET text = '' WHERE message_id = ?").run(mid);
+    // new work may still be sent on to another agent
+    if (kind !== "one" && kind !== "two") db.prepare("UPDATE unnamed_messages SET text = '' WHERE message_id = ?").run(mid);
     return ids.length ? (svc.agent(ids[0])?.handle ?? "") : "";
+  }
+  /** What a person pressed on the question of the agent that has the message: send it to another one, or it was for neither. */
+  private after(s: ServiceAccount, mid: string, to: string | undefined): string {
+    const { db, svc } = this.app;
+    const r = this.row(mid)!;
+    const has = (JSON.parse(r.agents) as string[])[0];
+    if (r.state !== "done" || !["one", "two"].includes(r.answer) || driverOf(db, has) !== s.id) throw new Refusal(409, "this message isn't with an agent of yours");
+    const next = to === undefined ? undefined : this.named(r.chat_id, to);
+    if (next && next.id === has) throw new Refusal(409, `@${next.handle} has this message already`);
+    // one step: a second press finds another agent there, or none
+    const done = db
+      .prepare("UPDATE unnamed_messages SET answer = ?, agents = ?, text = CASE WHEN ? THEN text ELSE '' END WHERE message_id = ? AND answer = ? AND agents = ?")
+      .run(next ? "one" : "neither", JSON.stringify(next ? [next.id] : []), next ? 1 : 0, mid, r.answer, r.agents);
+    if (!Number(done.changes)) throw new Refusal(409, "this message has its answer");
+    if (next) this.hand(mid, next.id);
+    return next ? (svc.agent(next.id)?.handle ?? "") : "";
+  }
+  /** The agent a service drives in this chat that a handle or key names. */
+  private named(chatId: string, x: unknown): Agent {
+    const h = String(x ?? "").replace(/^@/, "").toLowerCase();
+    const db = this.app.db;
+    const got = this.app.svc.chatAgents(chatId).find((y) => driverOf(db, y.id) && (y.handle === h || agentRef(db, y.id).agentKey === h));
+    if (!got) throw new Refusal(409, `@${h} isn't an agent a service drives in that chat`);
+    return got;
   }
 
   routes(api: Hono<any>, scope: ServiceScope): void {
@@ -308,7 +359,9 @@ export class WhichAgent {
           if (!r) throw new Refusal(404, "no such message");
           scope.chatFor(s, r.chat_id);
           if (b?.answer) return c.json({ ok: true, agent: this.answer(s, mid, b.answer) });
-          if (b?.state !== "taken") throw new Refusal(400, 'state is "taken", or give an answer');
+          if (typeof b?.sendTo === "string") return c.json({ ok: true, agent: this.after(s, mid, b.sendTo) });
+          if (b?.neither === true) return c.json({ ok: true, agent: this.after(s, mid, undefined) });
+          if (b?.state !== "taken") throw new Refusal(400, 'state is "taken", or give an answer, sendTo or neither');
           this.take(s, mid);
           return c.json({ question: this.question(mid) });
         } catch (e) {
