@@ -25,6 +25,8 @@ npm start         # http://localhost:3100
 
 On the first start the server creates a `data/` folder in the repo and a vault key at `data/master.key`. Back up that key: without it, the stored keys can't be read. See [Configuration](configuration.md#the-vault-key).
 
+On Linux with a firewall such as ufw, let agents reach the server: `sudo ufw allow in on docker0 to any port 3100 proto tcp`. See [Agents on Linux](deployment.md#agents-on-linux).
+
 The server listens on `127.0.0.1:3100` by default. To change this, see [Configuration](configuration.md).
 
 ## Create the owner account
@@ -39,11 +41,11 @@ You are now the owner. The owner can do everything, including exporting and dele
 | Role | Can do |
 |---|---|
 | Owner | Everything. Export and delete the workspace. |
-| Admin | Settings, people, model keys, engines, the Slack bridge. Delete agents. Answer any approval. |
+| Admin | Settings, people, sign-in and email, model keys, engines, chat apps. Delete agents. Answer any approval. |
 | Builder | Add and change agents, import agents, connect apps for the workspace, add MCP servers and triggers. |
 | Member | Chat with people and agents, add tasks and memories, connect personal apps. |
 
-To add a person, go to **People and agents** and select **Add a person**. CircleChat shows a temporary password to send them. There is no email invite.
+To add a person, go to **People and agents** and select **Invite**. CircleChat creates a single-use 7-day invite link (and can email it directly when outgoing email is set up in **Settings, Email**). Admins can also enable Google or Microsoft sign-in in **Settings, Sign-in and app connections**.
 
 A person is never deleted, so their messages keep their author. To take away someone's access, an admin selects **Deactivate** beside the person (`server/src/deactivate.ts`):
 
@@ -98,7 +100,7 @@ Select **Add an agent** (in the chat list, or in **People and agents**). Builder
 1. Give it a name and a job, for example "Kit" and "Sales". The handle (`@kit`) is made from the name. You can pick another one here. Later, an admin can rename the agent on its page, and the handle follows the name.
 2. Pick a look.
 3. Pick an engine and a model.
-4. Choose how much it does on its own: **Asks first**, **Does it, then tells me** or **Fully on its own**. See [Autonomy](agents.md#autonomy).
+4. Choose whether it asks before risky actions (**Ask first**) or runs them on its own (**Work on its own**, with always-ask guard rails). See [Autonomy](agents.md#autonomy).
 5. Optionally add instructions and add it to chats.
 
 The handles `all`, `everyone`, `agents` and `here` are reserved.
@@ -106,6 +108,8 @@ The handles `all`, `everyone`, `agents` and `here` are reserved.
 ## Your first chat
 
 Open the agent and send it a message. This opens a one-to-one chat (a DM). In a DM, every message you send goes to the agent.
+
+Before you send your first message in a direct chat with an agent, CircleChat shows three starter tasks under the agent's hello (**Plan my week**, **Summarise a link**, and **Draft a reply**). Tap any row to send it right away, type your own message, or select **Hide** to dismiss the list for that chat. Admins can turn starter tasks off workspace-wide in **Settings, Server**.
 
 The first reply can take a few seconds while the engine starts. Opening a chat already starts its agents in the background, so they are usually ready by the time you finish typing. Replies render as Markdown.
 
@@ -117,14 +121,27 @@ Select **New chat** to make a group with people and agents. In a group:
 
 - `@kit` asks one agent.
 - `@all` (or `@everyone`, `@agents`, `@here`) asks every agent in the chat.
-- A message with no mention goes to the agent that spoke last.
+- A message with no mention goes to the agent that spoke last, or to one that is ready when none has spoken yet.
 - A group with only one agent answers every message.
 
 ![A group chat with four agents: a Markdown checklist, a fixed bug, a draft post, and an approval card before the agent posts to X](screenshots/chat.png)
 
 Read [Agents](agents.md#routing) for the full rules.
 
+## Voice
+
+CircleChat supports browser-based voice features with no extra server setup:
+
+- **Dictation:** when your browser supports the Web Speech API, a microphone button appears in the chat composer (shortcut: `Alt+Shift+M`). Tap it to turn the composer row into a live microphone waveform with elapsed time, a **Cancel** button (`X` or `Escape` to discard and keep your previous draft), and a **Done** button (check icon to insert the full transcription into the text field without sending automatically). Dictation is hidden in browsers that do not support speech recognition (such as Firefox) and in the desktop app.
+- **Read replies aloud and floating message actions:** hover or focus any message (or long-press on a phone) to open its floating actions pill at the top corner of the bubble without moving other messages. Pick a quick reaction, **Reply**, **Read aloud** (on agent text messages; turns into **Stop** while speaking), or **More** to copy text. Markdown formatting, URLs, code blocks and diagrams are cleaned or skipped with a short spoken note.
+- **Voice mode:** in a DM with an agent or a group with one agent, select **Voice mode** in the chat header for a phone-call experience with a live audio-reactive ring, call timer, captions, and four round call controls: **Mute**, **Interrupt** (or `Alt+Shift+M`), **Show chat** (minimises the call to a floating call bar pill at the top of the chat while the call continues), and **End** (or `Escape`). If an agent asks for an approval, Voice mode tells you and lets you open the chat without dropping the call.
+- **Voice settings:** open **Settings, Voice** to choose the dictation language, playback voice (with a **Test voice** button), speed (`0.8x` to `1.5x`) and whether to read new replies aloud automatically in the open chat.
+
+All voice features use your browser's built-in Web Speech and Web Audio APIs. Audio stays in your browser for live level metering and CircleChat never receives or stores audio. In Chrome and Edge, your browser may send audio to its maker's speech service to recognise it.
+
 ## Next steps
+
+- **Install as an app:** open **Settings, Server** to install CircleChat to your home screen or desktop browser window (or tap Share, then Add to Home Screen on iPhone and iPad).
 
 - Connect an app such as GitHub or Linear: [Integrations](integrations.md).
 - Put the server on the internet: [Deployment](deployment.md).

@@ -11,7 +11,6 @@
 .q-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* the way out, apart from the answers */
 .q-way-out { margin-left: auto; }
-.q-taken { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 @media (max-width: 600px) {
   .q-quick .btn { min-height: 44px; font-size: 15px; flex: 1 1 100%; }
   .q-way-out { margin-left: 0; }

@@ -7,8 +7,8 @@
 //   CIRCLECHAT_AGENT_URL  how agents in containers reach this server (default http://host.docker.internal:<port>)
 //   CIRCLECHAT_AGENT_EGRESS  open (default) | none | allowlist: what agent containers may reach (see agents/egress.ts)
 //   CIRCLECHAT_AGENT_EGRESS_ALLOW  hosts agents may reach in allowlist mode, e.g. github.com,*.npmjs.org
-//   CIRCLECHAT_AGENT_LISTEN  extra address (IP or interface, e.g. docker0) that serves only /mcp/* for agent
-//                         containers on Linux, where host.docker.internal is the bridge IP, not loopback
+//   CIRCLECHAT_AGENT_LISTEN  extra address (IP or interface) that serves only /mcp/* for agent containers. On Linux
+//                         it is docker0 by itself, because host.docker.internal is the bridge IP there; "off" = none
 //   CIRCLECHAT_TRUST_PROXY 1 = behind a TLS reverse proxy: honour X-Forwarded-Proto/Host (Secure cookies)
 //   CIRCLECHAT_SEED       path to a seed file applied once on first boot, then deleted (see hosting.ts)
 //   CIRCLECHAT_TASK_SETTINGS_FILE  JSON file declaring per-task settings (see tasksettings.ts)
@@ -24,11 +24,14 @@
 //   CIRCLECHAT_GATEWAY_KEY_FILE  file holding the key that listener requires
 //   CIRCLECHAT_APP_TICKETS  JSON list of internal apps people open with a signed ticket; unset, none (see apptickets.ts)
 //   CIRCLECHAT_APP_TICKET_KEY  path to the Ed25519 private key (PEM) that signs those tickets
+//   CIRCLECHAT_HEAD_SCRIPT  optional path to an operator script served at /head.js and loaded by every page
+//   CIRCLECHAT_MAX_UPLOAD_MB max chat file upload size in MB (default 25)
 import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { App, newMasterKey } from "./app.ts";
-import { createHttpServer, createAgentServer } from "./server.ts";
-import { applySeedFile, resolveListenAddress } from "./hosting.ts";
+import { AGENT_PORT_BY_ITSELF } from "./off.ts";
+import { createHttpServer, createAgentServer, listenAgentServer } from "./server.ts";
+import { agentListenSpec, applySeedFile, resolveListenAddress } from "./hosting.ts";
 import { REPO_ROOT } from "./agents/engines.ts";
 import { getSetting } from "./db.ts";
 import { egressConfigFromEnv, ensureEgress } from "./agents/egress.ts";
@@ -91,7 +94,20 @@ if (!masterKey) {
 
 const port = Number(process.env.CIRCLECHAT_PORT ?? 3100);
 const host = process.env.CIRCLECHAT_HOST ?? "127.0.0.1";
-const app = new App({ dataDir, masterKey, trustProxy: process.env.CIRCLECHAT_TRUST_PROXY === "1", warmOnBoot: process.env.CIRCLECHAT_WARM_ON_BOOT !== "0" });
+const maxUploadMb = process.env.CIRCLECHAT_MAX_UPLOAD_MB ? Number(process.env.CIRCLECHAT_MAX_UPLOAD_MB) : undefined;
+let egressCfg: { mode: "open" | "none" | "allowlist"; allow: string[] } = { mode: "open", allow: [] };
+try {
+  egressCfg = egressConfigFromEnv();
+} catch {}
+const app = new App({
+  dataDir,
+  masterKey,
+  trustProxy: process.env.CIRCLECHAT_TRUST_PROXY === "1",
+  warmOnBoot: process.env.CIRCLECHAT_WARM_ON_BOOT !== "0",
+  maxUploadMb,
+  egressMode: egressCfg.mode,
+  egressAllow: egressCfg.allow,
+});
 // work roles (a bad file logs one error, and they're off), read before the seed file so its owner gets newPeople
 const workRoles = workRolesOf(app.db);
 if (workRoles) console.log(`Work roles: ${workRoles.roles.join(", ")}.${workRoles.newPeople.length ? ` New people get: ${workRoles.newPeople.join(", ")}.` : ""}`);
@@ -134,28 +150,24 @@ if (declared.length) console.log(`Task settings: ${declared.map((s) => s.label).
 const gatewayRoute = startGatewayRoute(app);
 
 // Agent containers on Linux: a narrow /mcp/*-only listener on the docker bridge.
-const agentListen = process.env.CIRCLECHAT_AGENT_LISTEN ?? "";
+const { spec: agentSpec, auto: agentAuto } = agentListenSpec({ listen: process.env.CIRCLECHAT_AGENT_LISTEN, agentUrl: process.env.CIRCLECHAT_AGENT_URL, host });
+const agentListen = agentAuto && !AGENT_PORT_BY_ITSELF ? "" : agentSpec; // off.ts
 const agentPort = Number(process.env.CIRCLECHAT_AGENT_PORT ?? port);
 const agentServer = agentListen ? createAgentServer(app) : null;
-if (agentServer) {
-  const tryListen = () => {
-    const addr = resolveListenAddress(agentListen);
-    if (!addr) {
-      // docker0 appears when docker starts; keep trying rather than failing the whole server
-      console.log(`Waiting for ${agentListen} to have an address for the agent gateway...`);
-      return void setTimeout(tryListen, 5000).unref();
-    }
-    agentServer.once("error", (e) => {
-      console.error(`Agent gateway listener on ${addr}:${agentPort} failed: ${e.message}. Retrying.`);
-      setTimeout(tryListen, 5000).unref();
-    });
-    agentServer.listen(agentPort, addr, () => console.log(`Agent gateway (tools only) on http://${addr}:${agentPort}/mcp/`));
-  };
-  tryListen();
-}
+const agentListener = agentServer ? listenAgentServer(agentServer, {
+      spec: agentListen,
+      port: agentPort,
+      resolveAddress: resolveListenAddress,
+      // Not asked for: don't hold up the start, and stay quiet when Docker has no bridge here (Docker Desktop, rootless).
+      ...(agentAuto ? { maxWaitMs: 1_000, log: (m: string) => void (m.startsWith("Waiting") || console.log(m)), warn: (m: string) => void (m.includes("not listening after") || console.error(m)) } : {}),
+    }) : null;
 server.listen(port, host, async () => {
   app.gateway.publicUrl = `http://127.0.0.1:${port}`;
   app.gateway.agentReachableUrl = process.env.CIRCLECHAT_AGENT_URL ?? `http://host.docker.internal:${agentPort}`;
+  if (agentListener && !agentAuto && !agentServer?.listening) {
+    console.log(`Waiting for agent gateway on ${agentListen}:${agentPort} before starting agents...`);
+  }
+  if (agentListener) await agentListener.ready;
   // network limits for agent containers: set up before any agent starts, and fail closed
   try {
     const eg = egressConfigFromEnv();
@@ -177,6 +189,7 @@ server.listen(port, host, async () => {
 
 const shutdown = async () => {
   server.close();
+  agentListener?.stop();
   agentServer?.close();
   gatewayRoute?.close();
   await app.stop();

@@ -5,17 +5,17 @@
 //
 // - A service's question (taskcomments.ts) gives such a choice `writerOf`: the id of a person's message in the
 //   task's chat. Another message, or one from an agent, is 400. So is one on a question with a pick or a training
-//   choice, or on a choice that takes a note or files: it's one press, and carries nothing else from that person.
+//   choice, or on a choice that takes a note, files, a list or a field: it's one press, and carries nothing else from that person.
 // - It's kept and shown on the choice as `writer`, the person's id. The web app shows them that one button.
 // - Every other choice of the question stays with its roles.
 import type { DB } from "./db.ts";
 
 /** Why a choice can't be the writer's; undefined once each choice with `writerOf` carries its `writer`. */
-export function markWriters(db: DB, taskId: string, raw: unknown, choices: { value: string; writer?: string; note?: true; file?: true }[], more: boolean): string | undefined {
+export function markWriters(db: DB, taskId: string, raw: unknown, choices: { value: string; writer?: string; note?: true; file?: true; list?: unknown; field?: unknown }[], more: boolean): string | undefined {
   for (const [i, c] of (raw as { writerOf?: unknown }[]).entries()) {
     if (c?.writerOf === undefined || c.writerOf === null) continue;
     if (more) return "a question with a pick or training has no choice of a message's writer";
-    if (choices[i].note || choices[i].file) return `choice ${i + 1} has a writerOf, so it takes no note and no files`;
+    if (choices[i].note || choices[i].file || choices[i].list || choices[i].field) return `choice ${i + 1} has a writerOf, so it takes no note, no files, no list and no field`;
     const m = typeof c.writerOf === "string" ? (db.prepare("SELECT author_id FROM messages WHERE id = ? AND author_type = 'user' AND chat_id = (SELECT chat_id FROM tasks WHERE id = ?)").get(c.writerOf, taskId) as { author_id: string } | undefined) : undefined;
     if (!m) return `choice ${i + 1}'s writerOf must be a person's message in the task's chat`;
     choices[i].writer = m.author_id;

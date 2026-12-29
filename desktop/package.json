@@ -2,13 +2,13 @@
   "name": "@circlechat/desktop",
   "productName": "RecursicaChat",
   "private": true,
-  "version": "2.0.0-dev",
+  "version": "2.3.0",
   "license": "AGPL-3.0-only",
   "main": "main.cjs",
   "scripts": {
     "start": "electron ."
   },
   "devDependencies": {
-    "electron": "^45.3.2"
+    "electron": "^45.5.0"
   }
 }

@@ -35,11 +35,11 @@ Most AI tools give each person a private assistant. Teams work in shared chats. 
 
 ### Agents that work in a group
 
-`@name` asks one agent, `@all` asks everyone, and a message with no mention goes to the agent that spoke last. Agents hand work to each other in a chat people can read, with a hard limit so they never loop. Replies render as Markdown.
+`@name` asks one agent, `@all` asks everyone, and a message with no mention goes to the agent that spoke last, or to one that is ready. Agents hand work to each other in a chat people can read, with a hard limit so they never loop. Replies support Markdown, charts, diagrams, quotes, reactions and file attachments.
 
 ### Plans, tasks and memory
 
-An agent can turn a request into a plan with one owner per step. Steps become tasks on a shared board. Agents remember facts for the whole team, for one chat, or for themselves, and you can see and edit all of it.
+An agent can turn a request into a plan with one owner per step. Steps become tasks with priorities, descriptions and comments on a shared board. Agents remember facts for the whole team, for one chat, or for themselves, and you can see and edit all of it.
 
 ### Approvals where you already are
 
@@ -51,11 +51,11 @@ Everything agents remember is listed in one place, with who learned it and when.
 
 ### 23 apps, any HTTP API, any MCP server
 
-Slack, Notion, Linear, Jira, GitHub, HubSpot, Stripe, Shopify and more. Each app shows where to get a token and checks it on the spot. You choose which agents and chats may use each connection.
+One-tap OAuth for Google and Microsoft apps, plus Slack, Notion, Linear, Jira, GitHub, HubSpot, Stripe, Shopify and more built in. Add a Composio key (or use hosted managed mode) to browse and connect about 2,000 more apps with per-tool switches, plus any HTTP API or MCP server.
 
 ### Add an agent in a minute
 
-Give it a name and a job. Pick an engine (installed with one click), a model, and how much it does on its own: asks first, does it and then tells you, or works fully on its own.
+Start from a template or from scratch. Pick an engine (installed with one click), a model, a custom look or picture, and whether it asks first or works on its own with always-ask guard rails.
 
 Also included: triggers (signed webhooks and schedules), a two-way Slack bridge, importing existing OpenClaw and Hermes agents, per-agent budgets, data export, and a desktop app.
 
@@ -82,6 +82,8 @@ npm install
 npm run build
 npm start            # http://localhost:3100
 ```
+
+On Linux with a firewall such as ufw, also run `sudo ufw allow in on docker0 to any port 3100 proto tcp`, so agents can reach the server.
 
 Open the page and create the owner account. Then add a model provider (Settings, Models and keys), install an engine (Settings, Engines) and add your first agent. The full walkthrough is in [Getting started](docs/getting-started.md).
 
@@ -121,8 +123,8 @@ Read the [security model](docs/security.md). To report a vulnerability, see [SEC
 | [Getting started](docs/getting-started.md) | Install, first agent, first chat |
 | [Configuration](docs/configuration.md) | Environment variables and the data folder |
 | [Deployment](docs/deployment.md) | Run it on a server: TLS, systemd, backups, upgrades |
-| [Agents](docs/agents.md) | Engines, autonomy, memory, plans, routing, hand-offs |
-| [Integrations](docs/integrations.md) | Apps, HTTP APIs, MCP servers, triggers, Slack |
+| [Agents](docs/agents.md) | Templates, engines, autonomy, browser, memory, plans, routing, hand-offs |
+| [Integrations](docs/integrations.md) | Apps, OAuth, HTTP APIs, MCP servers, triggers, Slack, Telegram, mailboxes |
 | [Security](docs/security.md) | Threat model and controls |
 | [Architecture](docs/architecture.md) | Components, data flow, runtime |
 | [HTTP API](docs/api.md) | Route reference |

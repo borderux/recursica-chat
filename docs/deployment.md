@@ -76,14 +76,14 @@ Only turn it on when the server can be reached through the proxy alone. If clien
 
 Agent containers reach the tool gateway at `host.docker.internal`. On Linux that name points to the Docker bridge address (usually `172.17.0.1`), not to loopback. A server bound to `127.0.0.1` can't be reached from a container.
 
-Set `CIRCLECHAT_AGENT_LISTEN=docker0`. CircleChat then opens a second listener on the bridge address that serves only:
+On Linux, CircleChat does this by itself when it listens on loopback. To choose the address yourself, set `CIRCLECHAT_AGENT_LISTEN=docker0` (or `off`). CircleChat opens a second listener on the bridge address that serves only:
 
 - `/mcp/<token>`: the tool endpoint. Each URL carries a per-session token.
 - `/healthz`: returns `ok`.
 
 Everything else returns 404 on that listener. The API and the web app stay on loopback, and the bridge address is not reachable from the internet. If `docker0` has no address yet (Docker not started), the server waits and retries every 5 seconds.
 
-With a host firewall such as ufw, allow the port from the bridge only:
+With a host firewall such as ufw, agents do not answer until you allow the port from the bridge:
 
 ```bash
 sudo ufw allow in on docker0 to any port 3100 proto tcp
@@ -239,12 +239,19 @@ CIRCLECHAT_SEED=/opt/circlechat/seed.json node server/src/index.ts
 | `agents[]` | no | `name`, and optionally `handle`, `engine` (default `hermes`), `model`, `roleTitle`, `instructions`, `sandbox` (`docker` or `local`). Seeded agents start on the **Does it, then tells me** autonomy level. |
 | `chat` | no | `"dm"`: a one-to-one chat with each agent, and the first agent says hello. Any other text: a group with that name, the owner and every agent. `""`: no chat. Left out: a group called `General`. |
 | `welcome` | no | A first message in the group, used only when there are no agents. |
+| `firstTask` | no | With `chat: "dm"`: a starter task the first agent runs when the owner first opens the workspace, so the first screen shows real work. Only `"plan-week"` today. It runs once, and never in a workspace that existed before. |
 
 Rules:
 
 - The seed runs only while there are no users, so it can never overwrite a workspace in use.
 - The file is deleted afterwards, whether it was applied or skipped, because it may hold a model key.
 - If the seed fails, the server prints `Seed file failed: ...` and exits with code 1.
+
+## Agent browsers
+
+Agent browsers are on by default on both self-hosted and hosted workspaces when Docker is available (admins can turn them off in **Settings, Server**). About 60 seconds after startup, CircleChat checks the hashed `circlechat/browser:<hash>` and `circlechat/browser-proxy:<hash>` images (`browser/Dockerfile` and `browser/proxy.Dockerfile`) and builds missing ones sequentially at lowest CPU/I/O priority (`ionice -c3` and `nice -n 19` where available) so the first browser use does not wait two minutes. When an upgrade changes the `browser/` folder hash, the new image builds the same way and unused older tags are removed (keeping the current tag and any image used by a running container). Admins can also watch the image state or click **Build now** in **Settings, Server**.
+
+Each running browser container is capped at 1 GB memory (`--memory 1g --memory-swap 1g --shm-size 512m`) and 1 CPU, and uses roughly 160 MiB idle and 170 MiB with a page open. The default concurrency cap (`CIRCLECHAT_BROWSER_MAX`) is 2 browsers at once. The browser image runs Chromium with its own sandbox enabled using `browser/seccomp.json` (no `--privileged`, no `--no-sandbox`), verified on Ubuntu 24.04.5 (kernel 6.8, Docker 29.10, `kernel.apparmor_restrict_unprivileged_userns = 1`, `circlechat` service user under hardened systemd `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome`, `ReadWritePaths=/var/lib/circlechat`).
 
 ## Health checks
 

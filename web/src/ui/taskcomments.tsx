@@ -63,8 +63,8 @@ export function useTaskComments(taskId: string) {
   useBus((e) => {
     // reconnected: comments may have come or gone while the connection was down
     if (e.type === "hello") void load();
-    if (e.type !== "task_comment" || e.taskId !== taskId) return;
-    setList((l) => (l ? mergeComment(l, e.comment) : l));
+    const c = e.type === "task_comment" && e.taskId === taskId ? e.comment : undefined;
+    if (c) setList((l) => (l ? mergeComment(l, c) : l));
   });
   return { list, setList, failed, load };
 }

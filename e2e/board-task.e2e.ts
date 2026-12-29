@@ -334,7 +334,7 @@ test("live: a change on the server reaches the open task, and an archived one sa
   h.app.svc.setTaskProgress(ids.publish, "Step 1 of 4");
   await waitFor(async () => /Step 1 of 4/.test(await dialogText()), "the progress line, live", 10_000, 100);
   h.app.svc.updateTask(ids.publish, { status: "needs_you" });
-  await waitFor(async () => (await page.$eval(`${DIALOG} .bt-state`, (e) => (e as HTMLElement).innerText).catch(() => "")) === "Needs you", "the status, live", 10_000, 100);
+  await waitFor(async () => (await page.$eval(`${DIALOG} .bt-state`, (e) => (e as HTMLElement).innerText).catch(() => "")) === "Needs input", "the status, live", 10_000, 100);
   await waitColumn(ids.publish, "needs_you", "the card moves too");
   assert.equal((await owner.post(`/api/tasks/${ids.publish}/archive`)).status, 200);
   await waitFor(async () => /Task not found/.test(await dialogText()), "archived: not found", 10_000, 100);

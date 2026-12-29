@@ -85,7 +85,7 @@ export function AnswerBox({ t, handle, name }: { t: Pick<Task, "id" | "chatId">;
   return (
     <form className="bt-answer" onSubmit={send}>
       <label className="bt-h" htmlFor={`answer-${t.id}`}>
-        {name} needs you
+        {name} needs input
       </label>
       <textarea
         id={`answer-${t.id}`}

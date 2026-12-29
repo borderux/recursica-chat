@@ -322,7 +322,7 @@ test("a choice kept for a message's writer: theirs with no role too, and nothing
     const m = (await s.b.c.post(`/api/chats/${s.chat.id}/messages`, { body: "the landing page needs work" })).json.message;
     const mine = (writerOf: unknown) => s.ask({ workRoles: ["Reviewer"], choices: [...CHOICES, { value: "neither", label: "Neither", writerOf }] });
     for (const wrong of ["m_none", 7, h.app.svc.insertMessage({ chatId: s.chat.id, authorType: "agent", authorId: s.designer.id, kind: "text", body: "hello", meta: {} }).id]) assert.equal((await mine(wrong)).status, 400);
-    for (const more of [{ note: true }, { file: true }]) assert.equal((await s.ask({ workRoles: ["Reviewer"], choices: [...CHOICES, { value: "neither", label: "Neither", writerOf: m.id, ...more }] })).status, 400, "one press, with nothing else");
+    for (const more of [{ note: true }, { file: true }, { list: { label: "Project", button: "Add", empty: "Choose a project first", items: [{ value: "p1", label: "Example" }] }, said: "Added to {answer}" }, { field: { label: "Name", button: "Start", empty: "Enter a name first" }, said: "Started {answer}" }]) assert.equal((await s.ask({ workRoles: ["Reviewer"], choices: [...CHOICES, { value: "neither", label: "Neither", writerOf: m.id, ...more }] })).status, 400, "one press, with nothing else");
     const q = (await mine(m.id)).json.comment;
     assert.deepEqual(q.choices.map((c: any) => c.writer), [undefined, undefined, s.b.id]);
     assert.equal((await s.answer(s.b.c, q.id)).status, 403, "the rest stays with the roles");

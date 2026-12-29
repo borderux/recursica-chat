@@ -6,6 +6,7 @@
 //   A title that isn't a question joins with ": ".
 // - an answer in the person's own words: 'Person A answered "Save the order?" in their own words:
 //   "Only for large orders.", <when>.'
+import { saidLine } from "./choiceinputs.ts";
 import { choiceText } from "./questionmenus.ts";
 import { joined } from "./questionpick.ts";
 
@@ -38,13 +39,31 @@ export function answeredLead(p: AnswerParts, name: string): string {
   return `${decidedSentence(p)} ${name} chose this`;
 }
 
+/** The answered line under a title that says the question already: the decision or the choice alone, then who. */
+export function shortLead(p: AnswerParts, name: string): string {
+  if (p.own) return `${name} answered in their own words${p.text ? `: "${p.text}"` : ""}`;
+  return `${decidedSentence({ ...p, question: "" })} ${name} chose this`;
+}
+
+/** The most of a person's own words the short line holds. */
+const MAX_OWN = 80;
+
+/** The whole card in the chat once it's answered: "Use the light one, chosen by Person A". No question, no time: those are in the details. */
+export function chosenLine(p: AnswerParts, name: string): string {
+  if (!p.own) return `${bare(p.label)}, chosen by ${name}`;
+  const text = p.text?.trim() ?? "";
+  return text && text.length <= MAX_OWN && !text.includes("\n") ? `"${text}", written by ${name}` : `Own answer, written by ${name}`;
+}
+
 /** A question's parts for its answered line; null while it has no answer. */
-export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string }[] | null; answer?: { choice: string; choices?: string[]; text?: string } | null }): AnswerParts | null {
+export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string; said?: string }[] | null; answer?: { choice: string; choices?: string[]; given?: { label: string }; text?: string } | null }): AnswerParts | null {
   const a = q.answer;
   if (!a) return null;
   if (a.choice === "own") return { question: questionLine(q), label: "", own: true, text: a.text };
   // picked from a dropdown, one or more: every label (questionpick.ts)
   if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);
+  // with what came from the card's list or field, the line says it (choiceinputs.ts)
+  if (c?.said && a.given) return { question: questionLine(q), label: saidLine(c.said, a.given) };
   return { question: questionLine(q), label: c ? choiceText(c) : a.choice, decided: c?.decided };
 }

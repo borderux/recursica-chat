@@ -22,6 +22,7 @@ import { CommentCount } from "../ui/taskcomments.tsx";
 import { AnsweredLine, QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
 import { StoppedMark, WaitingMark } from "../ui/stoppedbox.tsx";
+import { WhoAnswers } from "../ui/whoanswers.tsx";
 import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { WithTimes } from "../ui/localtime.tsx";
@@ -194,7 +195,7 @@ export function BoardScreen({ search }: { search: string }) {
                   {list.map((t) => (
                     <Card key={t.id} t={t} part={cardPlan(t, data?.planGroups ?? [], data?.plans ?? {})} showChat={!q.chat} onOpen={() => openTask(t.id)} />
                   ))}
-                  {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : col.key === "needs_you" && q.column ? "Nothing needs you right now" : "Nothing here"}</div>}
+                  {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : col.key === "needs_you" && q.column ? "Nothing needs input right now" : "Nothing here"}</div>}
                 </div>
               </section>
             );
@@ -323,8 +324,11 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
   // approval") would only say it again
   const need = questionNeed(t);
   const line = need || t.stopped ? "" : progressLine(t);
+  const asked = t.status === "needs_you" && !t.stopped ? t.openQuestion : null;
   // a question waiting on it: its title heads the card, so two cards that need people read apart
   const title = (t.status === "needs_you" && t.openQuestion?.title) || t.title;
+  // a question that was answered isn't canceled work, whatever its agent closed it with
+  const canceled = t.status === "cancelled" && !(t.asks && (t.finished?.how === "answered" || t.finished?.how === "approved"));
   return (
     <article
       className="board-card"
@@ -346,12 +350,12 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
         </span>
         <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{title}</b>
       </div>
-      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.retrying?.waiting) && (
+      {(t.status === "checking" || canceled || (a && showsWorking(t)) || need || t.retrying?.waiting) && (
         <div className="board-marks">
           <WaitingMark t={t} name={a?.name ?? "the agent"} />
           <QuestionMark t={t} />
           {t.status === "checking" && <span className="status working">Checking</span>}
-          {t.status === "cancelled" && <span className="status off">Canceled</span>}
+          {canceled && <span className="status off">Canceled</span>}
           {t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
       )}
@@ -396,10 +400,8 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
           </dd>
         ) : (
           <>
-            <dt>Assignee</dt>
-            <dd>
-              <Assignee t={t} />
-            </dd>
+            <dt>{asked ? "Who can answer" : "Assignee"}</dt>
+            <dd>{asked ? <WhoAnswers roles={asked.roles} /> : <Assignee t={t} />}</dd>
           </>
         )}
       </dl>
