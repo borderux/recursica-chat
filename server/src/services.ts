@@ -10,6 +10,7 @@ import { progressOf, writeProgress } from "./taskprogress.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
 import { finishedOf } from "./taskfinished.ts";
+import { asksOnly } from "./questioncards.ts";
 import { endStop, retryingOf, stoppedOf } from "./taskstopped.ts";
 import { answeredOf } from "./taskanswered.ts";
 import { taskDetailsOf } from "./newtask.ts";
@@ -1405,6 +1406,7 @@ export class Services {
         openApprovals: openApprovalsOf(this.db, r.id), // those that ask for an approval (taskcomments.ts)
         openQuestion: openQuestionOf(this.db, r.id), // the one that waits first: its title and who may answer (taskcomments.ts)
         answered: answeredOf(this.db, r), // the answer that moved it on from Needs you, while that stands (taskanswered.ts)
+        ...(asksOnly(this.db, r) ? { asks: true } : {}), // it is only a question (questioncards.ts)
         finished: finishedOf(this.db, r), // who finished it, and when, once it's done or cancelled (taskfinished.ts)
         stopped: stoppedOf(this.db, r), // its agent stopped it on a failure, while that stands (taskstopped.ts)
         retrying: retryingOf(this.db, r), // a person clicked Try again: who, when, and whether it waits for its agent

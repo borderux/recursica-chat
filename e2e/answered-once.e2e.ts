@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // An answered question says it once (web/src/ui/questioncard.tsx): in the chat, under the agent's
-// message that carried it, the chosen row says who chose it, by name, and when, and nothing else on the
-// card repeats it. The record of questions and answers, and the task's answered line, say the decision
+// message that carried it, the card becomes one short line that says what was chosen, who chose it, by
+// name, and when. The record of questions and answers, and the task's answered line, say the decision
 // as one sentence that stands alone, then who chose it and when (web/src/answersentence.ts). Generic
 // names only.
 // Run: npm run build && node --test e2e/answered-once.e2e.ts
@@ -70,37 +70,30 @@ after(async () => {
   await h?.close();
 });
 
-test("answered in the chat: the chosen row says who and when, once; no other line on the card repeats it", async () => {
+test("answered in the chat: one short line says what, who and when, and nothing else is left of the card", async () => {
   const card = `[data-chat-question="${ids.q}"] [data-open-question="${ids.q}"]`;
   await page.waitForSelector(`${card} button[data-choice="approve"]`, { timeout: 15_000 });
   await page.click(`${card} button[data-choice="approve"]`);
   await page.waitForSelector(`${card} [data-answered-by]`, { timeout: 10_000 });
   const said = await page.$$eval(`${card} [data-answered-by]`, (l) => l.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
   assert.equal(said.length, 1, "one line says who answered");
-  assert.match(said[0], /^Chosen by Person A today at \d{1,2}:\d\d(\s[AP]M)?$/, "by name, not @username");
-  assert.equal(await page.$eval(`${card} tr.q-chosen`, (e) => e.getAttribute("data-option")), "approve", "the chosen row is the one marked");
-  // what the card shows, without the line only a screen reader hears (the whole answered sentence)
-  const all = await page.$eval(card, (e) => {
-    const c = e.cloneNode(true) as HTMLElement;
-    c.querySelectorAll(".q-live").forEach((x) => x.remove());
-    return c.textContent ?? "";
-  });
+  assert.match(said[0], new RegExp(`^The brief of Week plan, for approval: Approve\\. Person A chose this, ${TIME}\\.$`), "by name, not @username");
+  const all = await page.$eval(card, (e) => e.textContent ?? "");
+  assert.equal(all.trim(), said[0], "the line is the whole card");
   assert.doesNotMatch(all, /goes on from here/);
   assert.equal(all.match(/Person A/g)?.length, 1, `the answerer named once on the card: ${all}`);
   assert.doesNotMatch(all, /@person-a/, "never by @username");
-  assert.match((await page.$eval(`${card} .q-live`, (e) => (e as HTMLElement).textContent)) ?? "", new RegExp(`^The brief of Week plan, for approval: Approve\\. Person A chose this, ${TIME}\\.$`), "a screen reader hears the answered sentence");
-  assert.deepEqual(await page.$eval(`${card} .q-live`, (e) => [e.getBoundingClientRect().width, e.getAttribute("aria-live")]), [1, "polite"], "hidden on screen");
+  assert.equal(await page.$eval(`${card} [data-answered-by]`, (e) => e.getAttribute("aria-live")), "polite", "a screen reader hears it too");
 });
 
-test("a choice with its decision: the card's row names the person; the record and the task's line say the decision, then who and when", async () => {
+test("a choice with its decision: the card's line, the record and the task's line say the decision, then who and when", async () => {
   const card = `[data-chat-question="${ids.qd}"] [data-open-question="${ids.qd}"]`;
   await page.waitForSelector(`${card} button[data-choice="toast"]`, { timeout: 15_000 });
   await page.click(`${card} button[data-choice="toast"]`);
   await page.waitForSelector(`${card} [data-answered-by]`, { timeout: 10_000 });
-  assert.match(await flat(`${card} [data-answered-by]`), /^Chosen by Person A today at \d{1,2}:\d\d(\s[AP]M)?$/);
-  assert.equal(await page.$eval(`${card} tr.q-chosen`, (e) => e.getAttribute("data-option")), "toast");
+  assert.equal(await page.$eval(`${card} [data-answered-by]`, (e) => e.getAttribute("data-answered-by")), "toast");
   const sentence = new RegExp(`^${DECIDED.replace(/\./g, "\\.")} Person A chose this, ${TIME}\\.$`);
-  assert.match((await page.$eval(`${card} .q-live`, (e) => e.textContent)) ?? "", sentence, "the live region says the sentence");
+  assert.match(await flat(`${card} [data-answered-by]`), sentence);
   await page.$eval(card, (e) => e.scrollIntoView({ block: "center" }));
   await shot(`[data-chat-question="${ids.qd}"]`, "answered-card");
 

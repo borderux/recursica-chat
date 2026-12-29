@@ -11,14 +11,19 @@
 .q-options th { width: 38%; }
 .q-options td { color: var(--ink-2); line-height: 1.45; }
 .q-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
-.q-choose { margin-top: 8px; }
-.q-by { display: block; margin-top: 6px; color: var(--waiting); }
-.q-chosen th, .q-chosen td { background: var(--waiting-soft); }
-.q-chosen th { box-shadow: inset 3px 0 0 var(--waiting); }
-.q-not td, .q-not .q-name { opacity: 0.6; }
-.q-own { display: grid; gap: 8px; justify-items: end; }
-.q-own textarea.input { min-height: 56px; }
-.q-own-text { margin: 0; white-space: pre-wrap; }
+/* a button that carries the option's own name, however long */
+.q-choose { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; line-height: 1.3; overflow-wrap: anywhere; }
+.q-choose[aria-pressed="true"], .q-quick .btn[aria-pressed="true"] { border-color: var(--waiting); background: var(--waiting-soft); }
+.q-look { justify-self: start; text-decoration: none; }
+/* the one text field */
+.q-own { display: grid; gap: 6px; justify-items: end; }
+.q-own-label { justify-self: start; font-weight: 600; font-size: 13.5px; }
+.q-own-hint { justify-self: start; }
+.q-own textarea.input { width: 100%; min-height: 56px; }
+/* answered: one short line, no box around it */
+.q-answered { display: grid; gap: 8px; }
+.q-said { font-size: 13.5px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
+.q-said-note { white-space: pre-wrap; }
 .q-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* the badge: its reason only in a tooltip, on hover, on focus or on a tap */
 .q-rec-wrap { position: relative; display: inline-flex; }
@@ -40,26 +45,17 @@
 }
 /* a phone: buttons big enough for a thumb */
 @media (max-width: 600px) {
-  .q-choose, .q-own .btn, .q-rec { min-height: 44px; font-size: 15px; }
+  .q-choose, .q-own .btn, .q-look, .q-rec { min-height: 44px; font-size: 15px; }
   .q-rec { font-size: 12px; padding: 4px 12px; }
 }
 .q-record ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .q-record-q { font-weight: 500; }
 
-/* a file choice: the hint, the server's refusal, and the files answered with, as downloads */
+/* a file choice: the hint, and the server's refusal */
 .q-file-hint,
 .q-file-refused {
   margin: 6px 0 0;
 }
-.q-files {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 /* a question's details for the agent's team: folded away, plain text with its lines kept */
 .q-details { margin-top: 4px; }
 .q-details summary { cursor: pointer; color: var(--ink-3); width: fit-content; }

@@ -78,7 +78,7 @@ test("with the keyboard: the arrows move and answer nothing, Escape closes, Ente
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await waitFor(async () => (await answered())?.choice === "menu-left", "the answer", 10_000, 100);
-  await page.waitForSelector(".q-taken");
-  assert.match(await page.$eval(".q-taken", (e) => (e as HTMLElement).innerText), /Menu: Down the left side\s+Chosen by Person A/);
+  await page.waitForSelector("[data-answered-by]");
+  assert.match(await page.$eval("[data-answered-by]", (e) => (e as HTMLElement).innerText), /^Is this the page you want\? Menu: Down the left side\. Person A chose this, today at /);
   assert.equal(await page.$(".q-menu-open"), null);
 });

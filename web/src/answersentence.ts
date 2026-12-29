@@ -38,6 +38,12 @@ export function answeredLead(p: AnswerParts, name: string): string {
   return `${decidedSentence(p)} ${name} chose this`;
 }
 
+/** The answered line under a title that says the question already: the decision or the choice alone, then who. */
+export function shortLead(p: AnswerParts, name: string): string {
+  if (p.own) return `${name} answered in their own words${p.text ? `: "${p.text}"` : ""}`;
+  return `${decidedSentence({ ...p, question: "" })} ${name} chose this`;
+}
+
 /** A question's parts for its answered line; null while it has no answer. */
 export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string }[] | null; answer?: { choice: string; choices?: string[]; text?: string } | null }): AnswerParts | null {
   const a = q.answer;

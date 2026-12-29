@@ -15,13 +15,15 @@ All notable changes to CircleChat are listed here. The format follows [Keep a Ch
 - Dependabot with a 7-day cool-down.
 - **A mention of someone not in the chat** tells its sender at once, under the message, with a button to add them. Once added, they get the message as if just sent: an agent only a message from the last day, and the line says so.
 - **A task that needs an agent not in its chat** says so by the agent's name, with one button that adds the agent and goes on. Someone who can't add it sees who can, and Try again waits until the agent is there.
+- **One question, one card.** A question shows once in the chat and once on the Board: no task list around it, no link to the card it stands on, and a window of its own with the question as its title and buttons that carry their own words. A card has at most one text field, for a change or an answer in your own words, and becomes one short line once answered. An agent can add a button that opens the thing it asks about, and a question follows a new name.
+- **"Needs you" is now "Needs input"**, and the card says who can answer.
 - **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept.
 
 - **Leave a group:** in the group's details.
 - **You, in Settings:** change your own name, and sign out all your other devices.
 
 - **Buttons never write in a person's name.** Try again, Add an agent and Reopen leave one small line, such as "Person A added Wren.", and the agent gets the request. The button that adds a missing agent is in the chat too.
-- A stopped task stands in Needs you, since it waits for a person.
+- A stopped task stands in Needs input, since it waits for a person.
 - Members only see the activity, approvals, memories and tool calls of chats they're in. Agent controls need the builder role.
 - A group message that mentions only people wakes no agent.
 - **A link to a card in a chat opens the card over the chat.** Closing it leads back to the same spot. "Open the Board" from there shows only that goal, and "Show everything" the rest.

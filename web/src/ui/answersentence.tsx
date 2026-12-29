@@ -4,7 +4,7 @@
 // and answers, and on the task's card and window once the answer moves it on.
 import type { AnswerFile, TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { answerParts, answeredLead } from "../answersentence.ts";
+import { answerParts, answeredLead, shortLead } from "../answersentence.ts";
 import { LocalTime } from "./localtime.tsx";
 
 /** A person as cards name them: their name; their @username only when they have none. */
@@ -18,15 +18,15 @@ export function usePersonName() {
   };
 }
 
-/** The question's answered line: "<decision> Person A chose this, today at 9:52 PM.", its files as downloads. */
-export function AnswerSentence({ q, files = false }: { q: TaskComment; files?: boolean }) {
+/** The question's answered line: "<decision> Person A chose this, today at 9:52 PM.", its files as downloads. `short`: the question is said right above it. */
+export function AnswerSentence({ q, files = false, short = false }: { q: TaskComment; files?: boolean; short?: boolean }) {
   const nameOf = usePersonName();
   const a = q.answer;
   const p = a ? answerParts(q) : null;
   if (!a || !p) return null;
   return (
     <>
-      {answeredLead(p, nameOf(a.by))}
+      {(short ? shortLead : answeredLead)(p, nameOf(a.by))}
       {files && a.files?.length ? <FileLinks files={a.files} /> : null}, <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />.
     </>
   );

@@ -62,7 +62,7 @@ import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
 import { heldStatus } from "./taskwaiting.ts";
-import { registerServiceTaskComments } from "./taskcomments.ts";
+import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
@@ -578,7 +578,8 @@ export class DrivenAgents {
       }
       if (!eventVisible(e, { userId: "", isAdmin: false, seesChat: sees })) return;
       // a person's comment carries their verified domain and work roles, for services only (verifieddomain.ts, workroles.ts)
-      send(e.type === "task_comment" ? { ...e, comment: rolesForService(this.app.db, forService(this.app.db, e.comment as any)) } : e);
+      // and a question in the words it was asked in (questioncards.ts)
+      send(e.type === "task_comment" ? { ...e, comment: rolesForService(this.app.db, forService(this.app.db, asAsked(this.app.db, e.comment as any))) } : e);
     });
     // a token that is replaced or revoked closes the socket within a minute
     const check = setInterval(() => {

@@ -25,7 +25,7 @@ import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
 import { boardUrl, NO_FILTERS } from "../board.ts";
-import { askedLater } from "../questionsaid.ts";
+import { askedLater, questionLists } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
@@ -631,12 +631,13 @@ const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "ser
 function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approvals: Record<string, Approval> }) {
   const { me } = useStore();
   const later = askedLater(msgs);
+  const lists = questionLists(msgs); // task lists that are only a question: its card is in the chat already
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const adds = useAddsInChat(chat.id, msgs); // the agent a stopped task needs, and the button that adds it (ui/addagent.tsx)
   const out: ReactNode[] = [];
   // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
   const divided = (i: number) => !msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString();
-  const voices = msgs.map((m) => voice(m));
+  const voices = msgs.map((m) => (lists.has(m.id) ? null : voice(m)));
   const runs = bubbleRuns(
     msgs.map((m, i) => ({
       shown: voices[i] === null ? "hidden" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",

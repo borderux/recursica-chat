@@ -86,11 +86,11 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("the file option's row: a Choose files button and what it takes; the other option keeps Choose this", async () => {
-  const rows = await page.$$eval(`${Q()} button[data-choice]`, (l) => l.map((b) => [(b as HTMLElement).innerText.trim(), b.getAttribute("aria-label")]));
+test("the file option's row: its button opens the picker and says what it takes; each button carries its option's name", async () => {
+  const rows = await page.$$eval(`${Q()} button[data-choice]`, (l) => l.map((b) => (b as HTMLElement).innerText.trim()));
   assert.deepEqual(rows, [
-    ["Choose files", "Choose files: Upload a theme export"],
-    ["Choose this", "Choose this: Use the default theme"],
+    "Upload a theme export",
+    "Use the default theme",
   ]);
   assert.match(await page.$eval(`${Q()} [data-option="upload"]`, (e) => (e as HTMLElement).innerText), /One \.zip, or up to 8 \.json and \.css files, 5 MB each\./);
   assert.equal(await page.$eval(`${Q()} input[data-file-answer]`, (e) => e.getAttribute("accept")), ".zip,.json,.css");

@@ -37,6 +37,26 @@ export function textUnderTitle(title: string | null | undefined, body: string): 
   return plain(first) === plain(title) ? rest.join("\n\n").trim() : body;
 }
 
+/** The most a question's first line may have to head its window. */
+const MAX_HEADING = 200;
+
+/** A question as its window's title: its title, else its first line when that stands alone and is short; "" otherwise. */
+export function questionHeading(q: Pick<TaskComment, "title" | "body">): string {
+  if (q.title?.trim()) return q.title.trim();
+  const first = (q.body.trim().split(/\n\s*\n/)[0] ?? "").replace(/\*\*/g, "").trim();
+  return first.includes("\n") || first.length > MAX_HEADING ? "" : first;
+}
+
+/**
+ * The task lists the chat doesn't draw: each of their tasks is only a question, and a message in the
+ * chat shows that question. A list with any work in it, or with a question no message shows, is drawn.
+ */
+export function questionLists(msgs: { id: string; kind: string; meta?: Record<string, any> | null }[]): Set<string> {
+  const asked = new Set(msgs.map((m) => questionOf(m.meta)?.taskId).filter(Boolean));
+  const only = (steps: unknown) => Array.isArray(steps) && steps.length > 0 && steps.every((s) => s?.asks === true && !s.stopped && asked.has(s.id));
+  return new Set(msgs.filter((m) => m.kind === "plan" && only(m.meta?.steps)).map((m) => m.id));
+}
+
 /** Messages whose question a later message in the chat carries too: the card shows under the later one only. */
 export function askedLater(msgs: { id: string; meta?: Record<string, any> | null }[]): Set<string> {
   const out = new Set<string>();

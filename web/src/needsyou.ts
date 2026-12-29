@@ -4,7 +4,7 @@
 // Answer box only when the agent asked an open question. Pure, so the tests can run it.
 // With work roles (workroles.ts), a waiting question this person may answer comes before one for roles
 // they don't hold.
-import type { TaskComment } from "./api.ts";
+import type { Task, TaskComment } from "./api.ts";
 
 /**
  * The first question still waiting for an answer, oldest first: one with choices, not answered, not
@@ -37,6 +37,31 @@ export function waitingNote(list: TaskComment[] | null): TaskComment | undefined
   if (!q || !a || !q.choices?.find((c) => c.value === a.choice)?.note) return undefined;
   const after = list.slice(answerAt(list, q) + 1);
   return after.some((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices?.length) ? undefined : q;
+}
+
+/** The note a person wrote for a question's answer: their first comment after it, when the choice waits for one. */
+export function noteOf(list: TaskComment[] | null, q: TaskComment): TaskComment | undefined {
+  if (!list || !q.answer || !q.choices?.find((c) => c.value === q.answer!.choice)?.note) return undefined;
+  return list.slice(answerAt(list, q) + 1).find((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices?.length);
+}
+
+/** A question in a window of its own (ui/questionwindow.tsx): `note` when its answer still waits for the person's words. */
+export type QuestionShown = { q: TaskComment; note: boolean } | "loading";
+
+/**
+ * What the window shows as a question's, or null for a task's window (screens/BoardTask.tsx):
+ * - a task that is only a question (`asks`): that question, before and after the answer;
+ * - any other task at Needs input whose question waits: that question, until the task goes on;
+ * - never a stopped task, nor one whose agent asked something open: its box is in the task's window.
+ */
+export function questionWindow(t: Pick<Task, "status" | "asks" | "openQuestion" | "stopped">, list: TaskComment[] | null, mine?: (q: TaskComment) => boolean): QuestionShown | null {
+  if (t.stopped || (!t.asks && t.status !== "needs_you")) return null;
+  if (list === null) return t.asks || t.openQuestion ? "loading" : null;
+  const box = needsYouBox(list, mine);
+  if (box && "question" in box) return { q: box.question, note: false };
+  if (box && "note" in box) return { q: box.note, note: true };
+  const last = t.asks && t.status !== "needs_you" ? latestQuestion(list) : undefined;
+  return last ? { q: last, note: false } : null;
 }
 
 /**
