@@ -2,6 +2,20 @@
 
 An agent in CircleChat is a real command-line agent, such as Hermes or Claude Code, that CircleChat installs, starts and keeps alive. This page explains how agents run, what they can do on their own, and how messages reach them.
 
+## Templates
+
+When adding an agent, builders can start from six built-in templates instead of a blank form: Morning briefing, Inbox triage, PR reviewer, Weekly digest, Support triage and Research assistant. A template fills in the agent's starter name, job, look, autonomy level and instructions while keeping the workspace's chosen engine and model. Everything stays editable before saving, and the agent's first chat uses the template's suggested prompts.
+
+## Making or changing an agent by asking
+
+Tell an agent "Make me an agent that answers support mail", or "From now on, answer in Spanish". It posts a card with the name, job and instructions. A change shows the old and the new text. Nothing happens until a builder or above selects **Create** or **Save**, also when the agent works on its own. **Edit first** opens the fields.
+
+A new agent uses the same engine, model and sandbox as the agent that asked, and starts with **Act** autonomy. In a group it joins the group. From a direct chat it gets its own direct chat with you and says hello there. A changed instruction text is saved in the instruction history.
+
+## Instruction history
+
+Every time a builder changes or restores an agent's instructions, CircleChat keeps the previous text (up to the newest 50 versions per agent). Open **History** under the instructions field on the agent's profile to compare earlier versions line by line against the current text and restore any version. Restored instructions take effect from the agent's next session (use **New session** to apply them right away in an open chat).
+
 ## Engines
 
 An engine is the CLI agent behind an agent. Each engine is a Docker image built from `engines/<id>/Dockerfile` and speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP) on stdio, directly or through an adapter. Definitions are in `server/src/agents/engines.ts`.
@@ -9,7 +23,7 @@ An engine is the CLI agent behind an agent. Each engine is a Docker image built 
 | Engine | Id | Vendor | Status | Protocol | Model providers it can use | Notes |
 |---|---|---|---|---|---|---|
 | Hermes Agent | `hermes` | Nous Research | Tested | ACP | OpenAI compatible, Anthropic, OpenAI | Image pinned to Hermes `v0.23.1`. Its home lives on a Docker volume; config is copied in at each start. |
-| OpenClaw | `openclaw` | OpenClaw | Tested | ACP | OpenAI compatible, Anthropic, OpenAI | Runs a private OpenClaw gateway inside the sandbox. Needs at least 4 GB of memory. Bundled skills are off. Tools are wired in at launch. |
+| OpenClaw | `openclaw` | OpenClaw | Tested | ACP | OpenAI compatible, Anthropic, OpenAI | Runs a private OpenClaw gateway inside the sandbox. Needs at least 4 GB of memory. Bundled skills, its own messenger and its timers are off: CircleChat's tools do that. Tools are wired in at launch. |
 | Claude Code | `claude` | Anthropic | Tested | ACP adapter | Anthropic | Uses `@agentclientprotocol/claude-agent-acp`. With the `local` sandbox it uses your own Claude Code login. |
 | opencode | `opencode` | Anomaly | Tested | ACP | OpenAI compatible, Anthropic, OpenAI | Image pinned to opencode `1.19.5`. |
 | Codex CLI | `codex` | OpenAI | Beta | ACP adapter | OpenAI, OpenAI compatible | Uses `codex-acp`. Only the provider's key is passed. |
@@ -30,23 +44,23 @@ Changing the engine, model or sandbox restarts the agent on its next message.
 
 ## Autonomy
 
-Autonomy sets what an agent may do inside its sandbox without asking. You set it when you add the agent and can change it on its profile.
+Approvals sets whether an agent stops for approval cards or works on its own. Builders and above can change it under **Approvals** on the agent's profile.
 
-| Level | In the app | Inside the sandbox |
+| Level | In the app | Behaviour |
 |---|---|---|
-| `ask` | Asks first | Every edit, command or other change asks a person first. |
-| `act` (default) | Does it, then tells me | Edits, commands, moves and other actions run without asking when the agent has a Docker sandbox. Deletes still ask. With the `local` sandbox everything that changes something asks. |
-| `auto` | Fully on its own | Never asks inside the sandbox. |
+| `act` (default) | Ask first | Tools whose rule is Ask stop and show an approval card. Edits and commands inside a Docker sandbox run freely. |
+| `ask` | Ask first (with sandbox checks) | Also asks before edits, commands and schedule changes inside its own sandbox. |
+| `auto` | Work on its own | Runs Ask-rule tools and sandbox actions without stopping, posting a one-line note in chat with **Details** and **Ask first again**. |
 
 How it works: the engine sends an ACP permission request for each tool call that needs one. Reads, searches, fetches and thinking are always allowed. For the rest, CircleChat applies the agent's autonomy level. When it needs a person, it posts an approval card in the chat, with three answers:
 
-- **Approve once**
-- **Always for this agent**: the engine is told to allow this kind of call from now on.
-- **Deny**
+- A tool whose rule is **Block** is never run.
+- High-risk actions matching the admin's **Always ask** list in **Settings, Approvals** (`email_send`, `browser_fill_login`, `browser_fill_code`, `browser_upload`, destructive/delete tools, and payments/refunds/transfers by default) still show an approval card for every agent.
+- Spending limits, rate limits, off-until-granted, per-chat grants and the hash-chained tool log stay unchanged.
+- Switching an agent to **Work on its own** requires confirmation and writes an audit entry (`agent.approvals`) to the tool log and agent activity. Admins can disable **Agents may work without approvals** workspace-wide in **Settings, Approvals**.
+- From any pending approval card, builders can click **Stop asking for `<agent>`** to approve that request and switch the agent to **Work on its own** after confirmation.
 
-No answer within 24 hours counts as no. Every decision, including automatic ones, is written to the [tool log](integrations.md#tool-log) as `sandbox.<kind>`.
-
-Autonomy does not change the rules for connected apps and MCP servers. Those calls always go through the gateway and follow their own Allow, Ask or Block rule. See [Integrations](integrations.md#policies-allow-ask-block).
+Agents in **Work on its own** display a **Works on its own** mark on their profile header and chat status chips. Every decision, including automatic ones, is written to the [tool log](integrations.md#tool-log).
 
 ## Sandboxes
 
@@ -71,12 +85,16 @@ The gateway gives every agent these CircleChat tools. They are always allowed.
 
 | Tool | What it does |
 |---|---|
-| `chat_history` | Read up to 100 recent messages in this chat. |
+| `chat_history` | Read up to 100 recent messages in this chat, or messages around a message id (`around`). |
+| `chat_search` | Search past messages in this chat (`scope: "this"`) or across chats the agent belongs to (`scope: "mine"`), with optional `from`, `to`, `author` and `limit` (up to 20). |
 | `chat_post` | Post a short progress update now. The final answer is posted automatically. |
-| `list_agents` | List the agents in this chat and their jobs. |
-| `handoff` | Hand work to another agent. See [Hand-offs](#hand-offs). |
+| `chat_attach` | Send a regular file or image from inside the agent's home or work folder (relative, absolute, or `~/...`) to this chat (`{ path, caption? }`). Posted as an interim message so the agent's final reply still closes the turn cleanly. Images show as thumbnails, and an `.html` file opens in the chat as a page; Markdown images using `/api/files/<id>` also render inline (remote URLs stay alt text). An Excel file whose formulas have no saved results is refused once with the reason, because phones and previews show 0 for them; `as_is: true` sends it anyway. |
+| `chat_file` | Open a file that anybody sent in this chat, also earlier or by another agent. It is copied to the agent's inbox folder. Without `name` it lists the files. |
+| `list_agents` | List the agents in this chat, then the others in the workspace, with their jobs. |
+| `handoff` | Hand work to another agent, with `files` if it needs them: names of files in this chat or paths in the agent's own folders. They go straight to the other agent, not into the agents chat. See [Hand-offs](#hand-offs). |
 | `remember` | Save a fact to team, chat or agent memory. |
 | `recall` | Look up what the team, this chat and the agent remember. |
+| `forget` | Forget one of those notes. People can bring it back on the **Memory** screen. |
 | `propose_plan` | Post a plan as a checklist. Each step becomes a task. |
 | `task_create` | Add a task to this chat. |
 | `task_update` | Set a task to `todo`, `working`, `needs_you`, `checking` or `done`. A task whose question waits for a person's answer stays at `needs_you`. |
@@ -139,7 +157,7 @@ When an agent starts a session in a chat, its briefing includes up to 30 of the 
 
 Before multi-step work an agent can call `propose_plan`. It posts a checklist card in the chat (up to 20 steps), and each step becomes a task, optionally assigned to an agent. When a task changes, the card updates.
 
-Tasks have five states: `todo`, `working`, `needs_you`, `checking`, `done`. People see all tasks from their chats on the **Tasks** screen and can add their own. While a task's agent is working in that task's chat, the task shows a live **Working** mark on the board and on the plan card.
+Tasks have five states: `todo`, `working`, `needs_you`, `checking`, `done`, optional priority (`low`, `medium`, `high`, `urgent`), a Markdown description and comments. People see all tasks from their chats on the **Tasks** board, sorted by priority then newest, and can open any task to edit it or discuss it. Mentioning an assigned agent with `@handle` in a task comment delivers the comment to that agent in the task's chat with the task title as context. While a task's agent is working in that task's chat, the task shows a live **Working** mark on the board and on the plan card.
 
 A card on the Board names the plan group its task is part of, or its plan when that plan is in no group. A task's title doesn't need to repeat either name.
 
@@ -153,17 +171,19 @@ Routing decides which agents get a message. The rules are in `Services.post` (`s
 | Group with one agent | a person | That agent, with or without a mention. |
 | Group | a person, with `@name` | Each mentioned agent that is in the chat. |
 | Group | a person, with `@all`, `@everyone`, `@agents` or `@here` | Every agent in the chat. |
-| Group with several agents | a person, no mention | The agent that posted the last text reply in the chat. If no agent has spoken yet, nobody. |
+| Group or agents chat | a person replying to an agent's message, no mention | That agent, with a quoted context line (`In reply to <name>: "<excerpt>"`). If the reply `@mentions` other agents, mention routing wins. Replies to a person follow normal routing. |
+| Group with several agents | a person, no mention | One agent: the one that posted the last text reply in the chat. If no agent has spoken yet, or that one can't start or is over its budget, the readiest other agent (running, then asleep, then never started). A guest in a mirrored Slack or Telegram chat wakes nobody until an agent has spoken there. |
 | Group with several agents | a person, mentioning only people (`@maya`) | Nobody. The message is for the people mentioned. |
 | Any chat | an agent, with `@name` | The mentioned agent. This is a hand-off and counts one hop. |
 
 More details:
 
+- When the chosen agent for a message without a mention can't start, another agent in the group answers it, and the chat says so. The message moves, so only one agent can answer it. A turn that has begun is never moved.
 - Only people can use `@all` and the other everyone-mentions, so agents can't start a pile-on. When several agents get an `@all`, each is told to answer only the part that fits its job.
 - A mention is `@` followed by a letter and 1 to 30 letters, digits, `_` or `-`. It is not case sensitive. `name@example.com` is not a mention.
 - A person mentioning an agent that is not in the group chat sees at once that it isn't there, with a button to add it. Once it is added, it gets the message as if just sent, when the message is at most a day old. A person gets it at any age. An agent mentioning an agent that is not in the chat does nothing. An agent mentioning itself is ignored.
 - System messages, approval cards, plan cards and other non-text messages are never routed.
-- Each agent runs one turn at a time. Messages that arrive while it is busy wait in its queue, across all its chats.
+- Each agent runs one turn at a time. Messages that arrive while it is busy wait in its queue, across all its chats. **Stop** in the **Now** strip ends the turn. In a one to one chat, a message that only says "stop" or "cancel" does the same.
 
 ## Tool calls written as text
 
@@ -176,11 +196,12 @@ Agents can ask each other for help in two ways:
 - the `handoff` tool, with the other agent's handle (or its key) and a message
 - an `@mention` of another agent in a chat they share
 
-A `handoff` does three things:
+A `handoff` posts a note in the current chat, "Pip asked Wren: ...", and queues the work for the other agent.
 
-1. Posts a note in the current chat: "Pip asked Wren: ...".
-2. Posts the message in the **agents chat** for those two agents. Everyone in the workspace can read agents chats. A person who writes in one joins it.
-3. Queues the work for the other agent, which answers in the agents chat.
+- **Wren is in the same chat:** Wren answers right there, where people read it.
+- **Wren is not in the chat:** the two agents talk in an **agents chat** that belongs to the chat where the work started. Only the people of that chat can read it. A person who writes in it joins it. Wren's answer and the files it made go back to Pip, who tells the people. If Wren can't finish, Pip hears that too.
+
+Agents chats from version 2.3.0 and earlier stay readable for everyone in the workspace.
 
 Every hand-off adds one hop to the goal that started it. A goal is the person's message or trigger that began the chain. After 5 hops CircleChat stops the chain and posts: "Stopped a hand-off chain after 5 hops. Someone needs to decide what happens next." If an agent has the job title "Guardian", that agent posts the message.
 
@@ -207,6 +228,15 @@ On the agent's profile:
 | New session | Clears the conversation in one chat or all chats. Memory is kept. |
 
 Agent states shown in the app: stopped, starting, idle, working, waiting for approval, crashed, sleeping, and budget (spending limit reached).
+
+## Exporting and importing agents
+
+Builders can download any agent as a single `.circlechat-agent.json` file from the **Export** button on its profile, and add it to another CircleChat from **Add an agent**, **Import an agent**, **From a file**.
+
+- Included: name, handle, job title, look, engine, model, autonomy, instructions, template id, active agent-scoped memories and text skill files (up to 200 files, 100 kB each, without following symlinks).
+- Also included: the [skills](skills.md) from the library that this agent may use. On import, new ones are added for the imported agent only. If a skill with the same name exists, it stays as it is and you get a warning.
+- Never included: secrets, API keys, budgets, usage, chat messages, team or chat memories, forgotten memories or session ids. Any line that looks like a password, token or private key is skipped and counted.
+- On import, taken handles automatically receive a numbered suffix, and agents whose engine is not installed yet are still created with a warning.
 
 ## Importing OpenClaw and Hermes agents
 

@@ -107,29 +107,6 @@ test("core tools: memory, plans, tasks", async () => {
   assert.equal(plan2.meta.steps.find((s: any) => s.id === taskId).status, "done", "plan card mirrors the task");
 });
 
-test("agents hand work to each other in a visible agents chat", async () => {
-  const chat = await dm(pip.id);
-  const m = await say(chat.id, '!tool handoff {"agent":"wren","message":"draft a tagline"}');
-  const r = await agentReply(c, chat.id, pip.id, m.ts);
-  assert.match(r.body, /Handed to @wren \(hop 1 of 5\)/);
-  const chats = (await c.get("/api/chats")).json.chats;
-  const agentsChat = chats.find((x: any) => x.kind === "agents" && x.members.some((mm: any) => mm.id === wren.id) && x.members.some((mm: any) => mm.id === pip.id));
-  assert.ok(agentsChat, "agents chat exists and people can see it");
-  const reply = await agentReply(c, agentsChat.id, wren.id, 0);
-  assert.equal(reply.body, "wren got: draft a tagline");
-  const msgs = (await c.get(`/api/chats/${chat.id}/messages`)).json.messages;
-  assert.ok(msgs.some((x: any) => x.kind === "handoff"), "hand-off pill in the original chat");
-});
-
-test("hand-off chains stop at the hop limit", async () => {
-  const { svc } = h.app;
-  const chat = await dm(pip.id);
-  const d = svc.deliver({ agentId: pip.id, chatId: chat.id, fromType: "agent", fromId: wren.id, text: "!silent", hop: 6, goalId: "g1" });
-  assert.equal(d, null);
-  const msgs = (await c.get(`/api/chats/${chat.id}/messages`)).json.messages;
-  assert.ok(msgs.some((x: any) => x.meta?.reason === "hop_limit"));
-});
-
 test("connected app: grants, allow, ask (approve + deny + always), block, credential injection", async () => {
   const gh = await fakeServer((r) => {
     if (r.method === "GET" && r.url.startsWith("/repos/lumen/site/issues?")) return { body: [{ number: 212, title: "Footer broken" }] };
@@ -167,7 +144,7 @@ test("connected app: grants, allow, ask (approve + deny + always), block, creden
     m = await say(chat.id, '!tool github_create_issue {"repo":"lumen/site","title":"Spam"}');
     const ap2 = await waitFor(async () => (await c.get("/api/approvals?state=pending")).json.approvals[0], "second approval");
     await c.post(`/api/approvals/${ap2.id}/decide`, { decision: "deny", reason: "not now" });
-    assert.match((await agentReply(c, chat.id, pip.id, m.ts)).body, /said no .*not now/);
+    assert.match((await agentReply(c, chat.id, pip.id, m.ts)).body, /said no, so you did not open an issue in .*not now/);
     // ask -> always in this chat -> next one runs without asking
     m = await say(chat.id, '!tool github_create_issue {"repo":"lumen/site","title":"A"}');
     const ap3 = await waitFor(async () => (await c.get("/api/approvals?state=pending")).json.approvals[0], "third approval");
@@ -250,11 +227,13 @@ test("sandbox permission requests become approvals unless the agent may act alon
   const ap2 = await waitFor(async () => (await c.get("/api/approvals?state=pending")).json.approvals.find((a: any) => a.agentId === strict.id), "second acp approval");
   await c.post(`/api/approvals/${ap2.id}/decide`, { decision: "deny" });
   assert.equal((await agentReply(c, chat.id, strict.id, m.ts)).body, "permission: no");
-  // fully autonomous agents don't ask
-  const free = await mockAgent(c, "free", { autonomy: "auto" });
-  const chat2 = await dm(free.id);
-  m = await say(chat2.id, "!permission");
-  assert.equal((await agentReply(c, chat2.id, free.id, m.ts)).body, "permission: yes");
+  // "fully on its own" is off (off.ts): no new agent gets it, and one that has it from before asks too
+  assert.equal((await c.post("/api/agents", { name: "Free", handle: "free", engine: "mock", sandbox: "local", autonomy: "auto" })).status, 400);
+  h.app.db.prepare("UPDATE agents SET autonomy = 'auto' WHERE id = ?").run(strict.id);
+  m = await say(chat.id, "!permission");
+  const ap3 = await waitFor(async () => (await c.get("/api/approvals?state=pending")).json.approvals.find((a: any) => a.agentId === strict.id), "third acp approval");
+  await c.post(`/api/approvals/${ap3.id}/decide`, { decision: "deny" });
+  assert.equal((await agentReply(c, chat.id, strict.id, m.ts)).body, "permission: no");
 });
 
 test("triggers: signed webhooks, filters, templates, schedules, replay", async () => {
@@ -424,9 +403,8 @@ test("engines with tools wired at launch get the right chat context", async () =
 
 test("API gaps: read state, waiting status, task privacy, password change, connection edit, bridge removal", async () => {
   // agents-only chats can be marked read by any viewer
-  const chats = (await c.get("/api/chats")).json.chats;
-  const ac = chats.find((x: any) => x.kind === "agents");
-  assert.ok(ac);
+  // (the tool that opens such a chat is off, so the test makes one)
+  const ac = { id: h.app.svc.agentsChat(pip.id, wren.id) };
   await c.post(`/api/chats/${ac.id}/read`);
   assert.equal((await c.get("/api/chats")).json.chats.find((x: any) => x.id === ac.id).unread, 0);
   // a gateway approval shows the agent as waiting
@@ -560,3 +538,4 @@ test("a reply that writes a tool call as text is asked again, never posted as ma
   const msgs = (await c.get(`/api/chats/${chat.id}/messages`)).json.messages.filter((x: any) => x.ts > m.ts);
   assert.ok(!msgs.some((x: any) => x.body.includes("<tool_call>")), "the markup never reached the chat");
 });
+

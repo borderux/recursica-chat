@@ -16,6 +16,7 @@ import { id, hashPassword, hmac, safeEqual, token as randomToken } from "./crypt
 import { ENGINES, agentDirs } from "./agents/engines.ts";
 import { fileTables } from "./attachfiles.ts";
 import { agentDirectMessages } from "./agentdms.ts";
+import { firstTaskBody, queueFirstTask } from "./firstTask.ts";
 
 const execFileP = promisify(execFile);
 
@@ -42,18 +43,30 @@ export function requestHost(url: string, header: (name: string) => string | unde
   return header("host") ?? new URL(url).host;
 }
 
+const VALID_HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:]+\])(?::\d{1,5})?$/i;
+
+/** Public origin for building links (honours proxy headers only when trusted, rejects malformed hosts). */
+export function requestOrigin(url: string, header: (name: string) => string | undefined, trustProxy: boolean): string {
+  const proto = requestIsHttps(url, header, trustProxy) ? "https" : "http";
+  const candidate = requestHost(url, header, trustProxy);
+  const host = VALID_HOST.test(candidate) ? candidate : new URL(url).host;
+  return `${proto}://${host}`;
+}
+
 // ---------------------------------------------------------------- seed file
 
 export interface SeedFile {
   workspace?: string;
   owner: { email: string; name: string; passwordHash?: string; password?: string };
   providers?: { id: string; kind: "openai-compatible" | "anthropic" | "openai"; baseUrl: string; apiKey?: string; models: string[]; label?: string }[];
-  agents?: { name: string; handle?: string; engine?: string; model?: string; roleTitle?: string; instructions?: string; sandbox?: "docker" | "local" }[];
+  agents?: { name: string; handle?: string; engine?: string; model?: string; roleTitle?: string; instructions?: string; sandbox?: "docker" | "local"; style?: string; colour?: string }[];
   /** hosted installs: where the control plane is, this instance's id there, and the shared secret */
   hosting?: { consoleUrl: string; instanceId: string; secret: string };
   /** name of a group chat with the owner and every seeded agent; "" = none */
   chat?: string;
   welcome?: string;
+  /** hosted installs: a starter task (see firstTask.ts) the first agent runs when the owner first opens the workspace */
+  firstTask?: string;
 }
 
 const PASS_HASH = /^scrypt\$[A-Za-z0-9_-]{16,}\$[A-Za-z0-9_-]{32,}$/;
@@ -127,8 +140,9 @@ export function applySeed(app: App, seed: SeedFile): { ownerId: string; agentIds
       handle,
       String(a.name).slice(0, 40),
       String(a.roleTitle ?? "").slice(0, 60),
-      STYLES[(i + start) % STYLES.length],
-      COLOURS[(i * 3 + start) % COLOURS.length],
+      // the control plane picks the look, so its emails show the same face
+      STYLES.includes(a.style ?? "") ? a.style! : STYLES[(i + start) % STYLES.length],
+      COLOURS.includes(a.colour ?? "") ? a.colour! : COLOURS[(i * 3 + start) % COLOURS.length],
       engine,
       String(a.model ?? "").slice(0, 120),
       String(a.instructions ?? "").slice(0, 20000),
@@ -140,10 +154,11 @@ export function applySeed(app: App, seed: SeedFile): { ownerId: string; agentIds
     agentDirs(app.cfg.dataDir, aid);
     agentIds.push(aid);
   }
+  const workspace = String(seed.workspace || "My team").slice(0, 60);
+  const who = String(seed.owner.name || "").trim().split(/\s+/)[0];
   const hello = (cid: string, aid: string, others: string) => {
     // the first agent says hello itself, in plain words, so a new owner knows what to do next
     const first = svc.agent(aid)!;
-    const who = String(seed.owner.name || "").trim().split(/\s+/)[0];
     db.prepare("INSERT INTO messages(id, chat_id, author_type, author_id, kind, body, meta, ts) VALUES(?,?, 'agent', ?, 'text', ?, ?, ?)").run(
       id("m_"),
       cid,
@@ -154,6 +169,7 @@ export function applySeed(app: App, seed: SeedFile): { ownerId: string; agentIds
       now(),
     );
   };
+  const firstBody = seed.firstTask ? firstTaskBody(seed.firstTask, workspace) : null;
   if (seed.chat === "dm" && agentIds.length && !agentDirectMessages()) {
     // direct messages to agents are off (agentdms.ts): a channel with each agent instead
     for (const aid of agentIds.slice(1).reverse()) svc.createChat("group", svc.agent(aid)!.name, ownerId, [{ type: "user", id: ownerId }, { type: "agent", id: aid }]);
@@ -163,7 +179,22 @@ export function applySeed(app: App, seed: SeedFile): { ownerId: string; agentIds
     // one to one chats: the owner starts talking to the first agent straight away
     for (const aid of agentIds.slice(1).reverse()) svc.dmWith(ownerId, aid);
     chatId = svc.dmWith(ownerId, agentIds[0]);
-    hello(chatId, agentIds[0], "");
+    if (firstBody) {
+      // hosted: the agent starts one task on first open, so there is real output to read
+      const first = svc.agent(agentIds[0])!;
+      db.prepare("INSERT INTO messages(id, chat_id, author_type, author_id, kind, body, meta, ts) VALUES(?,?, 'agent', ?, 'text', ?, ?, ?)").run(
+        id("m_"),
+        chatId,
+        first.id,
+        `Hi${who ? " " + who : ""}! I'm ${first.name}, your first agent in ${workspace}. I can look things up, write and plan. ` +
+          `I started a plan for your week below. After that, pick another idea or just type.`,
+        JSON.stringify({ onboarding: true }),
+        now(),
+      );
+      queueFirstTask(db, { chatId, ownerId, taskId: seed.firstTask!, body: firstBody });
+    } else {
+      hello(chatId, agentIds[0], "");
+    }
   } else if (seed.chat !== "") {
     chatId = svc.createChat("group", String(seed.chat || "General").slice(0, 60), ownerId, [
       { type: "user", id: ownerId },
@@ -193,11 +224,20 @@ const EXPORT_TABLES = [
   "agents",
   "agent_keys",
   "agent_past_handles",
+  "agent_instruction_versions",
   "chats",
   "chat_members",
+  "chat_pins",
+  "chat_starters_hidden",
   "messages",
   "message_mentions",
+  "reactions",
+  "files",
   "tasks",
+  "task_comments",
+  "pages",
+  "page_versions",
+  "page_comments",
   "memories",
   "approvals",
   "tool_calls",
@@ -209,8 +249,21 @@ const EXPORT_TABLES = [
   "policies",
   "usage",
   "bridges",
+  "telegram_bots",
+  "telegram_link_codes",
+  "telegram_message_map",
+  "chat_app_links",
+  "chat_app_threads",
+  "mailboxes",
+  "mail_messages",
   "deliveries",
-  "files",
+  "oauth_providers",
+  "user_identities",
+  "logins",
+  "catalog_calls",
+  "setup_cards",
+  "skills",
+  "skill_versions",
 ];
 
 /**
@@ -228,6 +281,11 @@ export async function exportWorkspace(app: App): Promise<{ stream: ReadableStrea
   for (const t of EXPORT_TABLES) {
     let rows = app.db.prepare(`SELECT * FROM ${t}`).all() as any[];
     if (t === "users") rows = rows.map(({ pass_hash: _p, ...r }) => r);
+    if (t === "pages") rows = rows.map(({ share_token_hash: _s, ...r }) => r);
+    if (t === "oauth_providers") rows = rows.map(({ client_secret_enc: _s, ...r }) => ({ ...r, has_secret: !!_s }));
+    if (t === "mailboxes")
+      rows = rows.map(({ password_enc: _p, oauth_tokens_enc: _ot, ...r }) => ({ ...r, has_password: !!_p, has_oauth_tokens: !!_ot }));
+    if (t === "logins") rows = rows.map(({ password_enc: _pw, totp_secret_enc: _ts, ...r }) => ({ ...r, hasTotp: !!_ts }));
     data[t] = rows;
   }
   data.secrets = (app.db.prepare("SELECT id, name, created_at FROM secrets").all() as any[]).map((s) => ({ ...s, value: "(encrypted, not exported)" }));
@@ -239,11 +297,13 @@ export async function exportWorkspace(app: App): Promise<{ stream: ReadableStrea
   const agentsDir = join(app.cfg.dataDir, "agents");
   if (existsSync(agentsDir)) cpSync(agentsDir, join(root, "agents"), { recursive: true, dereference: false, filter: (src) => !/\/node_modules(\/|$)/.test(src) });
   const filesDir = join(app.cfg.dataDir, "files");
-  if (existsSync(filesDir)) cpSync(filesDir, join(root, "files"), { recursive: true });
+  if (existsSync(filesDir)) cpSync(filesDir, join(root, "files"), { recursive: true, dereference: false });
+  const avatarsDir = join(app.cfg.dataDir, "avatars");
+  if (existsSync(avatarsDir)) cpSync(avatarsDir, join(root, "avatars"), { recursive: true, dereference: false });
   writeFileSync(
     join(root, "README.txt"),
-    "RecursicaChat workspace export.\n\nworkspace.json: all chats, messages, tasks, memories, agents, people and settings as JSON.\n" +
-      "circlechat.db: a copy of the SQLite database. Stored keys stay encrypted.\nagents/: each agent's home folder.\nfiles/: the files agents attached, named by id (the files table).\n",
+    "RecursicaChat workspace export.\n\nworkspace.json: all chats, messages, files, tasks, memories, agents, people and settings as JSON.\n" +
+      "circlechat.db: a copy of the SQLite database. Stored keys stay encrypted.\nagents/: each agent's home folder.\nfiles/: uploaded chat files (if any).\navatars/: custom agent pictures (if any).\n",
   );
   const tar = spawn("tar", ["-czf", "-", "-C", dir, "circlechat-export"], { stdio: ["ignore", "pipe", "pipe"] });
   const cleanup = () => rmSync(dir, { recursive: true, force: true });
@@ -261,9 +321,11 @@ export async function exportWorkspace(app: App): Promise<{ stream: ReadableStrea
  */
 export async function eraseWorkspace(app: App): Promise<void> {
   const agentIds = (app.db.prepare("SELECT id FROM agents").all() as any[]).map((r) => r.id as string);
+  await app.browser.shutdown();
   await app.runtime.shutdown();
   for (const b of app.bridges.values()) b.stop();
   app.bridges.clear();
+  await Promise.all([app.push.stop(), app.telegram.stopAll(), app.mailboxes.stopAll()]);
   await app.gateway.closeAll();
   // containers are removed when their process stops; named volumes stay unless removed
   for (const aid of agentIds) {
@@ -283,6 +345,13 @@ export async function eraseWorkspace(app: App): Promise<void> {
   app.db.exec("VACUUM");
   const agentsDir = join(app.cfg.dataDir, "agents");
   if (existsSync(agentsDir)) for (const f of readdirSync(agentsDir)) rmSync(join(agentsDir, f), { recursive: true, force: true });
+  const filesDir = join(app.cfg.dataDir, "files");
+  if (existsSync(filesDir)) for (const f of readdirSync(filesDir)) rmSync(join(filesDir, f), { recursive: true, force: true });
+  const avatarsDir = join(app.cfg.dataDir, "avatars");
+  if (existsSync(avatarsDir)) for (const f of readdirSync(avatarsDir)) rmSync(join(avatarsDir, f), { recursive: true, force: true });
+  const logosDir = join(app.cfg.dataDir, "catalog-logos");
+  if (existsSync(logosDir)) for (const f of readdirSync(logosDir)) rmSync(join(logosDir, f), { recursive: true, force: true });
+  app.push.start();
 }
 
 // ---------------------------------------------------------------- docker bridge listener
@@ -298,6 +367,19 @@ export function resolveListenAddress(spec: string): string | null {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(spec) || spec.includes(":")) return spec;
   const nic = networkInterfaces()[spec];
   return nic?.find((a) => a.family === "IPv4")?.address ?? null;
+}
+
+/**
+ * Where agent containers reach this server. On plain Linux, host.docker.internal is the Docker
+ * bridge, so a server on loopback alone can't be reached and agents never answer. Unless the
+ * operator chose something, open the narrow listener (tools and model proxy only) on that bridge.
+ */
+export function agentListenSpec(o: { listen?: string; agentUrl?: string; host: string; platform?: string }): { spec: string; auto: boolean } {
+  const set = (o.listen ?? "").trim();
+  if (/^(off|0|none)$/i.test(set)) return { spec: "", auto: false };
+  if (set) return { spec: set, auto: false };
+  const loopback = /^(127\.|localhost$|::1$)/.test(o.host);
+  return (o.platform ?? process.platform) === "linux" && loopback && !o.agentUrl ? { spec: "docker0", auto: true } : { spec: "", auto: false };
 }
 
 // ---------------------------------------------------------------- hosted installs
@@ -365,20 +447,48 @@ export function useSsoToken(app: App, tok: string): { userId: string } | { error
   } catch {
     return { error: "already used" };
   }
-  const u = app.db.prepare("SELECT id, role FROM users WHERE email = ?").get(String(p.e ?? "").toLowerCase()) as any;
+  const u = app.db.prepare("SELECT id, role FROM users WHERE email = ? AND left_at IS NULL").get(String(p.e ?? "").toLowerCase()) as any;
   if (!u || u.role !== "owner") return { error: "not the owner" };
   return { userId: u.id };
 }
 
+/** Build a validated control-plane URL confined to `/api/hosted/<instanceId>/`. */
+export function resolveHostingUrl(consoleUrl: string, instanceId: string, path: string): string {
+  const raw = String(path ?? "");
+  if (/[\r\n\x00-\x1f?#\\]/.test(raw)) throw new Error("invalid hosting path");
+  const clean = raw.replace(/^\/+/, "");
+  if (clean) {
+    for (const seg of clean.split("/")) {
+      if (!seg) continue;
+      let decoded = seg;
+      try {
+        decoded = decodeURIComponent(seg);
+      } catch {
+        throw new Error("invalid hosting path");
+      }
+      if (seg === "." || seg === ".." || decoded === "." || decoded === ".." || /[/\\?#\x00-\x1f]/.test(decoded)) {
+        throw new Error("invalid hosting path");
+      }
+    }
+  }
+  const base = new URL(consoleUrl.replace(/\/+$/, ""));
+  const prefix = `${base.pathname.replace(/\/+$/, "")}/api/hosted/${encodeURIComponent(instanceId)}/`;
+  const target = new URL(`${base.origin}${prefix}${clean}`);
+  if (target.origin !== base.origin || !target.pathname.startsWith(prefix)) {
+    throw new Error("invalid hosting path");
+  }
+  return target.toString();
+}
+
 /** Forward a Settings > Hosting call to the control plane, adding the secret server side. */
-export async function hostingFetch(app: App, path: string, init: { method: string; body?: string; contentType?: string }): Promise<Response> {
+export async function hostingFetch(app: App, path: string, init: { method: string; body?: string; contentType?: string; timeoutMs?: number }): Promise<Response> {
   const h = hosting(app);
   if (!h) throw new Error("not a hosted workspace");
-  const clean = path.replace(/^\/+/, "").replace(/\.\.+/g, "");
-  return fetch(`${h.consoleUrl}/api/hosted/${encodeURIComponent(h.instanceId)}/${clean}`, {
+  const targetUrl = resolveHostingUrl(h.consoleUrl, h.instanceId, path);
+  return fetch(targetUrl, {
     method: init.method,
     headers: { authorization: `Bearer ${h.secret}`, ...(init.body ? { "content-type": init.contentType ?? "application/json" } : {}) },
     body: init.body,
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(init.timeoutMs ?? 60_000),
   });
 }

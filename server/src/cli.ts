@@ -73,8 +73,10 @@ if (cmd === "export") {
     app.db.exec(`VACUUM INTO '${join(root, "circlechat.db").replace(/'/g, "''")}'`);
     const agents = join(dataDir, "agents");
     if (existsSync(agents)) cpSync(agents, join(root, "agents"), { recursive: true });
-    const files = join(dataDir, "files"); // the files agents attached (attachfiles.ts)
+    const files = join(dataDir, "files");
     if (existsSync(files)) cpSync(files, join(root, "files"), { recursive: true });
+    const avatars = join(dataDir, "avatars");
+    if (existsSync(avatars)) cpSync(avatars, join(root, "avatars"), { recursive: true });
     const tar = spawn("tar", ["-czf", "-", "-C", root, "."], { stdio: ["ignore", "pipe", "inherit"] });
     await pipeTo(tar.stdout);
   } finally {
@@ -82,7 +84,7 @@ if (cmd === "export") {
   }
 } else if (cmd === "state") {
   const n = (t: string) => (app.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as any).n;
-  process.stdout.write(JSON.stringify({ users: n("users"), agents: n("agents"), workspace: getSetting(app.db, "workspace_name") ?? "" }) + "\n");
+  process.stdout.write(JSON.stringify({ users: n("users WHERE left_at IS NULL"), agents: n("agents"), workspace: getSetting(app.db, "workspace_name") ?? "" }) + "\n");
 } else if (cmd === "set-password-hash") {
   const email = String(process.argv[3] ?? "").toLowerCase();
   const chunks: Buffer[] = [];
@@ -92,7 +94,7 @@ if (cmd === "export") {
     console.error("stdin must be an scrypt hash");
     process.exit(2);
   }
-  const u = app.db.prepare("SELECT id FROM users WHERE email = ?").get(email) as any;
+  const u = app.db.prepare("SELECT id FROM users WHERE email = ? AND left_at IS NULL").get(email) as any;
   if (!u) {
     console.error(`no user ${email}`);
     process.exit(3);

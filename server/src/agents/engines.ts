@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Engine definitions: how to start each CLI agent so it speaks ACP on stdio,
 // either inside its own Docker sandbox or (dev only) as a local process.
-import { mkdirSync, existsSync, lstatSync, unlinkSync, openSync, writeSync, closeSync, chmodSync, constants as FS } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, lstatSync, unlinkSync, openSync, readSync, writeSync, closeSync, chmodSync, fstatSync, constants as FS } from "node:fs";
 import { join, resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { cleanFileName, fileDiskPath } from "../files.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(here, "../../..");
@@ -36,6 +37,8 @@ export interface EngineContext {
   sandbox: "docker" | "local";
   /** agent-wide CircleChat MCP endpoint, for engines that can't take MCP servers per session */
   agentMcpUrl?: string;
+  /** CircleChat's web_search works here, so an engine's own weaker search is switched off */
+  webSearch?: boolean;
 }
 
 export interface EngineDef {
@@ -51,8 +54,16 @@ export interface EngineDef {
   sessionMcp?: boolean;
   /** false: the engine can only call its vendor directly, so it gets the real key instead of the model proxy */
   modelProxy?: boolean;
+  /** a loaded conversation goes on with the model it began with, until it is told another one */
+  keepsModel?: boolean;
   /** Smallest container memory the engine runs in, e.g. "4g". The sandbox_memory setting can raise it, not lower it. */
   minMemory?: string;
+  /** How long a start may take before it counts as failed. Default: DEFAULT_SESSION_OPEN_TIMEOUT_MS (45 s). */
+  openTimeoutMs?: number;
+  /** Did the engine give up in the middle of a turn since `ts`, although it reported a normal end? */
+  gaveUp?(home: string, ts: number): boolean;
+  /** What an agent has to know about running code in the engine's image. */
+  codeNote?: string;
   /** Write any engine config into the agent home, then say how to start it. */
   launch(ctx: EngineContext): LaunchSpec;
 }
@@ -77,7 +88,67 @@ function ensure(dir: string): string {
  * server file; writing through it would overwrite that file. Any link on the way is
  * removed and replaced with a real folder or file, and the final open refuses links.
  */
-export function writeInHome(home: string, path: string, content: string): void {
+export function writeInHome(home: string, path: string, content: string | Uint8Array): void {
+  const fd = openWriteInHome(home, path);
+  try {
+    if (typeof content === "string") writeSync(fd, content);
+    else writeSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * OpenClaw ends a turn like a finished one when the model's answer broke off, for example with a tool call
+ * it could not read. Only its log says so. The log is in the agent's own folder, so nothing but yes or no comes from it.
+ */
+function openclawGaveUp(home: string, ts: number): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(join(home, ".openclaw", "gateway.log"), FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
+    const st = fstatSync(fd);
+    if (!st.isFile()) return false;
+    const size = Math.min(st.size, 256 * 1024);
+    const buf = Buffer.alloc(size);
+    readSync(fd, buf, 0, size, st.size - size);
+    const ends = [...buf.toString("utf8").matchAll(/^(\S+) \[agent\/embedded\] embedded run agent end: .*?\bisError=(true|false)/gm)];
+    const last = ends.at(-1);
+    return !!last && last[2] === "true" && Date.parse(last[1]) >= ts;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Copy a file into an agent's home without following links, streaming in 64 KB chunks. */
+export function copyFileInHome(home: string, destPath: string, srcPath: string): void {
+  const dstFd = openWriteInHome(home, destPath);
+  const srcFd = openSync(srcPath, FS.O_RDONLY);
+  try {
+    const buf = Buffer.allocUnsafe(64 * 1024);
+    for (;;) {
+      const n = readSync(srcFd, buf, 0, buf.length, null);
+      if (n <= 0) break;
+      let off = 0;
+      while (off < n) off += writeSync(dstFd, buf, off, n - off);
+    }
+  } finally {
+    closeSync(srcFd);
+    closeSync(dstFd);
+  }
+}
+
+/** Copy a chat file into the agent's inbox folder for this chat. Returns the path as the agent sees it. */
+export function putInInbox(dataDir: string, agent: { id: string; sandbox: "docker" | "local" }, chatId: string, file: { id: string; name: string }): string {
+  const { home } = agentDirs(dataDir, agent.id);
+  const rel = `inbox/${chatId}/${file.id}-${cleanFileName(file.name)}`;
+  const dest = join(home, rel);
+  copyFileInHome(home, dest, fileDiskPath(dataDir, file.id));
+  return agent.sandbox === "docker" ? `/home/agent/${rel}` : dest;
+}
+
+function openWriteInHome(home: string, path: string): number {
   const rel = relative(home, path);
   if (!rel || rel.startsWith("..") || rel.startsWith(sep)) throw new Error(`refusing to write outside the agent home: ${path}`);
   const parts = rel.split(sep);
@@ -90,12 +161,7 @@ export function writeInHome(home: string, path: string, content: string): void {
   }
   const st = lstatSync(path, { throwIfNoEntry: false });
   if (st && !st.isFile()) unlinkSync(path); // a link (or anything else) where the file should be
-  const fd = openSync(path, FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC | FS.O_NOFOLLOW, 0o600);
-  try {
-    writeSync(fd, content);
-  } finally {
-    closeSync(fd);
-  }
+  return openSync(path, FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC | FS.O_NOFOLLOW, 0o600);
 }
 
 /** Path the engine sees for the agent home: /home/agent in docker, the real folder locally. */
@@ -109,12 +175,20 @@ function openaiBase(p?: ModelProvider): string {
   return (p?.baseUrl ?? "").replace(/\/+$/, "");
 }
 
+/** The launch script of this version, also in an image that was built by an earlier one. */
+function ownLauncher(engine: string, file: string): { command: string; args: string[] } {
+  const path = join(REPO_ROOT, "engines", engine, file);
+  return existsSync(path) ? { command: "sh", args: ["-c", readFileSync(path, "utf8")] } : { command: file, args: [] };
+}
+
 export const ENGINES: EngineDef[] = [
   {
     id: "hermes",
     name: "Hermes Agent",
     vendor: "Nous Research",
     description: "Learns skills, remembers, any model",
+    keepsModel: true,
+    codeNote: "The first python3 here has pytest, pandas, matplotlib and libraries for PDF, Word, Excel and PowerPoint, but no pip. For a project's own packages use Debian's: /usr/bin/python3 -m venv <folder>, then that folder's bin/pip and bin/python. Use Python's zipfile when zip or unzip is missing.",
     image: "circlechat/engine-hermes:latest",
     protocol: "acp",
     providerKinds: ["openai-compatible", "anthropic", "openai"],
@@ -138,6 +212,11 @@ export const ENGINES: EngineDef[] = [
           `  cwd: ${JSON.stringify(workFor(ctx))}`,
           "approvals:",
           "  mode: manual",
+          // Hermes tools that go around CircleChat. connections: its own app sign-in, which waits for a
+          // window that is not here, so the turn hangs (ours is app_connect). session_search and memory:
+          // they see every chat of the agent, so a private chat could come up in a group
+          // (ours are chat_search, remember and recall).
+          `agent:\n  disabled_toolsets: [connections, session_search, memory${ctx.webSearch ? ", web, search" : ""}]`,
           "",
         ]
           .filter(Boolean)
@@ -152,7 +231,7 @@ export const ENGINES: EngineDef[] = [
             : `OPENAI_API_KEY=${p.apiKey}\n`
           : "OPENAI_API_KEY=none\n",
       );
-      if (ctx.sandbox === "docker") return { command: "cc-hermes-acp", args: [], env: { HERMES_HOME: "/var/lib/hermes/home" }, cwd: workFor(ctx), volumes: [{ name: "hermes", target: "/var/lib/hermes" }] };
+      if (ctx.sandbox === "docker") return { ...ownLauncher("hermes", "cc-hermes-acp"), env: { HERMES_HOME: "/var/lib/hermes/home" }, cwd: workFor(ctx), volumes: [{ name: "hermes", target: "/var/lib/hermes" }] };
       return { command: "hermes-acp", args: [], env: { HERMES_HOME: join(homeFor(ctx), ".hermes") }, cwd: workFor(ctx) };
     },
   },
@@ -167,26 +246,30 @@ export const ENGINES: EngineDef[] = [
     defaultModel: "local",
     sessionMcp: false,
     minMemory: "4g", // gateway + worker threads + ACP bridge; 2g gets OOM-killed on the first turn
+    gaveUp: openclawGaveUp,
+    openTimeoutMs: 180_000, // starts its gateway first: 48 s on an idle 2 CPU server, more when other agents start too
     launch(ctx) {
       const oc = join(ctx.home, ".openclaw");
       const p = ctx.provider;
       const model = ctx.model || p?.models[0] || "";
       const cfg: any = {
-        agents: { defaults: { workspace: workFor(ctx), model: { primary: p?.kind === "anthropic" ? `anthropic/${model}` : `circlechat/${model}` } } },
+        // no starter files: they ask for a name, a diary and commits nobody asked for
+        agents: { defaults: { workspace: workFor(ctx), skipBootstrap: true, model: { primary: p?.kind === "anthropic" ? `anthropic/${model}` : `circlechat/${model}` } } },
+        // OpenClaw's own ways to write to people end nowhere here: an answer sent with them was lost. Its timers stop when the agent sleeps.
+        tools: { deny: ["group:messaging", "group:automation", "group:nodes", "ask_user", "sessions_send", "conversations_send", "conversations_turn"] },
         skills: { allowBundled: [] }, // reviewed skills only: nothing from ClawHub unless added
       };
       if (p && p.kind !== "anthropic") {
         cfg.models = {
           providers: {
-            circlechat: { baseUrl: openaiBase(p), apiKey: p.apiKey || "none", api: "openai-completions", timeoutSeconds: 600, models: [{ id: model, name: model, input: ["text"] }] },
+            circlechat: { baseUrl: openaiBase(p), apiKey: p.apiKey || "none", api: "openai-completions", timeoutSeconds: 600, models: [{ id: model, name: model, input: ["text", "image"] }] },
           },
         };
       }
       if (ctx.agentMcpUrl) cfg.mcp = { servers: { circlechat: { url: ctx.agentMcpUrl, transport: "streamable-http", requestTimeoutMs: 24 * 3600 * 1000 } } };
       writeInHome(ctx.home, join(oc, "openclaw.json"), JSON.stringify(cfg, null, 2));
       return {
-        command: "cc-openclaw-acp",
-        args: [],
+        ...(ctx.sandbox === "docker" ? ownLauncher("openclaw", "cc-openclaw-acp") : { command: "cc-openclaw-acp", args: [] }),
         env: {
           OPENCLAW_STATE_DIR: join(homeFor(ctx), ".openclaw"),
           ...(p?.kind === "anthropic" ? { ANTHROPIC_API_KEY: p.apiKey, ...(p.baseUrl ? { ANTHROPIC_BASE_URL: p.baseUrl } : {}) } : {}),
@@ -238,7 +321,12 @@ export const ENGINES: EngineDef[] = [
             npm: "@ai-sdk/openai-compatible",
             name: "CircleChat models",
             options: { baseURL: openaiBase(p), apiKey: p.apiKey || "none" },
-            models: Object.fromEntries((p.models.length ? p.models : [model]).map((m) => [m, { name: m }])),
+            models: Object.fromEntries(
+              (p.models.length ? p.models : [model]).map((m) => [
+                m,
+                { name: m, attachment: true, modalities: { input: ["text", "image"], output: ["text"] } },
+              ]),
+            ),
           },
         };
         cfg.model = `circlechat/${model}`;

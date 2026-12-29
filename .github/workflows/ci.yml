@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx tsc -p server --noEmit
       - run: npm test
       - run: npm run build
@@ -46,7 +46,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx tsc -p web --noEmit
       - run: npm run build
       - run: node --test --test-concurrency=1 e2e/question-once.e2e.ts e2e/question-menus.e2e.ts
@@ -64,6 +64,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node --test --test-concurrency=1 e2e/added-agent.e2e.ts e2e/agent-page.e2e.ts e2e/board-task.e2e.ts e2e/board.e2e.ts e2e/task-comments.e2e.ts e2e/task-questions.e2e.ts

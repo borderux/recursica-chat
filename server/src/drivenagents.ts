@@ -166,7 +166,7 @@ export class DrivenAgents {
       )
       .run(rid, sid, d.agentId, d.chatId, d.fromType, d.fromId, d.text, d.sourceMessageId ?? "", d.hop, d.goalId, t, t);
     this.requests.emit("request", sid, this.request(rid));
-    return { id: rid, agentId: d.agentId, chatId: d.chatId, fromType: d.fromType, fromId: d.fromId, text: d.text, hop: d.hop, goalId: d.goalId, state: "queued", createdAt: t };
+    return { id: rid, agentId: d.agentId, chatId: d.chatId, fromType: d.fromType, fromId: d.fromId, text: d.text, hop: d.hop, goalId: d.goalId, sourceMessageId: d.sourceMessageId ?? "", state: "queued", error: "", createdAt: t };
   }
   request(rid: string): any {
     const r = this.app.db.prepare("SELECT * FROM service_requests WHERE id = ?").get(rid) as any;
@@ -463,7 +463,7 @@ export class DrivenAgents {
         const delivery = agent
           ? svc.deliver({ agentId: agent.id, chatId: chat.id, fromType: "service", fromId: s.id, text, hop: 0, goalId: String(b.goalId ?? "") || id("goal_"), sourceMessageId: message?.id })
           : null;
-        // the turn reads this after it starts, which is always later than this line
+        // the turn waits until this has run before it reads the mark (runDelivery in agents/runtime.ts)
         if (delivery && (b.private || b.fresh))
           db.prepare("INSERT INTO service_instructions(delivery_id, service_id, private, fresh, created_at) VALUES(?,?,?,?,?)").run(delivery.id, s.id, b.private ? 1 : 0, b.fresh ? 1 : 0, now());
         return c.json({ message, delivery: delivery && { ...delivery, private: b.private === true, fresh: b.fresh === true } });
