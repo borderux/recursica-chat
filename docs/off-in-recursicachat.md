@@ -28,6 +28,19 @@ The web app is the one from before too. Upstream's new screens are in the reposi
 its tests for these parts are in `test/off` and `e2e/off`, which aren't run. Other pages in this folder that come
 from CircleChat may describe a part that is off here.
 
+## New, and on
+
+These came with 2.3 and work by themselves, for agents that the server runs itself. An agent that a service drives has
+none of them.
+
+- **Private files stay private.** Before each turn, files from a chat that the readers of this one can't all open are
+  moved out of the agent's folder, and they come back later. For a file from before the update, the server looks for the
+  chat it was sent in. When it finds none, the file stays where it is and can be used in every chat, as before. If the
+  files can't be sorted, the agent gives no answer and the chat says so.
+- **A message's files** are copied into the agent's inbox folder.
+- **A start that failed** is tried once more. **An OpenClaw answer that broke off** goes on once, in the same session.
+- **A chain between agents** ends after five steps, and the chat says so. That is as before, for every agent.
+
 ## Known, and not repaired here
 
 After a sign-out on another device, no new messages arrive on an open page, but what was on it stays until somebody

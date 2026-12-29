@@ -158,5 +158,13 @@
   "GET /api/workspace/export",
   "GET /auth/google/callback",
   "GET /auth/google/start",
-  "GET /sso"
+  "GET /sso",
+  "POST /api/chats/:id/archive",
+  "POST /api/chats/:id/restore",
+  "POST /api/plans/:id/archive",
+  "POST /api/plans/:id/restore",
+  "POST /api/service/tasks/:id/archive",
+  "POST /api/service/tasks/:id/restore",
+  "POST /api/tasks/:id/archive",
+  "POST /api/tasks/:id/restore"
 ]

@@ -94,19 +94,20 @@ test("a driven agent: messages go to its service, the service's messages reach i
     await owner.post(`/api/chats/${dm.id}/messages`, { body: "a direct message" });
     const reqs = await waitFor(() => {
       const got = svcEvents.filter((e) => e.type === "service_request").map((e) => e.request);
-      return got.length >= 3 ? got : null;
-    }, "three requests");
+      return got.length >= 4 ? got : null;
+    }, "four requests");
     assert.deepEqual(
       reqs.map((r: any) => [r.agent, r.chatId, r.from.type, r.text]),
       [
         ["designer", group.id, "user", "@designer a request from a person"],
+        ["designer", group.id, "user", "@writer\n!say @designer over to you"], // it names both
         // the writer's reply names @designer: from another agent, so a request too
         ["designer", group.id, "agent", "@designer over to you"],
         ["designer", dm.id, "user", "a direct message"],
       ],
     );
-    assert.equal(reqs[1].from.handle, "writer");
-    assert.equal(reqs[2].chatKind, "dm");
+    assert.equal(reqs[2].from.handle, "writer");
+    assert.equal(reqs[3].chatKind, "dm");
     assert.ok(reqs[0].messageId, "the request names the chat's message");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM deliveries WHERE agent_id = ?").get(designer.id) as any).n, 0, "the agent got nothing");
     assert.ok(!ownerEvents.some((e) => e.type === "service_request"), "no person's socket gets a request");
@@ -114,11 +115,11 @@ test("a driven agent: messages go to its service, the service's messages reach i
 
     // the request queue, kept in the database
     const pending = await call("GET", "/api/service/requests");
-    assert.equal(pending.json.requests.length, 3);
+    assert.equal(pending.json.requests.length, 4);
     assert.equal((await call("PATCH", `/api/service/requests/${reqs[0].id}`, { state: "taken" })).json.request.state, "taken");
     assert.equal((await call("PATCH", `/api/service/requests/${reqs[0].id}`, { state: "pending" })).status, 409);
     assert.equal((await call("PATCH", `/api/service/requests/${reqs[0].id}`, { state: "done" })).json.request.state, "done");
-    assert.equal((await call("GET", "/api/service/requests")).json.requests.length, 2);
+    assert.equal((await call("GET", "/api/service/requests")).json.requests.length, 3);
     assert.equal((await call("GET", "/api/service/requests/sreq_none")).status, 404);
 
     // scope: the chats the agent is in, and no others

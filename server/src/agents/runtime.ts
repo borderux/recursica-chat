@@ -71,6 +71,8 @@ function plainReason(e: Error): string {
 /** An engine that could not start twice in a row. */
 class StartFailed extends Error {}
 const START_RETRY_MS = 500;
+/** Our own words about a setting (engineModel below, sandboxes.ts): asking again doesn't help. */
+const SETTINGS_PROBLEM = /^the model .+ names the provider "|^this server allows only /;
 
 const AUTO_KINDS = new Set(["read", "search", "think", "fetch", "switch_mode"]);
 const SANDBOX_KINDS = new Set(["edit", "execute", "move", "other"]);
@@ -877,7 +879,9 @@ export class AgentWorker {
           kind: "error",
           body: ANSWER_LATER
             ? `${a.name} could not start, so there is no answer yet. The message is kept. Write again in a minute, or ask an admin to restart ${a.name} in Agents.`
-            : `${a.name} could not start, so there is no answer. Ask again in a minute, or ask an admin to restart ${a.name} in Agents.`,
+            : SETTINGS_PROBLEM.test(why)
+              ? `${a.name} could not start: ${why}` // only a setting helps, so it says which
+              : `${a.name} could not start, so there is no answer. Ask again in a minute, or ask an admin to restart ${a.name} in Agents.`,
           meta: { agentId: a.id, reason: "start_failed" },
         });
     }
@@ -916,6 +920,9 @@ export class AgentWorker {
   }
 
   private async runDelivery(d: Delivery): Promise<"done" | "unhealthy"> {
+    // deliver() starts this at once, and a service marks its instruction as private or fresh right after deliver()
+    // returns (drivenagents.ts). Without this wait the mark is read too early, and a private reply goes to the chat.
+    await Promise.resolve();
     if (this.stopping || this.rt.isShuttingDown) return "done";
     let a: Agent;
     try {

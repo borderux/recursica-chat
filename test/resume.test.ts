@@ -88,7 +88,7 @@ test("model token: the same for an agent at every start, valid only while it run
   assert.ok(!(await valid(second.token)));
 });
 
-test("a conversation goes on after a restart: same key and address, no second briefing, nothing repeated", async () => {
+test("a conversation goes on after a restart: no second briefing, nothing repeated", async () => {
   const w = await world();
   try {
     await w.ask("one");
@@ -96,7 +96,8 @@ test("a conversation goes on after a restart: same key and address, no second br
     assert.match(first.text, /^You are Pip/);
     await w.worker().stop();
     await w.ask("two");
-    assert.deepEqual(w.models[1], w.models[0]);
+    // a new key for each run, as before 2.3 (SAME_MODEL_TOKEN in off.ts)
+    assert.notEqual(w.models[1].apiKey, w.models[0].apiKey);
     assert.match(w.models[0].apiKey, /^ccm_[\w-]{40,}$/);
     const again = w.asked();
     assert.deepEqual(again.map((x) => [x.method, x.session]), [["session/load", first.session], ["session/prompt", first.session]]);

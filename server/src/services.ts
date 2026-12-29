@@ -1207,8 +1207,8 @@ export class Services {
       const taken = this.divert(d);
       if (taken) return taken;
     }
-    // An agent's own message starts no work in another agent (off.ts). An agent that a service drives was
-    // handled above: its service decides, with the rule that a person approves work.
+    // An agent may start another one for work a person asked for, but this server can't see that request, so by
+    // itself it wakes nobody (off.ts). An agent that a service drives was handled above: its service decides.
     if (d.fromType === "agent" && !AGENTS_START_AGENTS) return null;
     const did = id("d_");
     try {

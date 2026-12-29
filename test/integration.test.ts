@@ -227,11 +227,13 @@ test("sandbox permission requests become approvals unless the agent may act alon
   const ap2 = await waitFor(async () => (await c.get("/api/approvals?state=pending")).json.approvals.find((a: any) => a.agentId === strict.id), "second acp approval");
   await c.post(`/api/approvals/${ap2.id}/decide`, { decision: "deny" });
   assert.equal((await agentReply(c, chat.id, strict.id, m.ts)).body, "permission: no");
-  // fully autonomous agents don't ask
-  const free = await mockAgent(c, "free", { autonomy: "auto" });
-  const chat2 = await dm(free.id);
-  m = await say(chat2.id, "!permission");
-  assert.equal((await agentReply(c, chat2.id, free.id, m.ts)).body, "permission: yes");
+  // "fully on its own" is off (off.ts): no new agent gets it, and one that has it from before asks too
+  assert.equal((await c.post("/api/agents", { name: "Free", handle: "free", engine: "mock", sandbox: "local", autonomy: "auto" })).status, 400);
+  h.app.db.prepare("UPDATE agents SET autonomy = 'auto' WHERE id = ?").run(strict.id);
+  m = await say(chat.id, "!permission");
+  const ap3 = await waitFor(async () => (await c.get("/api/approvals?state=pending")).json.approvals.find((a: any) => a.agentId === strict.id), "third acp approval");
+  await c.post(`/api/approvals/${ap3.id}/decide`, { decision: "deny" });
+  assert.equal((await agentReply(c, chat.id, strict.id, m.ts)).body, "permission: no");
 });
 
 test("triggers: signed webhooks, filters, templates, schedules, replay", async () => {
@@ -401,9 +403,8 @@ test("engines with tools wired at launch get the right chat context", async () =
 
 test("API gaps: read state, waiting status, task privacy, password change, connection edit, bridge removal", async () => {
   // agents-only chats can be marked read by any viewer
-  const chats = (await c.get("/api/chats")).json.chats;
-  const ac = chats.find((x: any) => x.kind === "agents");
-  assert.ok(ac);
+  // (the tool that opens such a chat is off, so the test makes one)
+  const ac = { id: h.app.svc.agentsChat(pip.id, wren.id) };
   await c.post(`/api/chats/${ac.id}/read`);
   assert.equal((await c.get("/api/chats")).json.chats.find((x: any) => x.id === ac.id).unread, 0);
   // a gateway approval shows the agent as waiting

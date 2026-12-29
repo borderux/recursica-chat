@@ -77,7 +77,6 @@ import {
   type FileTypeBucket,
   type SortDir,
 } from "./files.ts";
-import { isStopWord } from "./agents/answer.ts";
 import { APP_CATALOG, preset, presetConfig, checkPreset, isOAuthAppPreset, describeGrantedScopes } from "./apps.ts";
 import { AGENT_TEMPLATES, templateById } from "./templates.ts";
 import { requestIsHttps, requestOrigin, exportWorkspace, eraseWorkspace, hosting, useSsoToken, hostingFetch } from "./hosting.ts";

@@ -62,7 +62,7 @@ test("an agent gets only its own few tools, and can't call another by name", asy
   const h = await startApp();
   try {
     const owner = await setupOwner(h);
-    const designer = await mockAgent(owner, "designer", { autonomy: "auto" });
+    const designer = await mockAgent(owner, "designer");
     const chat = (await owner.post("/api/chats", { dmAgent: designer.id })).json.chat;
     const ctx = { agent: h.app.svc.agent(designer.id)!, chatId: chat.id, requester: { type: "user", id: "" } };
     const extra = ((h.app.gateway as any).extraCore as { name: string }[]).map((t) => t.name);

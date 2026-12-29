@@ -23,9 +23,12 @@ function fill(db: DatabaseSync, tables: string[], tag: string): string[] {
     const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE name = ?").get(t) as any).sql as string;
     const cols = columnsOf(db, t).filter((c) => c.pk || (c.notnull && c.dflt_value === null));
     if (!cols.length) continue;
+    const single = /CHECK\s*\(\s*id\s*=\s*1\s*\)/i.test(sql); // a table of one row
+    if (single && counts(db, [t])[t]) continue;
     const value = (c: any) => {
       const check = new RegExp(`\\b${c.name}\\b[^,]*?CHECK\\s*\\(\\s*${c.name}\\s+IN\\s*\\(\\s*'([^']*)'`, "i").exec(sql);
       if (check) return check[1];
+      if (single && c.name === "id") return 1;
       return /INT|REAL|NUM/i.test(c.type) ? tag.length : `${tag}_${c.name}`;
     };
     db.prepare(`INSERT INTO "${t}"(${cols.map((c) => `"${c.name}"`).join(", ")}) VALUES(${cols.map(() => "?").join(", ")})`).run(...cols.map(value));

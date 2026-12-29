@@ -19,7 +19,7 @@ async function person(h: Harness, owner: Client, name: string, role: string) {
 }
 async function listen(h: Harness, c: Client) {
   const events: any[] = [];
-  const ws = new WebSocket(`${h.url.replace("http", "ws")}/ws`, { headers: { cookie: c.cookie } });
+  const ws = new WebSocket(`${h.url.replace("http", "ws")}/ws`, { headers: { cookie: c.cookie, origin: h.url } });
   await new Promise<void>((resolve, reject) => {
     ws.on("message", (d) => {
       const e = JSON.parse(String(d));

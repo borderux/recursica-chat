@@ -81,12 +81,12 @@ function toolsOff(h: Harness): string[] {
   return [...names].filter((n) => toolOff(n) && !ours.includes(n) && !n.startsWith("github_"));
 }
 
-/** The server with an owner, an agent that may work on its own, and a chat with it. */
+/** The server with an owner, an agent, and a chat with it. */
 async function withAgent(run: (x: { h: Harness; owner: Client; agent: any; chat: any }) => Promise<void>, opts: Parameters<typeof startApp>[0] = {}): Promise<void> {
   const h = await startApp(opts);
   try {
     const owner = await setupOwner(h);
-    const agent = await mockAgent(owner, "designer", { autonomy: "auto" });
+    const agent = await mockAgent(owner, "designer");
     const chat = (await owner.post("/api/chats", { dmAgent: agent.id })).json.chat;
     await run({ h, owner, agent, chat });
   } finally {
