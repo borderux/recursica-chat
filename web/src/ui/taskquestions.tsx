@@ -37,7 +37,7 @@ export function QuestionMark({ t }: { t: Task }) {
 /**
  * What was decided, who chose it and when, and that the agent goes on: "The brief is approved. Person A
  * chose this, today at 8:44 PM. Designer is on it." Shown while the answer that moved the task on from
- * Needs you stands (Task.answered).
+ * Needs input stands (Task.answered). A task that is only a question has no work to go on with.
  */
 export function AnsweredLine({ t, agentName, className }: { t: Task; agentName?: string; className: string }) {
   const nameOf = usePersonName();
@@ -48,7 +48,7 @@ export function AnsweredLine({ t, agentName, className }: { t: Task; agentName?:
     <div className={className} data-answered={t.id}>
       <Icon n="check" size="sm" />
       <span>
-        {lead}, <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />. {agentName ? `${agentName} is on it.` : "The agent is on it."}
+        {lead}, <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />.{t.asks ? "" : agentName ? ` ${agentName} is on it.` : " The agent is on it."}
       </span>
     </div>
   );

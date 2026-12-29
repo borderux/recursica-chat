@@ -208,7 +208,7 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
       <RailFrame>
         <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>
         {item("chats", "chat", "Chats", "/chats", unread)}
-        {item("needs", "inbox", "Needs you", NEEDS_YOU_BOARD, needsYou)}
+        {item("needs", "inbox", "Needs input", NEEDS_YOU_BOARD, needsYou)}
         {item("tasks", "board", "Tasks", "/tasks")}
         {item("board", "layers", "Board", "/board")}
         {item("memory", "memory", "Memory", "/memory")}

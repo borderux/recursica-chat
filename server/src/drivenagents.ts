@@ -62,12 +62,14 @@ import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
 import { heldStatus } from "./taskwaiting.ts";
-import { registerServiceTaskComments } from "./taskcomments.ts";
+import { markWork } from "./questioncards.ts";
+import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServicePages } from "./pdfpages.ts";
+import { registerServiceMessageButtons } from "./messagebuttons.ts";
 import { registerServiceTyping } from "./servicetyping.ts";
 import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
@@ -363,6 +365,8 @@ export class DrivenAgents {
         }
         if (b.status !== undefined && b.status !== "needs_you") endStop(db, t.id); // its agent goes on, even where a question holds it at Needs you
         let task = Object.keys(patch).length || progress === undefined ? svc.updateTask(t.id, patch) : t;
+        // progress on its own while it's in progress: the task is work, not only a question (questioncards.ts)
+        if (progress && b.status === undefined && t.status === "working") markWork(db, t.id);
         if (progress !== undefined) task = svc.setTaskProgress(t.id, progress);
         return c.json({ task });
       }),
@@ -482,6 +486,8 @@ export class DrivenAgents {
     registerServiceAgentVoice(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled, chatIds: (sid) => this.chatIds(sid) });
     // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
+    // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
+    registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
     registerServiceTyping(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceRemoveFile(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 
@@ -545,6 +551,11 @@ export class DrivenAgents {
     );
   }
 
+  /** A person pressed a button under a message of an agent this service drives (messagebuttons.ts): told on its socket alone. */
+  buttonPressed(sid: string, state: object): void {
+    this.requests.emit("press", sid, state);
+  }
+
   // ---------------------------------------------------------------- the service's socket
   /** Handles an upgrade to /ws/service. Returns false for any other path. */
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
@@ -568,6 +579,8 @@ export class DrivenAgents {
     this.requests.on("request", onRequest);
     const onReply = (sid: string, reply: unknown) => sid === s.id && send({ type: "service_reply", reply });
     this.requests.on("reply", onReply);
+    const onPress = (sid: string, state: object) => sid === s.id && send({ type: "button_pressed", ...state });
+    this.requests.on("press", onPress);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
       const ids = this.chatIds(s.id);
@@ -578,7 +591,8 @@ export class DrivenAgents {
       }
       if (!eventVisible(e, { userId: "", isAdmin: false, seesChat: sees })) return;
       // a person's comment carries their verified domain and work roles, for services only (verifieddomain.ts, workroles.ts)
-      send(e.type === "task_comment" ? { ...e, comment: rolesForService(this.app.db, forService(this.app.db, e.comment as any)) } : e);
+      // and a question in the words it was asked in (questioncards.ts)
+      send(e.type === "task_comment" ? { ...e, comment: rolesForService(this.app.db, forService(this.app.db, asAsked(this.app.db, e.comment as any))) } : e);
     });
     // a token that is replaced or revoked closes the socket within a minute
     const check = setInterval(() => {
@@ -590,6 +604,7 @@ export class DrivenAgents {
       off();
       this.requests.off("request", onRequest);
       this.requests.off("reply", onReply);
+      this.requests.off("press", onPress);
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });

@@ -31,10 +31,13 @@ const wordsOf = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}
 /** Whether the text holds the name as whole words. */
 export const holdsName = (text: string, name: string): boolean => !!name && wordsOf(name).test(text);
 
+/** The text with each whole-word `from` as `to`, however long. */
+export const swapWords = (text: string, from: string, to: string): string => (!from || from === to ? text : text.replace(wordsOf(from), () => to));
+
 /** The text with each whole-word `from` as `to`, at most MAX_PLAN_TEXT characters. */
 export function swapName(text: string, from: string, to: string): string {
   if (!from || from === to) return text;
-  const out = text.replace(wordsOf(from), () => to);
+  const out = swapWords(text, from, to);
   return out.length > MAX_PLAN_TEXT ? `${out.slice(0, MAX_PLAN_TEXT - 1).trimEnd()}…` : out;
 }
 

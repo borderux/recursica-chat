@@ -97,6 +97,7 @@ import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
+import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
 
 export const MAX_COMMENT = 4000;
@@ -173,6 +174,9 @@ export interface TaskComment {
   picture?: Picture;
   /** On a question answered from a dropdown (questionpick.ts): its answer then carries `choices`. */
   pick?: QuestionPick;
+  /** On a question: a button that opens what it's about, and whether the task is only this question, when the agent said (questioncards.ts). */
+  link?: QuestionLink;
+  alone?: boolean;
 }
 
 const ready = new WeakSet<object>();
@@ -301,16 +305,23 @@ function authorHandle(db: DB, type: string, aid: string): string {
 
 const authorOf = (db: DB, type: string, aid: string): Author => ({ type: type as Author["type"], id: aid, name: authorName(db, type, aid), handle: authorHandle(db, type, aid) });
 
-/** A comment row as JSON. `answerRow` is a question's answer row, if it has one (deleted or not). */
-function toJson(db: DB, r: any, answerRow?: any): TaskComment {
+/**
+ * A comment row as JSON. `answerRow` is a question's answer row, if it has one (deleted or not). `asked`:
+ * the question in the words it was asked in, for services; else with the names as they are now
+ * (questioncards.ts).
+ */
+function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
   const deleted = r.deleted_at !== null && r.deleted_at !== undefined;
-  const choices = deleted ? null : storedChoices(r.choices);
+  const stored = deleted ? null : storedChoices(r.choices);
+  const kept = keptOf(stored);
+  const now = asked ? {} : kept;
+  const choices = namedChoices(bareChoices(stored), now);
   const handles = deleted ? [] : mentions(r.body);
   return {
     id: r.id,
     taskId: r.task_id,
     author: authorOf(db, r.author_type, r.author_id),
-    body: deleted ? "" : r.body,
+    body: deleted ? "" : named(r.body, now),
     ...(handles.length ? { mentioned: mentionedInComment(db, r.mentions, handles, r.created_at) } : {}),
     createdAt: r.created_at,
     deleted,
@@ -319,29 +330,34 @@ function toJson(db: DB, r: any, answerRow?: any): TaskComment {
     choice: r.choice ?? null,
     answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, ...(answerRow.picks ? { choices: storedPicks(answerRow.picks) } : {}), at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
-    ...(choices && r.title ? { title: r.title } : {}),
+    ...(choices && r.title ? { title: named(r.title, now) } : {}),
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
-    ...(choices && r.details ? { details: r.details } : {}),
+    ...(choices && r.details ? { details: named(r.details, now) } : {}),
     ...(choices ? trainingField(r.training) : {}),
     ...(choices ? seriesFields(r) : {}),
     ...(choices && r.pick ? { pick: storedPick(r.pick) } : {}),
+    ...(kept.link ? { link: kept.link } : {}),
+    ...(kept.alone === undefined ? {} : { alone: kept.alone }),
   };
 }
 
 const answerRowOf = (db: DB, questionId: string) => db.prepare("SELECT * FROM task_comments WHERE answer_to = ?").get(questionId) as any;
 
 /** One comment as JSON, with its answer if it's a question. */
-function commentById(db: DB, commentId: string): TaskComment {
+function commentById(db: DB, commentId: string, asked = false): TaskComment {
   const r = db.prepare("SELECT * FROM task_comments WHERE id = ?").get(commentId) as any;
-  return toJson(db, r, r.choices ? answerRowOf(db, r.id) : undefined);
+  return toJson(db, r, r.choices ? answerRowOf(db, r.id) : undefined, asked);
 }
 
+/** A comment as its service gets it: a question in the words it was asked in (questioncards.ts). */
+export const asAsked = <C extends { id: string; choices?: unknown }>(db: DB, c: C): C => (c?.choices ? (commentById(db, c.id, true) as unknown as C) : c);
+
 /** A task's comments, oldest first, deleted ones included (with no body); a question with its answer. */
-export function commentsOf(db: DB, taskId: string): TaskComment[] {
+export function commentsOf(db: DB, taskId: string, asked = false): TaskComment[] {
   table(db);
   const rows = db.prepare("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at, rowid").all(taskId) as any[];
   const answers = new Map(rows.filter((r) => r.answer_to).map((r) => [r.answer_to, r]));
-  return rows.map((r) => toJson(db, r, answers.get(r.id)));
+  return rows.map((r) => toJson(db, r, answers.get(r.id), asked));
 }
 
 /** How many of those ask for an approval, with a choice whose value is "approve": the task JSON's openApprovals. */
@@ -376,32 +392,32 @@ export function openQuestionsOf(db: DB, taskId: string): number {
 export function openQuestionOf(db: DB, taskId: string): { id: string; title?: string; roles: string[] } | null {
   table(db);
   const q = db
-    .prepare("SELECT id, title, work_roles FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
+    .prepare("SELECT id, title, work_roles, choices FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
     .get(taskId) as any;
   if (!q) return null;
-  return { id: q.id, ...(q.title ? { title: q.title } : {}), roles: shownRoles(workRolesOf(db), questionRoles(db, q.work_roles)) };
+  return { id: q.id, ...(q.title ? { title: named(q.title, keptOf(storedChoices(q.choices))) } : {}), roles: shownRoles(workRolesOf(db), questionRoles(db, q.work_roles)) };
 }
 
-/** How many of a task's comments aren't deleted: the task JSON's commentCount. Questions and their answers aren't comments to people, so they don't count. */
-/** The answer to the task's latest question, by a person, if it has one: who, the value chosen, when (taskfinished.ts). */
+/** The answer to the task's latest question, by a person: who, the value chosen, when (taskfinished.ts). Null while that question has none, whatever an earlier one has. */
 export function lastAnswerOf(db: DB, taskId: string): { userId: string; choice: string; at: number } | null {
   table(db);
   const a = db
     .prepare(
-      "SELECT a.author_id, a.choice, a.created_at FROM task_comments q JOIN task_comments a ON a.answer_to = q.id " +
-        "WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND a.author_type = 'user' ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1",
+      "SELECT a.author_id, a.choice, a.created_at FROM task_comments a WHERE a.author_type = 'user' AND a.answer_to = " +
+        "(SELECT q.id FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1)",
     )
     .get(taskId) as any;
   return a ? { userId: a.author_id, choice: a.choice ?? "", at: a.created_at } : null;
 }
 
+/** How many of a task's comments aren't deleted: the task JSON's commentCount. Questions and their answers aren't comments to people, so they don't count. */
 export function commentCountOf(db: DB, taskId: string): number {
   table(db);
   return (db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND deleted_at IS NULL AND choices IS NULL AND answer_to IS NULL").get(taskId) as any).n;
 }
 
 /** Sends task_comment for each comment, in order, then task; returns the first comment. */
-function announce(app: App, taskId: string, ...commentIds: string[]): TaskComment {
+export function announce(app: App, taskId: string, ...commentIds: string[]): TaskComment {
   const task = app.svc.task(taskId);
   const comments = commentIds.map((cid) => commentById(app.db, cid));
   for (const comment of comments) app.svc.bus.emitEvent({ type: "task_comment", chatId: task.chatId, taskId, comment });
@@ -414,7 +430,7 @@ function announce(app: App, taskId: string, ...commentIds: string[]): TaskCommen
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
@@ -427,16 +443,22 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const details = parseQuestionDetails(card.details);
   if (!choices && (title !== undefined || card.ownAnswer === true || details !== undefined)) throw new CommentRefusal(400, "title, ownAnswer and details are for a question, with choices");
   const training = parseTraining(card.training, !!choices);
-  if (!app.svc.task(taskId)) throw new CommentRefusal(404, "no such task");
+  const link = parseLink(card.link, !!choices);
+  const alone = parseAlone(card.alone, !!choices);
+  const task = app.svc.task(taskId);
+  if (!task) throw new CommentRefusal(404, "no such task");
   const series = parseSeries(card.series, !!choices);
   const picture = parsePicture(app.db, taskId, card.picture, !!choices);
   oneAtATime(app.db, taskId, series);
+  const work = choices ? workBefore(app.db, task) : undefined;
+  const names = choices ? namesAtStart(app.db, task.planId, { title, body, details }, choices) : undefined;
   const cid = id("tcm_");
   app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture, pick) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(choices) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
-  if (choices) holdForQuestion(app, taskId);
+  // its plan card hears of the question too: a task that is only a question isn't drawn as a list
+  if (choices && !holdForQuestion(app, taskId) && task.planId) app.svc.refreshPlanCard(task.planId);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
   if (noteFor) moveOnAnswer(app, taskId, noteFor, at);
@@ -448,9 +470,11 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
  * the choice's label. The caller has checked the person sees the task. Sends task_comment for the
  * answer and for the question, then task. When no other question waits, a task at Needs you goes to
  * Working at once (taskanswered.ts), unless the choice waits for a note. No agent wakes. A question with
- * a pick takes `rawChoices`, and one marked `again` a new answer after the first (questionpick.ts).
+ * a pick takes `rawChoices`. A choice that waits for a note may bring it along, `rawNote`: it goes on the
+ * task as the person's comment right after the answer, as if they had written it there. A question
+ * marked `again` takes a new answer after the first (questionpick.ts).
  */
-export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown, rawTrains?: unknown, rawChoices?: unknown): TaskComment {
+export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown, rawTrains?: unknown, rawChoices?: unknown, rawNote?: unknown): TaskComment {
   table(app.db);
   const db = app.db;
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ?").get(questionId, taskId) as any;
@@ -475,6 +499,9 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const text = own ? parseCommentBody(rawText) : "";
   const picked = own ? { value: OWN, label: text } : all ? { value: all[0].value, label: joined(all.map((c) => c.label)) } : menuAnswer(choices.find((c) => c.value === rawChoice));
   if (!picked) throw new CommentRefusal(400, `choice must be one of: ${choices.map((c) => c.value).join(", ")}`);
+  // the note the choice waits for, from the same field: checked before anything is stored
+  if (rawNote !== undefined && !("note" in picked && picked.note)) throw new CommentRefusal(400, "That choice doesn't take a note");
+  const note = rawNote === undefined ? undefined : parseCommentBody(rawNote);
   // a file choice: the person's uploads on this task (designfiles.ts)
   const isFile = "file" in picked && picked.file === true;
   if (!isFile && rawFiles !== undefined) throw new CommentRefusal(400, "That choice doesn't take files");
@@ -519,6 +546,8 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts) or the next question of its series comes (questionseries.ts)
   // a changed answer moves nothing: the task didn't wait for it
   if (!prior && !("note" in picked && picked.note) && !moreToCome(q.series, picked) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
+  // the note goes out before the answer, so no page asks for it in between; it still stands after the answer
+  if (note !== undefined) addComment(app, taskId, { type: "user", id: userId }, note, at + 1);
   return announce(app, taskId, cid, questionId);
 }
 
@@ -622,7 +651,7 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
     return answer(c, () => {
       const u = c.get("user");
       const t = visibleTask(u, c.req.param("id"));
-      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files"), fieldOf(b, "trains"), fieldOf(b, "choices")) }, 201);
+      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files"), fieldOf(b, "trains"), fieldOf(b, "choices"), fieldOf(b, "note")) }, 201);
     });
   });
 }
@@ -647,7 +676,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
   api.get("/api/service/tasks/:id/comments", (c) =>
     answer(c, () => {
       const t = serviceTask(me(c), c.req.param("id"));
-      return c.json({ comments: commentsOf(db, t.id).map(seen) });
+      return c.json({ comments: commentsOf(db, t.id, true).map(seen) });
     }),
   );
   api.post("/api/service/tasks/:id/comments", async (c) => {
@@ -659,8 +688,8 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick") };
-      return c.json({ comment: seen(addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card)) }, 201);
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone") };
+      return c.json({ comment: seen(asAsked(db, addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card))) }, 201);
     });
   });
 }

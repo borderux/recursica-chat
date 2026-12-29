@@ -33,6 +33,7 @@ import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
 import { askToName, namingTables, startMessage, type StartMessage } from "./plangroupnaming.ts";
 import { groupTitleTables, joinWithGroupName, renameInTitles } from "./plangrouptitles.ts";
+import { renameInQuestions } from "./questioncards.ts";
 
 export const MAX_GROUP_KEY = 120;
 export const MAX_GROUP_NAME = 200;
@@ -130,9 +131,12 @@ export function joinGroup(app: App, checked: { req: GroupRequest; start?: StartM
 
 /** A new name for a group; each chat of its plans hears of it. */
 export function renameGroup(app: App, gid: string, name: string): PlanGroup | undefined {
+  const was = groupById(app.db, gid)?.name ?? "";
   app.db.prepare("UPDATE plan_groups SET name = ? WHERE id = ?").run(name, gid);
   // titles that hold its name follow it (plangrouptitles.ts)
   renameInTitles(app, gid, name);
+  // and so do the questions on its plans' tasks (questioncards.ts)
+  renameInQuestions(app, gid, was, name);
   const chats = app.db.prepare("SELECT DISTINCT chat_id FROM plan_group_plans WHERE group_id = ?").all(gid) as any[];
   for (const r of chats) app.bus.emitEvent({ type: "plan_group", chatId: r.chat_id, groupId: gid });
   return groupById(app.db, gid);

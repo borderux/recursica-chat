@@ -585,6 +585,8 @@ export interface Task {
   openApprovals?: number;
   /** The question that waits first: its title, and the roles that may answer it as people see them (none: anyone). */
   openQuestion?: { id: string; title?: string; roles: string[] } | null;
+  /** It is only a question, no piece of work (server/src/questioncards.ts). */
+  asks?: true;
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
   answered?: { by: { type: "user"; id: string; name: string }; label: string; at: number; question?: string; decided?: string; own?: true } | null;
   /** Once it's done or cancelled: who finished it, how (done, cancelled, approved, answered) and when (server/src/taskfinished.ts). */
@@ -634,6 +636,8 @@ export interface TaskComment {
   picture?: { file: string; alt: string; spot?: { x: number; y: number; w: number; h: number } };
   /** On a question answered from a dropdown: more than one, the choice that goes with no other, and whether its answer can be changed (server/src/questionpick.ts). */
   pick?: { many?: true; none?: string; again?: true };
+  /** On a question: the button that opens what it's about (server/src/questioncards.ts). */
+  link?: { label: string; url: string };
 }
 export interface Memory {
   id: string;

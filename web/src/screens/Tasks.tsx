@@ -15,7 +15,7 @@ import { personMoves, statusChoices } from "../taskrules.ts";
 import { planWord } from "../planword.ts";
 
 const SECTIONS: [string, Task["status"][]][] = [
-  ["Needs you", ["needs_you"]],
+  ["Needs input", ["needs_you"]],
   ["In progress", ["working", "checking"]],
   ["To do", ["todo"]],
   ["Done", ["done"]],
@@ -175,7 +175,7 @@ export function TasksScreen({ chatId }: { chatId?: string }) {
                               <TaskSettings t={t} />
                             </span>
                             <span className="who">
-                              {t.status === "needs_you" && <span className="status waiting">Needs you</span>}
+                              {t.status === "needs_you" && <span className="status waiting">Needs input</span>}
                               {t.status === "checking" && <span className="status working">Checking</span>}
                               <select
                                 className="input sm"
