@@ -6,6 +6,7 @@
 //   A title that isn't a question joins with ": ".
 // - an answer in the person's own words: 'Person A answered "Save the order?" in their own words:
 //   "Only for large orders.", <when>.'
+import { saidLine } from "./choiceinputs.ts";
 import { choiceText } from "./questionmenus.ts";
 import { joined } from "./questionpick.ts";
 
@@ -55,12 +56,14 @@ export function chosenLine(p: AnswerParts, name: string): string {
 }
 
 /** A question's parts for its answered line; null while it has no answer. */
-export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string }[] | null; answer?: { choice: string; choices?: string[]; text?: string } | null }): AnswerParts | null {
+export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string; said?: string }[] | null; answer?: { choice: string; choices?: string[]; given?: { label: string }; text?: string } | null }): AnswerParts | null {
   const a = q.answer;
   if (!a) return null;
   if (a.choice === "own") return { question: questionLine(q), label: "", own: true, text: a.text };
   // picked from a dropdown, one or more: every label (questionpick.ts)
   if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);
+  // with what came from the card's list or field, the line says it (choiceinputs.ts)
+  if (c?.said && a.given) return { question: questionLine(q), label: saidLine(c.said, a.given) };
   return { question: questionLine(q), label: c ? choiceText(c) : a.choice, decided: c?.decided };
 }

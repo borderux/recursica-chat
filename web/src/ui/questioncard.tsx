@@ -4,11 +4,13 @@
 // - its title, about the question itself, and the question; in the question's window, whose title already
 //   says it (`shown`), the title is said once, there, and the box starts with what else there is to say;
 // - a named button that opens the thing it's about in a new tab (`link`, server/src/questioncards.ts);
-// - its options as a table: on the left a button that carries the option's own name, a "Recommended"
+// - its options as buttons in a row (ui/questionbuttons.tsx), or, when one has something to say beside it,
+//   as a table: on the left a button that carries the option's own name, a "Recommended"
 //   badge on the one the agent recommends (its reason in a tooltip, on hover, on focus and on a tap, read
 //   out by screen readers); on the right what the option leads to;
 // - under them the one text field, for a change to ask for or an answer in the person's own words
 //   (answerfield.ts, ui/answerfield.tsx): an option that waits for words is answered with them, at once;
+// - an option that needs one more thing opens a list or a short field under the options (ui/choiceinput.tsx);
 // - an option that takes files (`file`, such as "Upload a theme export"): its button opens a file picker for
 //   one zip, or .json and .css files. Choosing them uploads them to the task and answers with them;
 //   the server's reason, if it refuses, shows in the row;
@@ -47,6 +49,8 @@ import { questionHeading, textUnderTitle, wholeTitle } from "../questionsaid.ts"
 import { answerField, buttonChoices, fieldAnswer, turn } from "../answerfield.ts";
 import { boardUrl, NO_FILTERS } from "../board.ts";
 import { AnswerFieldForm } from "./answerfield.tsx";
+import { asksMore } from "../choiceinputs.ts";
+import { ChoiceInput } from "./choiceinput.tsx";
 import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
@@ -98,7 +102,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const [picking, setPicking] = useState("");
   // whether the answer trains the agent, where the question asks: checked by default
   const [trains, setTrains] = useState(true);
-  const answer = (body: { choice: string; files?: string[]; note?: string } | { text: string }, files?: AnswerFile[]) => {
+  const answer = (body: { choice: string; files?: string[]; note?: string; value?: string } | { text: string }, files?: AnswerFile[], given?: { value: string; label: string }) => {
     if (busy || ans) return;
     setBusy(true);
     return api
@@ -106,7 +110,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       .then((r) => {
         onAnswered(r.comment);
         // the question's own event follows over the socket; show the answer now
-        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...(files ? { files } : {}), ...(q.training ? { trains } : {}) } });
+        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...(files ? { files } : {}), ...(given ? { given } : {}), ...(q.training ? { trains } : {}) } });
         if ("note" in body) reload(); // the words went on the task as their own comment
       })
       .catch((e) => {
@@ -136,8 +140,9 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
     setBusy(false);
     await answer({ choice, files: up.files.map((f) => f.id) }, up.files.map((f) => ({ ...f, sha256: "" })));
   };
-  /** A choice's button: it answers at once, or turns the text field to a choice that waits for words. */
-  const take = (choice: string) => (choices.find((c) => c.value === choice)?.note ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
+  /** A choice's button: it answers at once, turns the text field to a choice that waits for words, or opens what the choice asks for. */
+  const waits = (c?: (typeof choices)[number]) => !!c?.note || asksMore(c);
+  const take = (choice: string) => (waits(choices.find((c) => c.value === choice)) ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
   const live = !ans && can && !closed;
   const over = !ans && closed;
   const who = whoMayAnswer(q.workRoles);
@@ -146,11 +151,18 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const heading = questionHeading(q);
   const said = !!heading && shown.includes(heading);
   const text = textUnderTitle(q.title || (said ? heading : ""), q.body); // the question once, not in its title and again under it
-  const field = live ? answerField(q, turned) : null;
+  const more = live ? choices.find((c) => c.value === turned && asksMore(c)) : undefined;
+  // one field at a time
+  const field = live && !more ? answerField(q, turned) : null;
+  const card = useRef<HTMLElement>(null);
+  const closeMore = () => {
+    card.current?.querySelector<HTMLElement>(`button[data-choice="${turned}"]`)?.focus();
+    setTurned("");
+  };
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
-    <section className={ans || over ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
+    <section ref={card} className={ans || over ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
       {!ans && step && <div className="q-step" data-question-step={step}>{step}</div>}
       {!ans && !said && <div className="q-title">{wholeTitle(q) || `${name} needs input`}</div>}
       {!ans && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
@@ -187,6 +199,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
                         data-choice={c.value}
                         disabled={busy}
                         aria-pressed={c.note ? turned === c.value : undefined}
+                        aria-expanded={asksMore(c) ? turned === c.value : undefined}
                         onClick={() => {
                           if (!c.file) return take(c.value);
                           setPicking(c.value);
@@ -215,6 +228,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           </tbody>
         </table>
       )}
+      {more && <ChoiceInput key={more.value} c={more} busy={busy} onSend={(given) => void answer({ choice: more.value, value: given.value }, undefined, given)} onClose={closeMore} />}
       {field && <AnswerFieldForm field={field} turned={!!turned} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
       {live && choices.some((c) => c.file) && (
         <input
