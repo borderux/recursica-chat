@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import { startApp, setupOwner, mockAgent, agentReply, Client } from "./helpers.ts";
-import { requestIsHttps, requestHost, applySeedFile, resolveListenAddress } from "../server/src/hosting.ts";
+import { agentListenSpec, requestIsHttps, requestHost, applySeedFile, resolveListenAddress } from "../server/src/hosting.ts";
 import { createAgentServer } from "../server/src/server.ts";
 import { hashPassword } from "../server/src/crypto.ts";
 
@@ -22,6 +22,14 @@ const loginCookie = async (url: string, headers: Record<string, string>) => {
   assert.equal(r.status, 200);
   return r.headers.get("set-cookie") ?? "";
 };
+
+test("on plain Linux the listener for agents opens on the docker bridge by itself", () => {
+  const host = "127.0.0.1";
+  assert.deepEqual(agentListenSpec({ host, platform: "linux" }), { spec: "docker0", auto: true });
+  assert.deepEqual(agentListenSpec({ host, platform: "linux", listen: "10.0.0.5" }), { spec: "10.0.0.5", auto: false });
+  for (const o of [{ host, platform: "darwin" }, { host: "0.0.0.0", platform: "linux" }, { host, platform: "linux", listen: "off" }, { host, platform: "linux", agentUrl: "http://10.0.0.9:3100" }])
+    assert.equal(agentListenSpec(o).spec, "");
+});
 
 test("proxy trust: Secure cookies only when the proxy says https and trust is on", async () => {
   assert.equal(requestIsHttps("https://x/", () => undefined, false), true);
@@ -230,8 +238,9 @@ test("cli: backup, export and set-password-hash work on a live data folder", asy
 
 // ---------------------------------------------------------------- hosted: one-time sign-in and Settings > Hosting
 
-import { setHosting, signSsoToken } from "../server/src/hosting.ts";
+import { hostingFetch, resolveHostingUrl, setHosting, signSsoToken } from "../server/src/hosting.ts";
 import { fakeServer } from "./helpers.ts";
+import { EMPTY_HOSTING_NOTICES, formatHostingDate, parseHostingNotices, paymentFailedText, upgradeWithoutPreview } from "../web/src/hostingNotices.ts";
 
 const SECRET = "instance-secret-0123456789abcdef";
 const sso = (h: any, p: Record<string, unknown>, secret = SECRET) => fetch(`${h.url}/sso?token=${encodeURIComponent(signSsoToken(secret, { i: "inst_1", e: "tash@lumen.test", x: Date.now() + 60_000, ...p } as any))}`, { redirect: "manual" });
@@ -348,4 +357,171 @@ test("hosted credits: CircleChat models is built in (can't be edited or removed)
     await h.close();
     await cp.close();
   }
+});
+
+test("hosting notices: parser handles old control planes and new payment/resize fields", () => {
+  assert.deepEqual(parseHostingNotices({ workspace: "Lumen", plan: "hosted", status: "active" }), EMPTY_HOSTING_NOTICES);
+  assert.deepEqual(parseHostingNotices(null), EMPTY_HOSTING_NOTICES);
+
+  const pf = parseHostingNotices({ payment_failed_until: "2026-12-10T23:59:59Z" });
+  assert.equal(pf.paymentFailedDate, "10 Dec 2026");
+  assert.equal(paymentFailedText(pf.paymentFailedDate!), "Payment failed. Update your card by 10 Dec 2026.");
+  assert.equal(pf.resizeRunning, false);
+
+  assert.equal(formatHostingDate(""), null);
+  assert.equal(formatHostingDate("not-a-date"), null);
+  assert.equal(parseHostingNotices({ payment_failed_until: "bad" }).paymentFailedDate, null);
+
+  assert.equal(parseHostingNotices({ resize_running: true }).resizeRunning, true);
+  assert.equal(parseHostingNotices({ resize_running: false }).resizeRunning, false);
+  assert.equal(parseHostingNotices({ resize_running: "true" }).resizeRunning, false);
+
+  const both = parseHostingNotices({ payment_failed_until: "2026-12-14", resize_running: true });
+  assert.equal(both.paymentFailedDate, "14 Dec 2026");
+  assert.equal(both.resizeRunning, true);
+});
+
+test("hosted proxy: passes through payment_failed_until, resize_running, and 409 from plan route (admin only)", async () => {
+  let state: Record<string, unknown> = {
+    workspace: "Lumen",
+    url: "https://lumen.circlechat.co",
+    status: "active",
+    plan: "hosted",
+    planLabel: "Hosted",
+    monthly: 29,
+    plans: [
+      { id: "hosted", label: "Hosted", monthly: 29, maxAgents: 4, vcpu: 2, memoryGb: 4 },
+      { id: "plus", label: "Hosted Plus", monthly: 79, maxAgents: 10, vcpu: 4, memoryGb: 8 },
+    ],
+    trialEndsAt: null,
+    region: "Frankfurt",
+    customDomain: null,
+    lastBackupAt: null,
+    backups: [],
+    gateway: false,
+    local: false,
+    busy: null,
+  };
+  let planStatus = 200;
+  const cp = await fakeServer((req) => {
+    if (req.headers.authorization !== `Bearer ${SECRET}`) return { status: 401, body: { error: "unauthorized" } };
+    if (req.url === "/api/hosted/inst_1/" && req.method === "GET") return { body: state };
+    if (req.url === "/api/hosted/inst_1/plan" && req.method === "POST") {
+      return planStatus === 409 ? { status: 409, body: { error: "resize already running" } } : { body: { ok: true } };
+    }
+    return { status: 404, body: { error: "not found" } };
+  });
+  const h = await startApp();
+  try {
+    const owner = await setupOwner(h);
+    setHosting(h.app, { consoleUrl: cp.url, instanceId: "inst_1", secret: SECRET });
+    await owner.post("/api/users", { email: "m@lumen.test", name: "Mo", role: "member", password: "member password" });
+    const member = new Client(h.url);
+    await member.post("/api/login", { email: "m@lumen.test", password: "member password" });
+
+    const oldRes = await owner.get("/api/hosting/");
+    assert.equal(oldRes.status, 200);
+    assert.equal(oldRes.json.payment_failed_until, undefined);
+    assert.equal(oldRes.json.resize_running, undefined);
+
+    state = { ...state, payment_failed_until: "2026-12-10T23:59:59Z", resize_running: true };
+    const newRes = await owner.get("/api/hosting/");
+    assert.equal(newRes.status, 200);
+    assert.equal(newRes.json.payment_failed_until, "2026-12-10T23:59:59Z");
+    assert.equal(newRes.json.resize_running, true);
+
+    planStatus = 409;
+    const conflict = await owner.post("/api/hosting/plan", { plan: "plus" });
+    assert.equal(conflict.status, 409);
+    assert.equal((await owner.get("/api/me")).status, 200);
+
+    const callsBefore = cp.calls.length;
+    assert.equal((await member.get("/api/hosting/")).status, 403);
+    assert.equal((await member.post("/api/hosting/plan", { plan: "plus" })).status, 403);
+    assert.equal(cp.calls.length, callsBefore);
+
+    // Path traversal (literal, URL-encoded %2e%2e, encoded slash, backslash, query/fragment) is blocked before hitting control plane.
+    assert.equal(resolveHostingUrl(cp.url, "inst_1", ""), `${cp.url}/api/hosted/inst_1/`);
+    assert.equal(resolveHostingUrl(cp.url, "inst_1", "credits/topup"), `${cp.url}/api/hosted/inst_1/credits/topup`);
+    for (const badPath of [
+      "../inst_2/credits",
+      "%2e%2e/inst_2/credits",
+      "%2E%2E/inst_2/credits",
+      ".%2e/inst_2/credits",
+      "foo/%2e%2e/%2e%2e/inst_2",
+      "foo%2f..%2finst_2",
+      "..\\inst_2",
+      "credits?other=1",
+      "credits#frag",
+    ]) {
+      assert.throws(() => resolveHostingUrl(cp.url, "inst_1", badPath), /invalid hosting path/, `should reject ${badPath}`);
+    }
+    const callsBeforeTraversal = cp.calls.length;
+    await assert.rejects(() => hostingFetch(h.app, "%2e%2e/inst_2/credits", { method: "GET" }), /invalid hosting path/);
+    const encTraversal = await owner.get("/api/hosting/a/%2e%2e/%2e%2e/inst_2/credits");
+    assert.ok(encTraversal.status === 404 || encTraversal.status === 502);
+    assert.equal(cp.calls.length, callsBeforeTraversal, "encoded traversal must never reach the control plane");
+  } finally {
+    await h.close();
+    await cp.close();
+  }
+});
+
+test("upgrade: the question comes from the control plane, admins only, and the confirm passes its date on", async () => {
+  const lines = ["Hosted Plus costs €79 a month.", "Nothing is charged now.", "It is offline for about 1 to 2 minutes."];
+  const cp = await fakeServer((req) => {
+    if (req.headers.authorization !== `Bearer ${SECRET}`) return { status: 401, body: { error: "unauthorized" } };
+    if (req.url === "/api/hosted/inst_1/plan-preview/hosted-plus" && req.method === "GET") return { body: { lines, prorationDate: 1798300000 } };
+    if (req.url === "/api/hosted/inst_1/plan" && req.method === "POST") return { status: 409, body: { error: "out_of_stock", message: "No bigger server is free." } };
+    return { status: 404, body: { error: "not found" } };
+  });
+  const h = await startApp();
+  try {
+    const owner = await setupOwner(h);
+    setHosting(h.app, { consoleUrl: cp.url, instanceId: "inst_1", secret: SECRET });
+    await owner.post("/api/users", { email: "m@lumen.test", name: "Mo", role: "member", password: "member password" });
+    const member = new Client(h.url);
+    await member.post("/api/login", { email: "m@lumen.test", password: "member password" });
+
+    assert.equal((await member.get("/api/hosting/plan-preview/hosted-plus")).status, 403);
+    const q = await owner.get("/api/hosting/plan-preview/hosted-plus");
+    assert.equal(q.status, 200);
+    assert.deepEqual(q.json.lines, lines);
+    const refused = await owner.post("/api/hosting/plan", { plan: "hosted-plus", prorationDate: q.json.prorationDate });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.json.message, "No bigger server is free.", "the page shows this, not a guess");
+    assert.deepEqual(cp.calls.at(-1)!.body, { plan: "hosted-plus", prorationDate: 1798300000 });
+  } finally {
+    await h.close();
+    await cp.close();
+  }
+});
+
+test("upgrade without a preview (older control plane, or no answer): the question says only what is always true", () => {
+  const plus = { label: "Hosted Plus", monthly: 79, totalCents: 75840, perMonthCents: 6320 };
+  const offline = "Your workspace moves to a bigger server. It is offline for about 1 to 2 minutes.";
+  assert.deepEqual(upgradeWithoutPreview(plus, false), {
+    lines: [
+      "Hosted Plus costs €79 a month.",
+      "Nothing is charged now. Your next payment is €79. If your free trial is over, the difference for the days until then is added.",
+      offline,
+    ],
+  });
+  // charged at once, amount unknown: never from here
+  assert.deepEqual(upgradeWithoutPreview(plus, true), {
+    lines: [
+      "Hosted Plus costs €758.40 a year (€63.20 a month).",
+      "The difference for the rest of your year is charged when you confirm. In a free trial nothing is charged before it ends.",
+      "You see the amount on the billing page first.",
+      offline,
+    ],
+    billingPage: true,
+  });
+});
+
+test("upgrade: Settings, Hosting asks first and only the question starts the move", () => {
+  const src = readFileSync(new URL("../web/src/screens/Settings.tsx", import.meta.url), "utf8");
+  assert.equal(src.split('"/api/hosting/plan"').length, 2, "one place starts the move");
+  assert.match(src, /onClick=\{\(\) => askUpgrade\(p\)\}/);
+  assert.match(src, /upgrade\.lines\.map/);
 });

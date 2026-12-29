@@ -62,6 +62,7 @@ flowchart LR
 | HTTP server | `server/src/server.ts` | Routes `/mcp/*` to the gateway, `/hooks/*` to triggers, `/api/*` and `/sso` to the API, `/ws` to the websocket, everything else to the built web app. Also the narrow agent listener. |
 | API | `server/src/api.ts` | The JSON API used by the web and desktop apps. Auth, roles, validation. See [HTTP API](api.md). |
 | Services | `server/src/services.ts` | Chats, messages, routing, deliveries, approvals, memory, tasks, usage and budgets. Pure data and events. |
+| Pages | `server/src/pages.ts` | Living Markdown documents and dashboards, version history, comments, section replacement and sharing. |
 | Event bus | `server/src/bus.ts` | In-process events. The websocket forwards them to browsers, filtered per user. |
 | Agent runtime | `server/src/agents/runtime.ts` | One supervisor per agent: process lifecycle, sessions, the turn loop, permission requests. |
 | ACP client | `server/src/agents/acp.ts` | A minimal Agent Client Protocol v1 client: newline-delimited JSON-RPC 2.0 over the process's stdio. |
@@ -71,6 +72,7 @@ flowchart LR
 | Tool log | `server/src/toollog.ts` | The hash-chained log of tool calls, and redaction. |
 | Triggers | `server/src/triggers.ts` | Webhooks with HMAC and filters, cron schedules, runs and replay. |
 | Slack bridge | `server/src/bridges/slack.ts` | Mirrors a Slack channel and a chat over Socket Mode. |
+| Slack and Teams | `server/src/bridges/chatApps.ts`, `slackSocket.ts` | Mentions and direct messages in Slack and Microsoft Teams. Takes events over Socket Mode from your own Slack app, or signed events from CircleChat Cloud on a hosted workspace, keeps one chat for each thread, and answers there. |
 | Importer | `server/src/importer.ts` | Reads OpenClaw workspaces and Hermes homes. |
 | Hosting | `server/src/hosting.ts` | Proxy trust, the seed file, export, erase, the Docker bridge address, hosted sign-in. |
 | People | `server/src/deactivate.ts` | Deactivating and reactivating a person: no sign-in by any way, sessions ended at once, messages kept. |
@@ -145,6 +147,10 @@ The runtime keeps **one long-lived engine process per agent** and **one ACP sess
 Lifecycle rules:
 
 - **Start** on the first delivery, on warm-up, or on Wake.
+- **Session open**: `initialize`, `session/load` and `session/new` have a 45-second timeout (180 seconds for OpenClaw, `openTimeoutMs` in `engines.ts`). On failure or timeout, the process and container are killed and cleared, and CircleChat retries once on a fresh process without telling anybody. If the retry also fails, another agent takes a group message that named nobody; else the chat shows an error and the unstarted delivery stays `queued` until the engine is healthy again.
+- **Engine not ready yet**: OpenClaw can refuse a prompt with "has not completed startup inspection and preparation". Nothing ran, so the same prompt is sent again for up to 2 minutes. No other error is sent again.
+- **One container per agent**: containers left from an earlier run are removed before a new one starts. OpenClaw is told with `CC_ONLY_CONTAINER=1`, so its launcher marks the old gateway's ownership as expired instead of waiting 90 seconds.
+- **Warm-up** happens one agent at a time, and waits while an agent with a waiting message starts.
 - **Sleep** after 15 minutes idle. The process stops; sessions are loaded again on the next message.
 - **Timeout** after 20 minutes in one turn: the turn is cancelled.
 - **Crash**: the delivery fails with a message in the chat. The worker restarts only when more work is queued, with backoff from 1 second doubling to 60 seconds.
@@ -153,7 +159,7 @@ Lifecycle rules:
 
 ## Model calls
 
-Engines call their model through CircleChat's model proxy (`server/src/agents/modelproxy.ts`), not the provider directly. When the runtime starts an engine it creates a stand-in token for that agent and gives the engine `<base>/llm/<token>/v1` (OpenAI-compatible and OpenAI) or `<base>/llm/<token>/anthropic` (Anthropic) as its model address. The proxy adds the real key, forwards to the provider's own address only, and streams the answer back. The token is revoked when the engine stops. Gemini CLI is the exception: it only talks to Google, so it gets the key itself.
+Engines call their model through CircleChat's model proxy (`server/src/agents/modelproxy.ts`), not the provider directly. When the runtime starts an engine it turns on a stand-in token for that agent, the same one at every start, and gives the engine `<base>/llm/<token>/v1` (OpenAI-compatible and OpenAI) or `<base>/llm/<token>/anthropic` (Anthropic) as its model address. The proxy adds the real key, forwards to the provider's own address only, and streams the answer back. The token is revoked when the engine stops. Gemini CLI is the exception: it only talks to Google, so it gets the key itself.
 
 ## The database
 
@@ -174,11 +180,15 @@ SQLite through `node:sqlite`, one file in WAL mode with foreign keys on and a 5-
 | `messages` | Messages: author, kind (`text`, `plan`, `approval`, `handoff`, `memory`, `system`, `error`, `trigger`), body, metadata. Timestamps are strictly increasing per chat. |
 | `message_mentions` | The agent each @mention in a message named when it was sent. |
 | `agent_sessions` | The engine session id per agent and chat. |
+| `agent_instruction_versions` | Up to 50 earlier instruction versions per agent, with who saved each one and when. |
 | `deliveries` | The work queue: target agent, chat, sender, text, hop, goal, state. |
 | `approvals` | Approval requests, their options, state and decision. |
 | `tool_calls` | The tool log, with `prev_hash` and `hash`. |
 | `memories` | Long-term notes with scope `team`, `chat` or `agent`. Forgotten notes keep a timestamp. |
 | `tasks` | Tasks, with their plan id and status. |
+| `pages` | Living Markdown pages and dashboards, scope (`chat` or `workspace`), version counter, archive and share token hash. |
+| `page_versions` | Up to 100 saved versions per page, with author, note and timestamp. |
+| `page_comments` | Comments on pages, with optional resolved timestamp. |
 | `secrets` | Vault entries: name, IV, auth tag, ciphertext. |
 | `connections` | Connected apps: kind (`github` or `http`), identity, owner, config, secret id. |
 | `mcp_servers` | MCP servers: transport, URL or command, secret ids, the reviewed tool list. |
@@ -188,4 +198,5 @@ SQLite through `node:sqlite`, one file in WAL mode with foreign keys on and a 5-
 | `trigger_runs` | Each webhook call or schedule run, with its body. |
 | `usage` | Tokens and cost per agent per day. |
 | `bridges` | Slack bridges. |
+| `chat_app_links`, `chat_app_threads`, `chat_app_events` | Slack and Teams: the connection, which thread is which chat, and event ids already seen. |
 | `sso_used` | Used one-time sign-in tokens (hosted installs). |

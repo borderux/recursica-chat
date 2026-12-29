@@ -166,7 +166,7 @@ export class DrivenAgents {
       )
       .run(rid, sid, d.agentId, d.chatId, d.fromType, d.fromId, d.text, d.sourceMessageId ?? "", d.hop, d.goalId, t, t);
     this.requests.emit("request", sid, this.request(rid));
-    return { id: rid, agentId: d.agentId, chatId: d.chatId, fromType: d.fromType, fromId: d.fromId, text: d.text, hop: d.hop, goalId: d.goalId, state: "queued", createdAt: t };
+    return { id: rid, agentId: d.agentId, chatId: d.chatId, fromType: d.fromType, fromId: d.fromId, text: d.text, hop: d.hop, goalId: d.goalId, sourceMessageId: d.sourceMessageId ?? "", state: "queued", error: "", createdAt: t };
   }
   request(rid: string): any {
     const r = this.app.db.prepare("SELECT * FROM service_requests WHERE id = ?").get(rid) as any;
