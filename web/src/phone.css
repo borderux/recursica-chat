@@ -8,7 +8,22 @@
 @media (max-width: 999px) {
   .app, .app-root { min-width: 0; }
 }
+/* "Story" and "Watch" as icons, so that the chat's name has room */
+@media (max-width: 999px) {
+  .convo-head .right > :is(.story-btn, .watch-btn) { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; background: transparent; }
+  .convo-head .right > .story-btn.on { background: var(--accent-soft); }
+  .convo-head .right > :is(.story-btn, .watch-btn) .i { width: 20px; height: 20px; }
+  .card-f { flex-wrap: wrap; }
+}
+/* the board's four columns side by side fit from 1000px on, two by two on a tablet */
+@media (min-width: 1000px) and (max-width: 1240px) { .board-cols:not(.board-one) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (min-width: 761px) and (max-width: 999px) {
+  .board-cols:not(.board-one) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  .btn, .btn.sm { min-height: 44px; }
+  .btn.icon, .btn.icon.sm { min-width: 44px; }
+  .composer .round { width: 44px; height: 44px; }
+  .filters { overflow-x: auto; scrollbar-width: none; }
+  .filters span { flex: none; }
   .main { grid-template-columns: 260px minmax(0, 1fr); }
   .main.solo { grid-template-columns: minmax(0, 1fr); }
   /* a side panel takes the place of the chat beside the list */
@@ -51,8 +66,8 @@
   input, select, textarea, .composer textarea, .search input { font-size: 16px; }
   .btn, .btn.sm { min-height: 44px; }
   .btn.icon, .btn.icon.sm { min-width: 44px; }
-  .filters { padding: 6px 16px 10px; overflow-x: auto; scrollbar-width: none; }
-  .filters span { min-height: 44px; padding: 0 14px; font-size: 14px; display: inline-flex; align-items: center; flex: none; }
+  .filters { gap: 5px; padding: 6px 16px 10px; overflow-x: auto; scrollbar-width: none; }
+  .filters span { min-height: 44px; padding: 0 11px; font-size: 13.5px; display: inline-flex; align-items: center; flex: none; }
   .search { min-height: 44px; padding: 0 12px; }
   .search input { min-height: 44px; }
   .search kbd { display: none; }

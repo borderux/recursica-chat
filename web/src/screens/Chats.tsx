@@ -26,7 +26,7 @@ import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
 import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
-import { usePhone } from "../phone.ts";
+import { isPhone, usePhone } from "../phone.ts";
 import { askedLater, questionLists } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
@@ -960,7 +960,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
     api.post(`/api/chats/${chat.id}/warm`).catch(() => undefined);
   }, [chat.id]);
   useEffect(() => {
-    ta.current?.focus();
+    if (!isPhone()) ta.current?.focus(); // a phone would bring up its keyboard
     warmedAt.current = 0;
     warm();
   }, [chat.id, warm]);
