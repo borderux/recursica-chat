@@ -838,14 +838,13 @@ export class Gateway {
       {
         name: "list_agents",
         category: "core",
-        description: "List the agents you can work with and what they do. You can hand work to all of them, also to those who are not in this chat.",
+        description: "List the agents in this chat and what they do.",
         inputSchema: S({}),
-        run: async (_a, ctx) => {
-          const line = (x: Agent) => `@${x.handle}: ${x.name}, ${x.roleTitle}`;
-          const here = svc.chatAgents(ctx.chatId);
-          const others = svc.agents().filter((x) => !here.some((y) => y.id === x.id));
-          return [...here.map(line), ...(others.length ? ["Not in this chat, reach them with handoff:", ...others.map(line)] : [])].join("\n");
-        },
+        run: async (_a, ctx) =>
+          svc
+            .chatAgents(ctx.chatId)
+            .map((x) => `@${x.handle}: ${x.name}, ${x.roleTitle}`)
+            .join("\n"),
       },
       {
         name: "handoff",
@@ -913,7 +912,7 @@ export class Gateway {
       {
         name: "remember",
         category: "core",
-        description: "Save a fact for later. scope: chat (default, this chat only, use this for anything private), team (everyone and every agent: when the person wants that, or for plain facts about the business, such as opening hours; in doubt use chat) or agent (you, in every chat). When a fact changes, save the new one and forget the old one (recall, then forget).",
+        description: "Save a fact for later. scope: team (everyone), chat (this chat only) or agent (only you).",
         inputSchema: S({ text: str("the fact, one sentence"), scope: { type: "string", enum: ["team", "chat", "agent"] } }, ["text"]),
         run: async (a, ctx) => {
           const scope = (a.scope ?? "chat") as "team" | "chat" | "agent";
@@ -946,7 +945,7 @@ export class Gateway {
           const words = foldText(String(a.query ?? "")).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
           const all = svc.memoriesFor(ctx.agent.id, ctx.chatId).map((m) => ({ m, hits: words.filter((w) => foldText(m.text).includes(w)).length }));
           const found = all.filter((x) => x.hits).sort((x, y) => y.hits - x.hits);
-          const list = (words.length ? found : all).map(({ m }) => `- (${m.scope}) ${m.text} [id ${m.id}]`).join("\n");
+          const list = (words.length ? found : all).map(({ m }) => `- (${m.scope}) ${m.text}`).join("\n");
           return list || (all.length ? `(no note has these words, but there are others: call recall without a query to read all ${all.length})` : "(nothing remembered)");
         },
       },
@@ -1003,23 +1002,15 @@ export class Gateway {
       {
         name: "task_create",
         category: "core",
-        description: "Add a task to this chat's list, with optional assignee, description and priority.",
-        inputSchema: S(
-          {
-            title: str("task"),
-            assignee: str("who does it, optional: \"me\" for the person who asks (their own list), or the name or handle of a person or agent in this chat"),
-            description: str("Markdown description, optional"),
-            priority: { type: "string", enum: ["", "low", "medium", "high", "urgent"] },
-          },
-          ["title"],
-        ),
+        description: "Add a task to this chat's list.",
+        inputSchema: S({ title: str("task"), assignee: str("agent handle, optional") }, ["title"]),
         run: async (a, ctx) => {
+          const ag = a.assignee ? svc.agent(String(a.assignee).replace(/^@/, "")) : undefined;
           const t = svc.createTask({
             chatId: ctx.chatId,
             title: String(a.title),
-            ...this.assigneeOf(a.assignee, ctx.chatId, ctx),
-            description: a.description !== undefined ? String(a.description) : "",
-            priority: a.priority !== undefined ? String(a.priority) : "",
+            assigneeType: ag ? "agent" : "",
+            assigneeId: ag?.id ?? "",
             createdBy: ctx.agent.id,
           });
           return `Task ${t.id} created.`;

@@ -10,6 +10,7 @@
 // - New ways to sign in: OAuth sign-in, invitations by mail, password links and personal API keys.
 //   People sign in as before (google.ts, passwordkeys.ts).
 // - "Work on its own": a yes that nobody gave (approvals.ts).
+// - New fields of old requests, and what the server began to do by itself (the switches below).
 // - The small new things for people, such as pins, reactions and agents' pictures. They harm nothing,
 //   and come later, one by one.
 //
@@ -78,9 +79,11 @@ export const OFF_ROUTES: readonly string[] = [
 export const AGENT_TOOLS: readonly string[] = ["chat_history", "chat_post", "list_agents", "remember", "recall", "propose_plan", "task_update", "task_create"];
 
 /**
- * Whether an agent's message, hand-off or @mention of another agent makes that agent work. Off: another
- * agent's word starts and stops nothing. The harness that drives our agents hears of such a message and
- * applies its own rule (drivenagents.ts); any other agent isn't woken by it.
+ * Whether this server itself lets an agent's message, hand-off or @mention make another agent work. An
+ * agent may start or stop another one, for work a person asked for. This server can't see a person's
+ * request behind such a message, and has no "Undo" for it, so it wakes nobody. That is the only reason: it
+ * isn't that agents may never do it. A service that drives an agent hears of the message, a "stop" too, and
+ * applies the rule itself (drivenagents.ts).
  */
 export const AGENTS_START_AGENTS: boolean = false;
 
@@ -120,6 +123,38 @@ export const AGENT_PORT_BY_ITSELF: boolean = false;
 /** Letting an agent keep silent on a message in a group that names nobody. Off: it answers, as before. */
 export const MAY_STAY_OUT: boolean = false;
 
+/** The agents' own browser. Off: no setting starts one, and the server builds and loads none of its images. */
+export const AGENTS_BROWSER: boolean = false;
+
+/** One stand-in token for the model that stays the same for an agent at every run (Hermes needs that to go on with an old conversation). Off: a new one for each run, as before. */
+export const SAME_MODEL_TOKEN: boolean = false;
+
+/** An end date, a one-off time, a zone of its own, a run without a line in the chat, and "the last day of the month". Off: a schedule is five fields, as before. */
+export const SCHEDULE_EXTRAS: boolean = false;
+export const SCHEDULE_EXTRAS_OFF = "End dates, one-off times, time zones, quiet runs and the last day of the month are off on this server.";
+
+/** Switching a schedule or a webhook off by itself after five failed runs. Off: it stays on until a person turns it off. */
+export const PAUSE_AFTER_FAILURES: boolean = false;
+
+/** Handing an agent everything a webhook was sent when its words name no {{field}}. Off: only the fields a person chose reach the agent. */
+export const WEBHOOK_BRINGS_ALL: boolean = false;
+
+/** Starting an agent a few minutes before its schedule runs. Off: it starts when there is a message for it. */
+export const START_BEFORE_SCHEDULE: boolean = false;
+
+/**
+ * New fields of routes that are on. A request that names one is refused and changes nothing, so nobody
+ * believes that it did something.
+ */
+export const OFF_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  "PATCH /api/me": ["tz", "revokeKeys"],
+  "POST /api/tasks": ["priority", "description"],
+  "PATCH /api/tasks/:x": ["priority", "description"],
+  "POST /api/triggers": ["tz", "untilTs", "runAt", "quiet", "watch"],
+  "PATCH /api/triggers/:x": ["tz", "untilTs", "runAt", "quiet", "watch"],
+  "PUT /api/settings": ["publicPagesEnabled", "startersEnabled", "autoApprovalsEnabled", "alwaysAskRules", "resetAlwaysAskRules", "browserEnabled", "browserIdleMin", "browserMax"],
+};
+
 const partsOf = (path: string) => path.split("/").filter(Boolean);
 const OFF = OFF_ROUTES.map((r) => {
   const [method, path] = r.startsWith("/") ? ["", r] : (r.split(" ") as [string, string]);
@@ -137,6 +172,17 @@ export function routeOff(url: string, method = "GET"): boolean {
   const m = method.toUpperCase() === "HEAD" ? "GET" : method.toUpperCase();
   // one method of a path is that path alone, not what is under it: GET /api/tasks/:x leaves /api/tasks/:x/comments
   return OFF.some((o) => (o.method ? o.method === m && o.parts.length === parts.length : o.parts.length <= parts.length) && o.parts.every((x, i) => x === ":x" || x === parts[i]));
+}
+
+const FIELDS = Object.entries(OFF_FIELDS).map(([r, fields]) => {
+  const [method, path] = r.split(" ") as [string, string];
+  return { method, parts: partsOf(path), fields };
+});
+
+/** The fields of this route that are off, or none. */
+export function fieldsOff(url: string, method: string): readonly string[] {
+  const parts = partsOf(url.split(/[?#]/)[0]);
+  return FIELDS.find((f) => f.method === method.toUpperCase() && f.parts.length === parts.length && f.parts.every((x, i) => x === ":x" || x === parts[i]))?.fields ?? [];
 }
 
 /** Whether one of the gateway's own tools is off. */

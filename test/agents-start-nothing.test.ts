@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Another agent's message starts and stops nothing (off.ts, AGENTS_START_AGENTS), and a message without
-// an @ never goes to an agent only because it happens to be ready.
+// An agent may start or stop another one, for work a person asked for. This server can't see that request behind
+// an agent's message, so it wakes nobody by itself (off.ts, AGENTS_START_AGENTS). The service that drives an agent
+// hears of the message and decides, for "stop" as well. And a message without an @ never goes to an agent only
+// because it happens to be ready.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, agentReply } from "./helpers.ts";
@@ -26,7 +28,7 @@ test("an agent's @mention of another agent wakes nobody", async () => {
   }
 });
 
-test("an agent that a service drives: the service hears of another agent's message and decides, the agent isn't woken", async () => {
+test("an agent that a service drives: the service hears of another agent's request and of its stop, and decides; the agent isn't woken", async () => {
   const h = await startApp();
   try {
     const owner = await setupOwner(h);
@@ -35,10 +37,13 @@ test("an agent that a service drives: the service hears of another agent's messa
     serviceCommand(h.app.db, "service-create", ["example-service"]);
     serviceCommand(h.app.db, "service-drive", ["example-service", "reviewer"]);
     const chat = (await owner.post("/api/chats", { name: "Group", agents: [designer.id, reviewer.id] })).json.chat;
-    h.app.svc.post({ chatId: chat.id, authorType: "agent", authorId: designer.id, body: "@reviewer please review" });
-    assert.deepEqual(deliveriesTo(h, reviewer.id), []);
-    const req = h.app.db.prepare("SELECT from_type, from_id FROM service_requests WHERE agent_id = ?").all(reviewer.id) as any[];
-    assert.deepEqual(req.map((r) => ({ ...r })), [{ from_type: "agent", from_id: designer.id }], "the service is told that an agent wrote it");
+    for (const body of ["@reviewer please review", "@reviewer stop"]) {
+      const m = h.app.svc.post({ chatId: chat.id, authorType: "agent", authorId: designer.id, body });
+      assert.deepEqual(deliveriesTo(h, reviewer.id), []);
+      const req = h.app.db.prepare("SELECT from_type, from_id, text FROM service_requests WHERE agent_id = ? AND text = ?").all(reviewer.id, body) as any[];
+      assert.deepEqual(req.map((r) => ({ ...r })), [{ from_type: "agent", from_id: designer.id, text: body }], "the service is told that an agent wrote it");
+      assert.ok(m, "the message is in the chat");
+    }
   } finally {
     await h.close();
   }

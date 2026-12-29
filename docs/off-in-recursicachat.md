@@ -7,8 +7,14 @@ admin and no environment variable turns one on. The list the server uses is [`se
   cards, schedules set from a chat, check-ins, templates, and "Work on its own".
 - **Apps:** Telegram, the Slack and Teams apps, the app catalog and its events, push notifications.
 - **Signing in:** OAuth, invitations by mail, password links and personal API keys. People sign in as before.
-- **Between agents:** an agent's message, @mention or hand-off starts and stops nothing in another agent. A service
-  that drives an agent hears of it and applies its own rule.
+- **Between agents:** an agent may start or stop another one, for work a person asked for. This server can't see that
+  request behind an agent's message, and has no "Undo" for it, so by itself it wakes nobody. A service that drives an
+  agent hears of the message, a "stop" too, and applies the rule. CircleChat's own hand-off tool is off.
+- **Schedules and webhooks:** end dates, one-off times, time zones, quiet runs, the last day of the month, switching
+  off by itself after five failed runs, starting the agent early, and handing it everything a webhook was sent. A
+  request that names one of the new fields is refused.
+- **Tasks:** priority and description, and an agent giving a task to a person. The board's own fields stay as they are.
+- **The agents' images** are the ones from before.
 - **Approvals:** an agent waits for the answer on its card, as before. A stop, or a turn that runs out of time, closes
   the card, and a yes after that runs nothing.
 - **Answers:** an agent's remarks about its steps stay in the answer.

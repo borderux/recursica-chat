@@ -48,7 +48,7 @@ import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { personWho, registerAudit } from "./auditlog.ts";
 import { registerModelMetrics } from "./modelmetrics.ts";
 import { deliverWaiting, notInChatMeta } from "./notinchat.ts";
-import { routeOff } from "./off.ts";
+import { fieldsOff, routeOff } from "./off.ts";
 import type { AgentStatus } from "./bus.ts";
 import type { BrowserStatus } from "./browser/types.ts";
 import { inspectAgentFolder, copySkills, readAgentSkills, writeAgentSkills, validateSkillPath, stripSecretLines, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_MEMORIES, MAX_SKILL_FILES, MAX_SKILL_FILE_BYTES } from "./importer.ts";
@@ -237,6 +237,14 @@ export function buildApi(app: App): Hono<Env> {
   const api = new Hono<Env>();
   // the parts that are off answer 404 before anything reads the request (off.ts)
   api.use(async (c, next) => (routeOff(c.req.url.replace(/^[a-z]+:\/\/[^/]*/i, ""), c.req.method) ? c.json({ error: "not found" }, 404) : next()));
+  // and so are some new fields of routes that are on: the request is refused, not half done
+  api.use(async (c, next) => {
+    const fields = fieldsOff(c.req.path, c.req.method);
+    if (!fields.length) return next();
+    const body: any = await c.req.json().catch(() => null);
+    const off = body && typeof body === "object" ? fields.filter((f) => f in body) : [];
+    return off.length ? c.json({ error: `Off on this server: ${off.join(", ")}` }, 400) : next();
+  });
 
   api.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status as any);
@@ -1509,7 +1517,7 @@ export function buildApi(app: App): Hono<Env> {
       const body = c.req[read].bind(c.req) as () => Promise<any>;
       c.req[read] = async () => {
         const b = await body();
-        if (!isActiveUser(db, a.user.id)) throw new HttpError(401, "Please sign in");
+        if (!isActiveUser(db, a.user.id) || isDeactivated(db, a.user.id)) throw new HttpError(401, "Please sign in");
         return b;
       };
     }
@@ -2638,7 +2646,7 @@ export function buildApi(app: App): Hono<Env> {
       if (e instanceof HttpError) throw e;
       throw bad((e as Error).message || "upload failed");
     }
-    if (!isActiveUser(db, u.id)) {
+    if (!isActiveUser(db, u.id) || isDeactivated(db, u.id)) {
       removeFileOnDisk(app.cfg.dataDir, fid); // removed while the file was on its way
       throw new HttpError(401, "Please sign in");
     }

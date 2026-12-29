@@ -11,6 +11,7 @@ import type { Services } from "../services.ts";
 import { agentDirs } from "../agents/engines.ts";
 import { cleanFileName, formatBytes } from "../files.ts";
 import { id } from "../crypto.ts";
+import { AGENTS_BROWSER } from "../off.ts";
 import { normalizeHost, validateNavUrl } from "./ipfilter.ts";
 import { DockerBrowserBackend } from "./docker.ts";
 import type {
@@ -166,6 +167,7 @@ export class BrowserManager {
 
   // ---------------------------------------------------------------- settings & availability
   isEnabledSetting(): boolean {
+    if (!AGENTS_BROWSER) return false;
     const raw = getSetting(this.db, "browser_enabled");
     if (raw === "1" || raw === "true") return true;
     if (raw === "0" || raw === "false") return false;

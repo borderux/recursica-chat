@@ -84,7 +84,7 @@ test("no page watch: not made, not checked, and one in the database stays still"
     const chat = (await owner.post("/api/chats", { dmAgent: designer.id })).json.chat;
     const made = await owner.post("/api/triggers", { name: "Watch", chatId: chat.id, agentId: designer.id, prompt: "Tell me", watch: { url: "https://example.com", every: "hour" } });
     assert.equal(made.status, 400);
-    assert.match(JSON.stringify(made.json), new RegExp(WATCHES_OFF.replace(/\./g, "\\.")));
+    assert.throws(() => h.app.triggers.create({ kind: "schedule", name: "Watch", secret: "", schedule: "", filter: {}, chatId: chat.id, agentId: designer.id, prompt: "Tell me", watch: { url: "https://example.com", every: "1h" } }), (e: Error) => e.message === WATCHES_OFF);
     // a plain schedule works as before
     const plain = await owner.post("/api/triggers", { kind: "schedule", name: "Daily", schedule: "0 9 * * *", chatId: chat.id, agentId: designer.id, prompt: "Good morning" });
     assert.equal(plain.status, 200, JSON.stringify(plain.json));

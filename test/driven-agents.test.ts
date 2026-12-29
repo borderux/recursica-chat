@@ -87,27 +87,26 @@ test("a driven agent: messages go to its service, the service's messages reach i
     assert.equal(svcEvents[0].service, "example-service");
     await assert.rejects(listen(h.url.replace("http", "ws") + "/ws/service", { authorization: `Bearer ${t}`, origin: h.url }), "a browser can't open the service's socket");
 
-    // a person's @mention, an agent's hand-off and a DM: each a request, and the agent gets none
+    // a person's @mention, another agent's and a DM: each a request, and the agent gets none
     await owner.post(`/api/chats/${group.id}/messages`, { body: "@designer a request from a person" });
-    const handoff = (await owner.post(`/api/chats/${group.id}/messages`, { body: '@writer\n!tool handoff {"agent":"designer","message":"over to you"}' })).json.message;
+    const handoff = (await owner.post(`/api/chats/${group.id}/messages`, { body: "@writer\n!say @designer over to you" })).json.message;
     await agentReply(owner, group.id, writer.id, handoff.ts - 1);
     await owner.post(`/api/chats/${dm.id}/messages`, { body: "a direct message" });
     const reqs = await waitFor(() => {
       const got = svcEvents.filter((e) => e.type === "service_request").map((e) => e.request);
-      return got.length >= 4 ? got : null;
-    }, "four requests");
+      return got.length >= 3 ? got : null;
+    }, "three requests");
     assert.deepEqual(
-      reqs.map((r: any) => [r.agent, r.chatKind === "agents" ? "agents chat" : r.chatId, r.from.type, r.text]),
+      reqs.map((r: any) => [r.agent, r.chatId, r.from.type, r.text]),
       [
         ["designer", group.id, "user", "@designer a request from a person"],
-        ["designer", "agents chat", "agent", "over to you"],
-        // the writer's own reply names @designer: from another agent, so a request too
-        ["designer", group.id, "agent", "handoff -> Handed to @designer (hop 1 of 5). Their reply will appear in the agents chat."],
+        // the writer's reply names @designer: from another agent, so a request too
+        ["designer", group.id, "agent", "@designer over to you"],
         ["designer", dm.id, "user", "a direct message"],
       ],
     );
     assert.equal(reqs[1].from.handle, "writer");
-    assert.equal(reqs[3].chatKind, "dm");
+    assert.equal(reqs[2].chatKind, "dm");
     assert.ok(reqs[0].messageId, "the request names the chat's message");
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM deliveries WHERE agent_id = ?").get(designer.id) as any).n, 0, "the agent got nothing");
     assert.ok(!ownerEvents.some((e) => e.type === "service_request"), "no person's socket gets a request");
@@ -115,16 +114,16 @@ test("a driven agent: messages go to its service, the service's messages reach i
 
     // the request queue, kept in the database
     const pending = await call("GET", "/api/service/requests");
-    assert.equal(pending.json.requests.length, 4);
+    assert.equal(pending.json.requests.length, 3);
     assert.equal((await call("PATCH", `/api/service/requests/${reqs[0].id}`, { state: "taken" })).json.request.state, "taken");
     assert.equal((await call("PATCH", `/api/service/requests/${reqs[0].id}`, { state: "pending" })).status, 409);
     assert.equal((await call("PATCH", `/api/service/requests/${reqs[0].id}`, { state: "done" })).json.request.state, "done");
-    assert.equal((await call("GET", "/api/service/requests")).json.requests.length, 3);
+    assert.equal((await call("GET", "/api/service/requests")).json.requests.length, 2);
     assert.equal((await call("GET", "/api/service/requests/sreq_none")).status, 404);
 
     // scope: the chats the agent is in, and no others
     const chats = (await call("GET", "/api/service/chats")).json.chats;
-    assert.deepEqual(chats.map((c: any) => c.id).sort(), [group.id, dm.id, reqs[1].chatId].sort(), "the group, the DM and the agents' own chat");
+    assert.deepEqual(chats.map((c: any) => c.id).sort(), [group.id, dm.id].sort(), "the group and the DM");
     const one = (await call("GET", `/api/service/chats/${group.id}`)).json.chat;
     assert.ok(one.members.some((m: any) => m.type === "agent" && m.handle === "writer"));
     assert.ok(!JSON.stringify(one).includes("@lumen.test"), "members by handle, never by email");

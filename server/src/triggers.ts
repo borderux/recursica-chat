@@ -6,7 +6,7 @@ import type { DB } from "./db.ts";
 import { hasLeft, isActiveUser, json, now, userName } from "./db.ts";
 import { id, hmac, safeEqual } from "./crypto.ts";
 import type { Services, Delivery } from "./services.ts";
-import { WATCHES, WATCHES_OFF } from "./off.ts";
+import { PAUSE_AFTER_FAILURES, SCHEDULE_EXTRAS, SCHEDULE_EXTRAS_OFF, WATCHES, WATCHES_OFF, WEBHOOK_BRINGS_ALL } from "./off.ts";
 import {
   MAX_ACTIVE_WATCHES,
   MAX_WATCH_STORED_TEXT,
@@ -252,6 +252,7 @@ export class Triggers {
     },
   ): Trigger {
     if (!WATCHES && (t.watch || t.event)) throw new Error(WATCHES_OFF);
+    if (!SCHEDULE_EXTRAS && (t.tz || t.untilTs || t.runAt || t.quiet || /L/i.test(t.schedule ?? ""))) throw new Error(SCHEDULE_EXTRAS_OFF);
     const tz = (t.tz ?? "").trim();
     if (!isValidTimeZone(tz)) throw new Error(`unknown time zone "${tz}"`);
     const untilTs = t.untilTs ? Math.round(Number(t.untilTs)) : 0;
@@ -364,6 +365,7 @@ export class Triggers {
     const t = this.get(tid);
     if (!t) throw new Error("no such trigger");
     if (!WATCHES && (patch.watch || patch.event || (patch.enabled === true && (t.watchUrl || t.event)))) throw new Error(WATCHES_OFF);
+    if (!SCHEDULE_EXTRAS && (patch.tz || patch.untilTs || patch.runAt || patch.quiet || /L/i.test(patch.schedule ?? ""))) throw new Error(SCHEDULE_EXTRAS_OFF);
     const tz = patch.tz !== undefined ? String(patch.tz).trim() : t.tz;
     if (!isValidTimeZone(tz)) throw new Error(`unknown time zone "${tz}"`);
     const untilTs = patch.untilTs !== undefined ? Math.round(Number(patch.untilTs) || 0) : t.untilTs;
@@ -901,7 +903,7 @@ export class Triggers {
   }
 
   fire(t: Trigger, payload: any, replay = false, isFinal = false, overrideText?: string, overrideSummary?: string): boolean {
-    const baseText = overrideText !== undefined ? overrideText : t.kind === "webhook" ? webhookPrompt(t.prompt, payload) : render(t.prompt, payload);
+    const baseText = overrideText !== undefined ? overrideText : t.kind === "webhook" && WEBHOOK_BRINGS_ALL ? webhookPrompt(t.prompt, payload) : render(t.prompt, payload);
     const text = [baseText, isFinal ? `Note: This is the final scheduled run for "${t.name}".` : "", t.quiet ? QUIET_RULE : ""].filter(Boolean).join("\n\n");
     const summary = overrideSummary !== undefined ? overrideSummary : summarize(payload);
     // removed while this run was on its way
@@ -1056,7 +1058,7 @@ export class Triggers {
     this.db.prepare("UPDATE trigger_runs SET status = 'failed', error = ? WHERE id = ?").run(reason, runId);
     const streak = t.failStreak + 1;
     this.db.prepare("UPDATE triggers SET fail_streak = ? WHERE id = ?").run(streak, tid);
-    if (t.enabled && streak >= MAX_FAIL_STREAK) {
+    if (PAUSE_AFTER_FAILURES && t.enabled && streak >= MAX_FAIL_STREAK) {
       this.db.prepare("UPDATE triggers SET enabled = 0, paused_reason = 'failures' WHERE id = ?").run(tid);
       if (this.svc.chat(t.chatId)) {
         this.svc.insertMessage({

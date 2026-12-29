@@ -13,7 +13,8 @@ import { now, getSetting, json } from "../db.ts";
 import { AcpConnection, DEFAULT_SESSION_OPEN_TIMEOUT_MS, errorText, isPreparing, type PermissionRequest, type PermissionOutcome } from "./acp.ts";
 import { engineById, agentDirs, putInInbox, sandboxMemory, type EngineContext, type LaunchSpec, type ModelProvider } from "./engines.ts";
 import type { Services, Agent, Delivery } from "../services.ts";
-import { ANSWER_LATER, MAY_STAY_OUT, SORT_ANSWERS } from "../off.ts";
+import { randomBytes } from "node:crypto";
+import { ANSWER_LATER, MAY_STAY_OUT, SAME_MODEL_TOKEN, SORT_ANSWERS } from "../off.ts";
 import { namesToTell } from "../agentnames.ts";
 import { CANT_ANSWER, MENTION_ALL, mentions, type Message } from "../services.ts";
 import { cleanFileName, fileDiskPath, formatBytes, MAX_DELIVERY_COPY_BYTES } from "../files.ts";
@@ -1502,7 +1503,7 @@ export class AgentRuntime {
 
   opts: RuntimeOptions;
 
-  modelProxy = new ModelProxy((agentId) => this.gateway.derivedSecret(`model proxy ${agentId}`));
+  modelProxy = new ModelProxy((agentId) => (SAME_MODEL_TOKEN ? this.gateway.derivedSecret(`model proxy ${agentId}`) : randomBytes(24).toString("base64url")));
 
   /** network limits for agent containers (null: Docker's normal network) */
   egress: Egress | null = null;

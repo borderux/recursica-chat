@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { openDb, getSetting, setSetting, json, type DB } from "./db.ts";
-import { DELETE_OLD_UPLOADS } from "./off.ts";
+import { DELETE_OLD_UPLOADS, START_BEFORE_SCHEDULE } from "./off.ts";
 import { Vault, token } from "./crypto.ts";
 import { Bus } from "./bus.ts";
 import { Services } from "./services.ts";
@@ -181,7 +181,7 @@ export class App {
     });
     this.runtime.approvalTtlMs = cfg.approvalTtlMs;
     this.triggers = new Triggers(this.db, this.svc);
-    this.triggers.onSoon = (agentId, chatId) => void this.runtime.warmInTurn(agentId, chatId);
+    if (START_BEFORE_SCHEDULE) this.triggers.onSoon = (agentId, chatId) => void this.runtime.warmInTurn(agentId, chatId);
     this.gateway.triggers = this.triggers;
     const isHosted = () => {
       const h = json<{ consoleUrl?: string; instanceId?: string; secretId?: string }>(getSetting(this.db, "hosting") ?? "", {});
