@@ -120,3 +120,30 @@ test("every other screen", async () => {
     ...["server", "engines", "models", "apps", "mcp", "triggers", "log"].map((s): [string, string] => [`settings ${s}`, `/settings/${s}`]),
   ]);
 });
+
+test("a chat on a phone: the task list's open tasks first, the done ones as one line, Archive under the three dots, thumb sizes", async () => {
+  await at(390);
+  await page.goto(`${h.url}/chats/${ids.chat}`, { waitUntil: "networkidle0" });
+  const card = await page.waitForSelector(".plan-card");
+  const titles = () => page.$$eval(".plan-card .todo li", (l) => l.map((e) => (e as HTMLElement).innerText.split("\n")[0]));
+  assert.deepEqual(await titles(), ["Pick how every page of the shift overview shows that it is offline", "Draft the overview page with its table and its empty state", "Write the words"]);
+  assert.equal(await page.$eval(".plan-done", (e) => (e as HTMLElement).innerText.trim()), "1 done");
+  assert.doesNotMatch(await page.$eval(".plan-card", (e) => (e as HTMLElement).innerText), /Archive/);
+  await page.tap(".plan-done");
+  assert.equal((await titles()).at(-1), "Collect the inputs");
+  await page.tap('.plan-card button[aria-label="More"]');
+  await page.waitForSelector(".plan-menu [role=menuitem]");
+  assert.deepEqual(await tooWide(), [], "the menu fits");
+  assert.match(await page.$eval(".plan-menu", (e) => (e as HTMLElement).innerText), /^\s*Archive task list\s*$/);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".plan-menu", { hidden: true });
+  assert.ok(card);
+  const low = await page.$$eval("#root button, #root a.btn, #root select, #root textarea", (l) => l.filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < (e.tagName === "TEXTAREA" ? 30 : 44)).map((e) => `${e.className} ${e.getAttribute("aria-label") ?? (e as HTMLElement).innerText}`));
+  assert.deepEqual(low, [], "big enough for a thumb");
+  assert.equal(await page.$(".rail-fixed a[aria-label=Board]").then((e) => e?.isVisible() ?? false), false, "the bar makes room for the chat");
+  const names = await page.$$eval(".convo-head button", (l) => l.filter((e) => e.getClientRects().length).map((e) => e.getAttribute("aria-label") || (e as HTMLElement).textContent?.trim()));
+  assert.ok(names.length && names.every(Boolean), `every icon has a name: ${names}`);
+  await page.tap(".phone-bar button");
+  await page.waitForSelector(".row-chat", { visible: true });
+  assert.ok(page.url().endsWith("/chats"), "Back is the list, and it stays the list");
+});

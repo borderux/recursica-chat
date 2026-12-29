@@ -9,9 +9,7 @@ import { CardInChat, useCardLinks } from "../ui/cardinchat.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
 import { plainTimes } from "../localtime.ts";
 import { CallPreview, previewOf } from "../ui/toolpreview.tsx";
-import { progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
-import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../agentstarters.ts";
 import { addFiles, leftOutNotice } from "../attachlimit.ts";
 import { draftKey, useDraft } from "../keptdrafts.ts";
@@ -27,13 +25,14 @@ import { questionOf } from "../chatquestion.ts";
 import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
 import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
 import { isPhone, usePhone } from "../phone.ts";
+import { PlanCard } from "../ui/plancard.tsx";
 import { askedLater, questionLists } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
 import { NotInChatNote } from "../ui/notinchat.tsx";
 import { AddAgent, useAddsInChat } from "../ui/addagent.tsx";
-import { PLAN_WORD, planWord } from "../planword.ts";
+import { PLAN_WORD } from "../planword.ts";
 import {
   AgentAv,
   Cluster,
@@ -51,7 +50,6 @@ import {
   statusLabel,
   tintVars,
   vis,
-  WorkingMark,
   withMentions,
 } from "../ui/ui.tsx";
 
@@ -790,63 +788,6 @@ export function TaskBox({ t, onToggle }: { t: Pick<Task, "status">; onToggle?: (
       {t.status === "done" && <Icon n="check" />}
       {t.status === "cancelled" && <Icon n="x" />}
     </span>
-  );
-}
-
-function PlanCard({ m }: { m: Message }) {
-  const { agent, user, fail, go } = useStore();
-  const steps: Task[] = m.meta.steps ?? [];
-  const done = steps.filter((s) => s.status === "done").length;
-  const toggle = (t: Task) => api.patch(`/api/tasks/${t.id}`, { status: t.status === "done" ? "todo" : "done" }).catch(fail);
-  const planId: string = m.meta.planId ?? "";
-  const archived = steps.length > 0 && steps.every((s) => s.archivedAt);
-  const archive = (restore: boolean) => api.post(`/api/plans/${planId}/${restore ? "restore" : "archive"}`, {}).catch(fail);
-  return (
-    <div className="card">
-      <div className="card-h">
-        {m.body || PLAN_WORD}
-        <span className="muted">
-          {done} of {steps.length} done
-        </span>
-      </div>
-      <div className="card-b">
-        <ul className="todo">
-          {steps.map((t) => (
-            <li key={t.id}>
-              {personMoves(t) ? (
-                <TaskBox t={t} onToggle={() => toggle(t)} />
-              ) : (
-                <span title={agentRunNote(agent(t.assigneeId)?.name ?? "An agent")} aria-disabled="true">
-                  <TaskBox t={t} />
-                </span>
-              )}
-              <span className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>
-                {t.title}
-                {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>}
-              </span>
-              <span className="who">
-                {t.status === "needs_you" && <Icon n="lock" size="sm" className="muted" />}
-                {t.assigneeType === "agent" && <WorkingMark a={agent(t.assigneeId)} chatId={m.chatId} done={!showsWorking(t)} />}
-                {t.assigneeType === "agent" && <AgentAv a={agent(t.assigneeId)} size={28} dot={false} />}
-                {t.assigneeType === "user" && <UserAv u={user(t.assigneeId)} size={28} />}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="card-f">
-        <button className="btn sm ghost" onClick={() => go(boardOf(m.chatId))}>
-          Open tasks
-          <Icon n="right" size="sm" />
-        </button>
-        {planId && (
-          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? `Bring the ${planWord}'s tasks back to the lists` : `Put the ${planWord}'s tasks away: this button brings them back`}>
-            <Icon n={archived ? "refresh" : "box"} size="sm" />
-            {archived ? `Restore ${planWord}` : `Archive ${planWord}`}
-          </button>
-        )}
-      </div>
-    </div>
   );
 }
 

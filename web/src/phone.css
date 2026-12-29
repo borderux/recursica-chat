@@ -88,6 +88,8 @@
   .bub { max-width: 100%; min-width: 0; }
   .composer { margin: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
   .composer .round, .composer .round.plus { width: 44px; height: 44px; }
+  /* the small links under a message: a thumb's height, in the same place */
+  .meta .linkbtn, .voice-ctl .linkbtn { min-height: 44px; margin-block: -14px; padding-inline: 4px; }
   .suggest { padding: 4px 12px 0; }
   .todo .who { flex: none; }
 
