@@ -13,7 +13,7 @@ import { answerField, buttonChoices, fieldAnswer, turn } from "../web/src/answer
 import { answerParts, chosenLine, shortLead } from "../web/src/answersentence.ts";
 import { cardPlan } from "../web/src/board.ts";
 import { isClosed, noteOf, questionWindow } from "../web/src/needsyou.ts";
-import { onlyAsks, questionHeading, questionLists, textUnderTitle } from "../web/src/questionsaid.ts";
+import { onlyAsks, questionHeading, questionLists, textUnderTitle, wholeTitle } from "../web/src/questionsaid.ts";
 import * as webWords from "../web/src/samequestion.ts";
 import type { Task, TaskComment } from "../web/src/api.ts";
 
@@ -413,6 +413,31 @@ test("the words beside an answer are the answerer's own, never another person's"
 
 test("a finished task has nothing to answer", () => {
   assert.deepEqual((["todo", "working", "checking", "needs_you", "done", "cancelled", undefined] as const).map(isClosed), [false, false, false, false, true, true, false]);
+});
+
+test("a cut title: the whole question heads the card, and no word of the text is lost", () => {
+  const title = "Should I take the damaged tools out of the list on the…?";
+  const whole = "Should I take the damaged tools out of the list on the first page and delete their bookings?";
+  const words = (s: string) => s.replace(/[*`]/g, "").split(/\s+/).filter(Boolean);
+  for (const [cut, body, head] of [
+    [title, whole, whole],
+    [title, `${whole} There are four.`, whole],
+    [title, `**${whole}**\n\nThere are four.`, whole],
+    [title.replace("?", ""), `${whole} There are four.`, whole],
+    [title, "Should I take the damaged tools out of the list on the next page? Then again: and delete their bookings?", "Should I take the damaged tools out of the list on the next page?"],
+    [title, "It deletes their bookings too.", title], // the sentence isn't there: the title as it came, the text whole
+    ["Which theme?", "Which theme? Light reads better.", "Which theme?"],
+  ]) {
+    const q = { title: cut, body };
+    assert.equal(wholeTitle(q), head, body);
+    assert.equal(questionHeading(q), head, "the window's title is the same");
+    const seen = words(`${head} ${textUnderTitle(cut, body)}`);
+    for (const w of words(body)) assert.ok(seen.includes(w), `"${w}" is on the card: ${body}`);
+  }
+  // the message is left out only when the card says all of it
+  assert.equal(onlyAsks(`A question for you: ${title}`, { title, body: whole }), true);
+  assert.equal(onlyAsks(whole, { title, body: whole }), true);
+  assert.equal(onlyAsks(`A question for you: ${whole}`, { title, body: "There are four." }), false, "it says more than the card");
 });
 
 test("the title once: what the text says after it, also for a cut title, and a text in other words whole", () => {
