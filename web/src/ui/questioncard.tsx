@@ -15,6 +15,7 @@
 //   one zip, or .json and .css files. Choosing them uploads them to the task and answers with them;
 //   the server's reason, if it refuses, shows in the row;
 // - for a person who may not answer (work roles), the options without any button, and who may.
+//   One who wrote the message it is about has the button of a choice kept for them (server/src/writerchoice.ts);
 // - when the question asks whether its answer trains the agent (`training`), a checkbox with its label
 //   under the answer controls, checked by default, sent with the answer (ui/trainingchoice.tsx);
 // - the question's details, when the agent gave some: what its team reads (a check's score, ids), folded
@@ -88,7 +89,7 @@ function Recommended({ reason }: { reason?: string }) {
 
 /** `shown`: the titles its window says already, none in the chat. `note`: the words the person sent with their choice. `closed`: its task is finished. */
 export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "", closed = false }: { closed?: boolean; q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[]; note?: string }) {
-  const { fail } = useStore();
+  const { fail, me } = useStore();
   const mine = useMyRoles();
   const can = mayAnswer(q, mine);
   const [busy, setBusy] = useState(false);
@@ -145,6 +146,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const take = (choice: string) => (waits(choices.find((c) => c.value === choice)) ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
   const live = !ans && can && !closed;
   const over = !ans && closed;
+  // a choice kept for the person who wrote the message it is about: theirs whatever their roles
+  const theirs = ans || can || closed ? [] : choices.filter((c) => !!c.writer && c.writer === me.id);
   const who = whoMayAnswer(q.workRoles);
   const inWindow = shown.length > 0;
   // the window's title already says it: said once
@@ -175,6 +178,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       )}
       {over && <p className="small muted q-closed" data-question-closed>This question is closed. Nobody answered it.</p>}
       {!ans && !over && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
+      {theirs.length > 0 && <p className="small q-who">You wrote the message, so you can choose "{theirs[0].label}".</p>}
       {ans || over ? null : q.pick ? (
         live ? (
           <PickForm q={q} trains={trains} onAnswered={onAnswered} reload={reload} />
@@ -184,7 +188,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       ) : hasMenus(q) ? (
         <QuestionMenus q={q} live={live} busy={busy} turned={turned} onChoose={take} />
       ) : quickAnswers(q) ? (
-        <QuestionButtons q={q} live={live} busy={busy} turned={turned} onChoose={take} />
+        <QuestionButtons q={q} live={live} theirs={theirs.map((c) => c.value)} busy={busy} turned={turned} onChoose={take} />
       ) : (
         <table className="q-options">
           <tbody>
@@ -192,7 +196,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
               <tr key={c.value} data-option={c.value}>
                 <th scope="row">
                   <div className="q-name">
-                    {live ? (
+                    {live || theirs.includes(c) ? (
                       <button
                         type="button"
                         className="btn sm q-choose"

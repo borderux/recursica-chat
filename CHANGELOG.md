@@ -21,7 +21,7 @@ All notable changes to CircleChat are listed here. The format follows [Keep a Ch
 - **Buttons under an agent's message.** An agent can offer one or two things to do with its answer, such as "Save it", without asking a question. After a press, one line says what was chosen and by whom.
 - **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept.
 
-- **A message that names no one can find its agent.** With `CIRCLECHAT_ASK_WHICH_AGENT=on`, one service reads it and says which agent it's for, instead of the agent that spoke last getting every one. A stop never waits for that. Off by default.
+- **A message that names no one can find its agent.** With `CIRCLECHAT_ASK_WHICH_AGENT=on`, one service reads it and says which agent it's for, instead of the agent that spoke last getting every one. A stop never waits for that. The message can be sent on to another agent, or be for neither, which its writer may always say. One that couldn't be read for ten minutes gets one line in the chat. Off by default.
 - **Leave a group:** in the group's details.
 - **You, in Settings:** change your own name, and sign out all your other devices.
 

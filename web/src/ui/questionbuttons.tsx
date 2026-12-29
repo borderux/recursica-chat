@@ -11,13 +11,13 @@ import { asksMore } from "../choiceinputs.ts";
 /** Whether a question's answers show as a row of buttons. */
 export const quickAnswers = (q: TaskComment): boolean => !q.choices?.some((c) => c.file || c.recommended || (c.description && (!q.series || q.ownAnswer)));
 
-/** `turned`: the choice the card's text field, or its list, stands for now, after a click on its button. */
-export function QuestionButtons({ q, live, busy, turned, onChoose }: { q: TaskComment; live: boolean; busy: boolean; turned: string; onChoose: (choice: string) => void }) {
+/** `theirs`: the choices this person may take though the rest isn't theirs to answer. `turned`: the choice the card's text field, or its list, stands for now, after a click on its button. */
+export function QuestionButtons({ q, live, theirs = [], busy, turned, onChoose }: { q: TaskComment; live: boolean; theirs?: readonly string[]; busy: boolean; turned: string; onChoose: (choice: string) => void }) {
   const choices = live ? buttonChoices(q) : (q.choices ?? []);
   return (
     <div className="q-quick" role="group" aria-label="Your answer">
       {choices.map((c) =>
-        live ? (
+        live || theirs.includes(c.value) ? (
           <button key={c.value} type="button" className={(c.ends ? "btn sm q-way-out" : c.small ? "btn sm" : "btn") + " q-choose"} data-choice={c.value} disabled={busy} aria-pressed={c.note ? turned === c.value : undefined} aria-expanded={asksMore(c) ? turned === c.value : undefined} title={c.description} onClick={() => onChoose(c.value)}>
             {c.label}
           </button>
