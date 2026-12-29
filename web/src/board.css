@@ -79,24 +79,6 @@
   .board-filters { display: none; }
   .board-filter-btn, .board-all { display: inline-flex; }
 }
-/* a phone: the app fits the screen here, and the columns scroll sideways, one at a time */
-@media (max-width: 600px) {
-  .app-root:has(> .board-screen) { min-width: 0; width: 100vw; overflow: hidden; }
-  .board-top { padding: 14px 16px 12px; }
-  .board-top h2 { font-size: 22px; }
-  .board-cols { display: flex; gap: 10px; padding: 12px 16px 16px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; overscroll-behavior-x: contain; }
-  .board-col { flex: 0 0 calc(100% - 44px); scroll-snap-align: start; }
-  .overlay:has(.board-sheet) { padding: 0; place-items: end stretch; }
-  .overlay:has(.board-sheet) .modal { width: 100% !important; border-radius: 18px 18px 0 0; max-height: 88vh; }
-  .overlay:has(.board-sheet) .modal-f { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-  /* the open task: a sheet over the whole screen */
-  .overlay:has(> .modal > .modal-b > .bt) { padding: 0; place-items: stretch; }
-  .overlay:has(> .modal > .modal-b > .bt) > .modal { width: 100% !important; height: 100%; max-height: none; border-radius: 0; }
-  .overlay:has(> .modal > .modal-b > .bt) > .modal > .modal-b { flex: 1; }
-  .overlay:has(> .modal > .modal-b > .bt) > .modal > .modal-f { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-  .bt select.bt-select { height: 44px; font-size: 16px; }
-}
-
 /* the plan menu (ui/planmenu.tsx): plan groups that open to their plans, then the plans in none */
 .pm { position: relative; }
 .board-filters .pm-btn { height: 34px; width: 200px; font-size: 13.5px; padding: 0 10px 0 12px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; text-align: left; }
@@ -155,4 +137,3 @@
 
 /* one column chosen (?column=…): it keeps a card's width, not a quarter of the screen */
 .board-cols.board-one { grid-template-columns: minmax(260px, 440px); }
-@media (max-width: 600px) { .board-one .board-col { flex-basis: 100%; } }

@@ -22,6 +22,8 @@ import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
 import { AppLinks, setAppLinks } from "./ui/applinks.tsx";
+import { PhoneBack, PhoneMore } from "./ui/phonenav.tsx";
+import { phoneBack, usePhone } from "./phone.ts";
 import { rememberBack, takeBack } from "./signinback.ts";
 
 interface Boot {
@@ -171,7 +173,9 @@ function Routes() {
 }
 
 function Shell({ rail, children }: { rail: string; children: ReactNode }) {
-  const { go, chats, me, who } = useStore();
+  const { go, path, chats, me, who } = useStore();
+  const phone = usePhone();
+  const back = phone ? phoneBack(path) : null;
   const needsYou = useNeedsYouCount();
   const lowCredits = useLowCredits();
   const [noteHidden, setNoteHidden] = useState(false);
@@ -202,21 +206,21 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
     </a>
   );
   return (
-    <div className="app-root">
+    <div className={"app-root" + (back ? " has-detail" : "")}>
       <RailFrame>
-        <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>
+        {!phone && <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>}
         {item("chats", "chat", "Chats", "/chats", unread)}
         {item("board", "layers", "Board", "/board", needsYou, needsYou ? `Board: ${needsYou} waiting under Needs input` : "Board")}
-        {item("memory", "memory", "Memory", "/memory")}
+        {!phone && item("memory", "memory", "Memory", "/memory")}
         {item("people", "users", "People and agents", "/people")}
-        {item("metrics", "signal", "Metrics", "/metrics")}
-        <AppLinks />
-        <div className="bottom">
+        {!phone && item("metrics", "signal", "Metrics", "/metrics")}
+        {phone ? <PhoneMore rail={rail} /> : <AppLinks />}
+        {!phone && <div className="bottom">
           {item("settings", "gear", "Settings", lowCredits ? "/settings/credits" : "/settings/server", lowCredits ? 1 : 0)}
           <span className="me" title={`${who(me.id)} (you)`} onClick={() => go("/settings/server")}>
             <UserAv u={me} size={40} dot />
           </span>
-        </div>
+        </div>}
       </RailFrame>
       {children}
       <Reconnecting />
@@ -228,6 +232,7 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
           <button aria-label="Hide" onClick={() => setNoteHidden(true)}><Icon n="x" size="sm" /></button>
         </div>
       )}
+      {back && <PhoneBack to={back} />}
     </div>
   );
 }
