@@ -296,7 +296,7 @@ for (const [what, file] of Object.entries(FILES))
     await page.waitForSelector(`${card} button[data-choice="read"]`, { timeout: 15_000 });
     let text = await thread();
     assert.equal(count(text, "How should I use"), 1, text);
-    assert.equal(await inner(`${card} .q-title`), title);
+    assert.equal(await inner(`${card} .q-title`), `How should I use ${file}?`, "the whole question, also when its title came cut");
     assert.equal(await inner(`${card} .q-body`), "There are none yet.");
     assert.doesNotMatch(text, /\d of \d done|Task list|Open the card|Choose this/, text);
     const width = await page.$eval(".thread", (e) => e.getBoundingClientRect().width);
@@ -322,6 +322,7 @@ for (const [what, file] of Object.entries(FILES))
     await page.click(`${card} .q-chosen`);
     await page.waitForSelector(`${OVERLAY} [data-answered-by]`, { timeout: 10_000 });
     const all = await inner(OVERLAY);
+    assert.equal(count(all, `How should I use ${file}?`), 1, all);
     assert.equal(count(all, "How should I use"), 1, all);
     assert.match(all, /Just read it\. Person A chose this, today at \d/);
     assert.doesNotMatch(all, NOT_A_TASK, all);

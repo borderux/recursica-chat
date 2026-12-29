@@ -43,7 +43,7 @@ import { AnswerSentence, ChosenLine, usePersonName } from "./answersentence.tsx"
 import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
-import { questionHeading, textUnderTitle } from "../questionsaid.ts";
+import { questionHeading, textUnderTitle, wholeTitle } from "../questionsaid.ts";
 import { answerField, buttonChoices, fieldAnswer, turn } from "../answerfield.ts";
 import { boardUrl, NO_FILTERS } from "../board.ts";
 import { AnswerFieldForm } from "./answerfield.tsx";
@@ -150,9 +150,9 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
-    <section className={ans || over ? "q-card q-answered" : "bt-answer q-card"} aria-label={q.title || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
+    <section className={ans || over ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
       {!ans && step && <div className="q-step" data-question-step={step}>{step}</div>}
-      {!ans && !said && <div className="q-title">{q.title || `${name} needs input`}</div>}
+      {!ans && !said && <div className="q-title">{wholeTitle(q) || `${name} needs input`}</div>}
       {!ans && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
       {!ans && q.picture && <QuestionPicture picture={q.picture} />}
       {q.link && (!ans || inWindow) && (

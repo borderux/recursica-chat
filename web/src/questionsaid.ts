@@ -4,23 +4,35 @@
 // text. These say what to leave out, by the words alone. Pure, for the tests.
 import { questionOf } from "./chatquestion.ts";
 import type { TaskComment } from "./api.ts";
-import { afterTitle, plain, sameQuestion } from "./samequestion.ts";
+import { afterTitle, isCut, plain, sameQuestion } from "./samequestion.ts";
 
 /** The words before a question the server puts in the chat itself (server/src/questionsinchat.ts). */
 const LEAD = /^a question for you:\s*/i;
 
-/** Whether a message says only what its question's card says: its title, its text, or both. A lead cut short with "…" counts. */
+/**
+ * A question's title as people see it. A cut one gives way to the whole sentence its text starts with, since
+ * the end of a question may be what a person must know: "…and delete their bookings?". Without that
+ * sentence the title stays as it is, and the text whole.
+ */
+export function wholeTitle(q: Pick<TaskComment, "title" | "body">): string {
+  const title = q.title?.trim() ?? "";
+  const at = title && isCut(title) ? afterTitle(title, q.body) : 0;
+  return at ? q.body.slice(0, at).replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim() : title;
+}
+
+/** Whether a message says only what its question's card says: its title, its text, or both. A lead cut short with "…" counts,
+ * a message that says more of the question than its card does not. */
 export function onlyAsks(message: string, q: Pick<TaskComment, "title" | "body">): boolean {
   const said = plain(message.replace(LEAD, ""));
-  const title = plain(q.title ?? "");
+  const title = plain(wholeTitle(q));
   const body = plain(q.body);
-  if (!said || sameQuestion(said, title) || said === body || said === `${title} ${body}`.trim()) return true;
+  if (!said || (sameQuestion(said, title) && said.length <= title.length) || said === body || said === `${title} ${body}`.trim()) return true;
   if (!LEAD.test(message)) return false;
   const start = said.replace(/…$/, "").trimEnd();
   return title.startsWith(start) || body.startsWith(start);
 }
 
-/** The card's text under its title, without a first sentence or paragraph that says the title again (samequestion.ts). */
+/** The card's text under its title (wholeTitle), without a first sentence or paragraph that says the title again (samequestion.ts). */
 export function textUnderTitle(title: string | null | undefined, body: string): string {
   if (!title?.trim()) return body;
   const at = afterTitle(title, body);
@@ -30,9 +42,9 @@ export function textUnderTitle(title: string | null | undefined, body: string): 
 /** The most a question's first line may have to head its window. */
 const MAX_HEADING = 200;
 
-/** A question as its window's title: its title, else its first line when that stands alone and is short; "" otherwise. */
+/** A question as its window's title: its title, whole, else its first line when that stands alone and is short; "" otherwise. */
 export function questionHeading(q: Pick<TaskComment, "title" | "body">): string {
-  if (q.title?.trim()) return q.title.trim();
+  if (q.title?.trim()) return wholeTitle(q);
   const first = (q.body.trim().split(/\n\s*\n/)[0] ?? "").replace(/\*\*/g, "").trim();
   return first.includes("\n") || first.length > MAX_HEADING ? "" : first;
 }

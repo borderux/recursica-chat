@@ -19,6 +19,9 @@ function cutOf(words: string): { head: string; tail: string } | null {
   return /^[?!.]*$/.test(tail) ? { head: words.slice(0, at).trimEnd(), tail } : null;
 }
 
+/** Whether a title is cut with "…" before its end. */
+export const isCut = (title: string): boolean => !!cutOf(plain(title));
+
 const covers = (cut: string, whole: string): boolean => {
   const c = cutOf(cut);
   return !!c && whole.length > c.head.length && whole.startsWith(c.head) && whole.endsWith(c.tail);
