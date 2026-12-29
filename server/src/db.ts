@@ -592,7 +592,11 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
 function addMissingColumns(db: DB): void {
   for (const [table, column, definition] of ADDED_COLUMNS) {
     const have = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-    if (!have.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    if (have.some((c) => c.name === column)) continue;
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    // before 2.3 a schedule's last run was kept in UTC, now it is the server's own time: an old one could look like
+    // a run still to come, and the next run would be skipped (alreadyRanMinute in triggers.ts)
+    if (table === "triggers" && column === "tz") db.exec("UPDATE triggers SET last_run_minute = ''");
   }
 }
 

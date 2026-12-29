@@ -38,6 +38,26 @@ function fill(db: DatabaseSync, tables: string[], tag: string): string[] {
   return filled;
 }
 
+test("a schedule's last run from before the update is forgotten once, since it was in UTC", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cc-test-"));
+  try {
+    const path = join(dir, "circlechat.db");
+    let db = openBefore(path) as DatabaseSync;
+    db.prepare("INSERT INTO triggers(id, kind, name, schedule, chat_id, agent_id, prompt, last_run_minute, created_at) VALUES('t1', 'schedule', 'Brief', '0 9 * * *', 'c1', 'a1', 'go', '2026-12-28T17:00', 1)").run();
+    db.close();
+    const last = () => (db.prepare("SELECT last_run_minute AS m FROM triggers WHERE id = 't1'").get() as any).m;
+    db = openDb(path) as DatabaseSync;
+    assert.equal(last(), "");
+    db.prepare("UPDATE triggers SET last_run_minute = '2026-12-29T09:00' WHERE id = 't1'").run();
+    db.close();
+    db = openDb(path) as DatabaseSync;
+    assert.equal(last(), "2026-12-29T09:00", "and only once: a restart in the same minute doesn't run it twice");
+    db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the old version opens a database this version used, writes to every table it knows, and nothing is lost", () => {
   const dir = mkdtempSync(join(tmpdir(), "cc-test-"));
   try {

@@ -41,6 +41,12 @@ none of them.
 - **A start that failed** is tried once more. **An OpenClaw answer that broke off** goes on once, in the same session.
 - **A chain between agents** ends after five steps, and the chat says so. That is as before, for every agent.
 
+## Before a part is turned on
+
+- **Mailboxes:** not before `mailparser` is newer than 3.15.10. That version, and the packages it uses to read mail
+  (`html-to-text`, `htmlparser2`, `domutils`), have known faults of high severity. While mailboxes are off, no mail
+  reaches them.
+
 ## Known, and not repaired here
 
 After a sign-out on another device, no new messages arrive on an open page, but what was on it stays until somebody
