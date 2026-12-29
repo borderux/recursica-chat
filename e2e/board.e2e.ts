@@ -99,6 +99,48 @@ after(async () => {
   await h?.close();
 });
 
+const badge = () => page.evaluate(() => document.querySelector('.rail a[aria-label="Board"] .badge')?.textContent ?? "");
+
+test("the rail: the Board icon carries the number of cards in Needs input, live; Needs input and Tasks have no icon", async () => {
+  await waitFor(async () => (await badge()) === "2" || null, "two cards wait", 10_000, 100);
+  assert.equal(await page.$('.rail a[aria-label="Needs input"], .rail a[aria-label="Tasks"]'), null);
+  assert.match((await page.$eval('.rail a[aria-label="Board"]', (a) => a.getAttribute("title"))) ?? "", /^Board: 2 waiting under Needs input$/);
+  h.app.svc.updateTask(ids.budget, { status: "working" });
+  await waitFor(async () => (await badge()) === "1" || null, "one left the column", 10_000, 100);
+  h.app.svc.updateTask(ids.budget, { status: "needs_you" });
+  await waitFor(async () => (await badge()) === "2" || null, "and back", 10_000, 100);
+});
+
+test("old addresses lead on: /needs and /tasks to the whole board, a chat's tasks to its part, a task to its card", async () => {
+  const at = async (from: string, to: string) => {
+    await page.goto(`${h.url}${from}`, { waitUntil: "networkidle0" });
+    await waitFor(() => page.url() === `${h.url}${to}`, `${from} leads to ${to}`);
+    await page.waitForSelector("[data-col]");
+    assert.equal(await page.evaluate(() => document.querySelector(".rail a.on")?.getAttribute("aria-label")), "Board", from);
+  };
+  await at("/needs", "/board");
+  await at("/needs/ap_missing", "/board");
+  await at("/tasks", "/board");
+  assert.equal(await page.$$eval("[data-col]", (l) => l.length), 4, "no filter: every column");
+  await at(`/tasks/${ids.launch}`, `/board?chat=${ids.launch}`);
+  await waitFor(async () => (await columnOf(page, ids.hero)) !== "" && (await columnOf(page, ids.summary)) === "", "that chat's cards alone");
+  await at(`/tasks/${ids.hero}`, `/board?task=${ids.hero}`);
+  await page.waitForSelector("[role=dialog]");
+  // from a chat: the button in its head, then Back is the chat again
+  await page.goto(`${h.url}/chats/${ids.launch}`, { waitUntil: "networkidle0" });
+  await (await page.waitForSelector('.main button[aria-label="Board"]'))!.click();
+  await waitFor(() => page.url() === `${h.url}/board?chat=${ids.launch}`, "the chat's part of the board");
+  await page.goBack({ waitUntil: "networkidle0" });
+  await waitFor(() => page.url().startsWith(`${h.url}/chats/${ids.launch}`), "back in the chat");
+  // a task found by the search opens its card
+  await page.goto(`${h.url}/search?q=hero`, { waitUntil: "networkidle0" });
+  const [row] = await page.$$("xpath/.//li[contains(., 'Pick the hero image')]");
+  assert.ok(row, "the search finds the task");
+  await row.click();
+  await waitFor(() => page.url() === `${h.url}/board?chat=${ids.launch}&task=${ids.hero}`, "its card, over its chat's part of the board");
+  await page.goto(`${h.url}/chats`, { waitUntil: "networkidle0" });
+});
+
 test("the board shows every chat's tasks in four columns, from the rail", async () => {
   await page.click('a[aria-label="Board"]');
   await page.waitForSelector("[data-col=done] [data-task]");

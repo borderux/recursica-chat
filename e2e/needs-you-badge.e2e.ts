@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The rail's Needs you icon in the browser (web/src/ui/needsyoubadge.tsx): a count of the Board's
-// cards in Needs you, live as tasks move in and out, that opens the board at that column; clearing
-// the filter; the old Needs you screen's addresses leading on; no count at 0; the phone. Generic names only.
+// The number on the rail's Board icon in the browser (web/src/ui/needsyoubadge.tsx): a count of the Board's
+// cards in Needs input, live as tasks move in and out; the board it opens, with no filter; one column and
+// back; the old Needs you screen's addresses leading on; no count at 0; the phone. Generic names only.
 // Run: npm run build && node --test e2e/needs-you-badge.e2e.ts
 // NEEDS_YOU_SHOTS=<dir> also saves screenshots.
 import { test, before, after } from "node:test";
@@ -16,7 +16,7 @@ const SHOTS = process.env.NEEDS_YOU_SHOTS ?? "";
 let h: Harness, browser: Browser, page: Page;
 const ids: Record<string, string> = {};
 
-const ICON = 'a[aria-label="Needs input"]';
+const ICON = '.rail a[aria-label="Board"]';
 const text = (p: Page) => p.evaluate(() => document.body.innerText);
 const waitText = (p: Page, re: RegExp, what: string, ms = 20_000) => waitFor(async () => re.test(await text(p)), what, ms, 150);
 /** The number on the icon, or 0 when it shows none. */
@@ -70,9 +70,9 @@ after(async () => {
   await h?.close();
 });
 
-test("the rail's Needs you icon counts the board's cards in Needs you", async () => {
+test("the rail's Board icon counts the board's cards in Needs you", async () => {
   await waitBadge(2, "two tasks wait on people");
-  assert.equal(await page.$eval(ICON, (a) => a.getAttribute("href")), "/board?column=needs_you");
+  assert.equal(await page.$eval(ICON, (a) => a.getAttribute("href")), "/board");
   await shot("rail-badge");
 });
 
@@ -92,15 +92,17 @@ test("the count follows tasks in and out of Needs you, live", async () => {
   await waitBadge(2, "back in");
 });
 
-test("a click opens the board at Needs you, with the same cards as the count", async () => {
+test("a click opens the whole board; its Needs input column has the same cards as the count", async () => {
   await page.click(ICON);
-  await waitFor(() => page.url().endsWith("/board?column=needs_you"), "the filtered board's address");
+  await waitFor(() => page.url().endsWith("/board"), "no filter in the address");
+  await waitFor(async () => (await columns()).length === 4 || null, "four columns");
+  await page.select('select[aria-label="Column"]', "needs_you");
   await page.waitForSelector("[data-col=needs_you] [data-task]");
   assert.deepEqual(await columns(), ["needs_you"], "only the Needs you column");
   await waitFor(async () => (await cards("needs_you")).length === (await badge()) || null, "the board shows as many cards as the icon counts");
   assert.ok((await cards("needs_you")).includes(ids.hero));
   assert.ok(!(await cards("needs_you")).includes(ids.theirs), "another chat's task isn't on it");
-  assert.equal(await railOn(), "Needs input", "the icon shows where you are");
+  assert.equal(await railOn(), "Board", "the icon shows where you are");
   assert.equal(await page.$eval('select[aria-label="Column"]', (s) => (s as HTMLSelectElement).value), "needs_you", "the Column menu says so");
   // a task that leaves Needs you leaves the filtered board and the count together
   const before = await badge();
@@ -131,12 +133,12 @@ test("Show everything brings back every column", async () => {
   await waitFor(() => page.url().endsWith("/board"), "All columns");
 });
 
-test("old Needs you addresses lead on: /needs to the filtered board, an approval to its chat", async () => {
+test("old Needs you addresses lead on: /needs to the board, an approval to its chat", async () => {
   await page.goto(`${h.url}/needs`, { waitUntil: "networkidle0" });
-  await waitFor(() => page.url().endsWith("/board?column=needs_you"), "/needs goes to the filtered board");
+  await waitFor(() => page.url().endsWith("/board"), "/needs goes to the board");
   await page.waitForSelector("[data-col=needs_you]");
   await page.goto(`${h.url}/needs/ap_missing`, { waitUntil: "networkidle0" });
-  await waitFor(() => page.url().endsWith("/board?column=needs_you"), "an approval that isn't there: the filtered board");
+  await waitFor(() => page.url().endsWith("/board"), "an approval that isn't there: the board");
   const ap = h.app.svc.createApproval({ agentId: ids.designer, chatId: ids.launch, source: "gateway", title: "Designer wants to run a command", detail: { tool: "example.tool" }, options: [] });
   await page.goto(`${h.url}/needs/${ap.id}`, { waitUntil: "networkidle0" });
   await waitFor(() => page.url().endsWith(`/chats/${ids.launch}`), "an approval: its chat");
@@ -162,8 +164,7 @@ test("phone: the icon counts, and the filtered board fills the screen", async ()
   await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
   await waitBadge(2, "phone count");
   await shot("phone-rail-badge");
-  await page.click(ICON);
-  await waitFor(() => page.url().endsWith("/board?column=needs_you"), "the filtered board");
+  await page.goto(`${h.url}/board?column=needs_you`, { waitUntil: "networkidle0" });
   await page.waitForSelector("[data-col=needs_you] [data-task]");
   assert.equal((await cards("needs_you")).length, 2);
   const m = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, view: window.innerWidth }));

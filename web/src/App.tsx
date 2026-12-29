@@ -7,7 +7,6 @@ import { Icon, UserAv } from "./ui/ui.tsx";
 import { Sprite } from "./ui/Sprite.tsx";
 import { AuthScreen } from "./screens/Auth.tsx";
 import { ChatsScreen } from "./screens/Chats.tsx";
-import { TasksScreen } from "./screens/Tasks.tsx";
 import { BoardScreen } from "./screens/Board.tsx";
 import { MemoryScreen } from "./screens/Memory.tsx";
 import { PeopleScreen } from "./screens/People.tsx";
@@ -18,8 +17,7 @@ import { SearchScreen } from "./screens/Search.tsx";
 import { MetricsScreen } from "./screens/Metrics.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
 import { PlanGroupNaming } from "./ui/plangroupnaming.tsx";
-import { NeedsRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
-import { NEEDS_YOU_BOARD } from "./board.ts";
+import { NeedsRedirect, TasksRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
@@ -126,15 +124,15 @@ function Routes() {
       body = <ChatsScreen chatId={b} info={params.get("info") === "1"} task={params.get("task") ?? ""} />;
       break;
     case "needs": // old links: questions live on the Board's cards now (ui/needsyoubadge.tsx)
-      rail = "needs";
+      rail = "board";
       body = <NeedsRedirect id={b} />;
       break;
-    case "tasks":
-      rail = "tasks";
-      body = <TasksScreen chatId={b} />;
+    case "tasks": // the board has every chat's tasks (ui/needsyoubadge.tsx)
+      rail = "board";
+      body = <TasksRedirect id={b} task={params.get("task") ?? ""} />;
       break;
     case "board":
-      rail = params.get("column") === "needs_you" ? "needs" : "board";
+      rail = "board";
       body = <BoardScreen search={q ?? ""} />;
       break;
     case "memory":
@@ -188,11 +186,11 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [go]);
-  const item = (k: string, icon: string, label: string, to: string, badge = 0) => (
+  const item = (k: string, icon: string, label: string, to: string, badge = 0, tip = label) => (
     <a
       className={rail === k ? "on" : ""}
       aria-label={label}
-      title={label}
+      title={tip}
       href={to}
       onClick={(e) => {
         e.preventDefault();
@@ -208,9 +206,7 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
       <RailFrame>
         <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>
         {item("chats", "chat", "Chats", "/chats", unread)}
-        {item("needs", "inbox", "Needs input", NEEDS_YOU_BOARD, needsYou)}
-        {item("tasks", "board", "Tasks", "/tasks")}
-        {item("board", "layers", "Board", "/board")}
+        {item("board", "layers", "Board", "/board", needsYou, needsYou ? `Board: ${needsYou} waiting under Needs input` : "Board")}
         {item("memory", "memory", "Memory", "/memory")}
         {item("people", "users", "People and agents", "/people")}
         {item("metrics", "signal", "Metrics", "/metrics")}

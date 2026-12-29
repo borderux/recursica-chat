@@ -119,7 +119,7 @@ Connected apps and MCP servers add more tools where they are granted.
 
 ### People's uploads
 
-People attach PDF, PNG, JPEG, `.txt` and `.md` files to a message, from the paperclip in the message box, or to a task, from the Tasks screen (`server/src/uploads.ts`).
+People attach PDF, PNG, JPEG, `.txt` and `.md` files to a message, from the paperclip in the message box, or to a task, from its card on the Board (`server/src/uploads.ts`).
 
 - **Who:** a person in the chat, as with posting, and never in an archived chat. Everyone who sees the chat sees the files. The uploader may delete their own uploads, and an admin any upload.
 - **Limits:** 10 MB a file, 10 files and 25 MB a message, 50 uploads a task, and the workspace's file space.

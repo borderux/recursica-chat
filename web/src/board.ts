@@ -52,7 +52,7 @@ export interface BoardQuery {
   plan: string;
   /** a plan group's id: the tasks of its plans */
   group: string;
-  /** one column only, or "" for all four (the rail's Needs input icon opens the board at "needs_you") */
+  /** one column only, or "" for all four */
   column: ColumnKey | "";
   /** every done and cancelled task, not only the last 14 days */
   allDone: boolean;
@@ -74,8 +74,17 @@ export function readQuery(search: string): BoardQuery {
 /** The columns the board shows for these filters: all four, or the one chosen. */
 export const shownColumns = (q: Pick<BoardQuery, "column">) => (q.column ? COLUMNS.filter((c) => c.key === q.column) : COLUMNS);
 
-/** The board at Needs input only, every other filter off: where the rail's Needs input icon goes. */
-export const NEEDS_YOU_BOARD = boardUrl({ ...NO_FILTERS, column: "needs_you", allDone: false });
+/** The whole board, or one chat's part of it, with a card open (`task`) or none. */
+export const boardOf = (chat = "", task = "") => boardUrl({ ...NO_FILTERS, chat, allDone: false }, task);
+
+/**
+ * Where an address of the Tasks screen leads now that the board has its work: /tasks to the board,
+ * /tasks/<chat> to that chat's part, and a task's id, there or in ?task=, to its card.
+ */
+export function boardForTasks(id = "", task = ""): string {
+  if (id.startsWith("t_")) return boardOf("", id);
+  return boardOf(id, task);
+}
 
 /** The address part for these filters: empty ones and the default Done window stay out of it. */
 export function writeQuery(q: BoardQuery): string {
