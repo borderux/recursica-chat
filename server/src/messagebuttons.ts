@@ -6,7 +6,7 @@
 //   POST /api/service/chats/:id/agent-messages, or on PATCH /api/service/status/:messageId when the
 //   status message ends as the answer. Not together with `question`. `workRoles` beside them, with a
 //   question's names and checks (workroles.ts): only a person who holds one of them may press. Left out,
-//   anyone in the chat may, also a person with no role.
+//   anyone in the chat may, also a person with no role; an empty list is a 400.
 // - Only this field makes a button. Words in a message, a quote or a file never do.
 // - POST /api/messages/:messageId/press { value }, for a person in the message's chat → 200 with the
 //   state. The first press counts, for both buttons: a later one is 409. Someone who may not press gets
@@ -59,6 +59,8 @@ export function parseButtons(db: DB, b: any): KeptButtons | undefined | { refuse
     if (!words || words.length > MAX_BUTTON_LABEL) return { refused: `a button's label is 1 to ${MAX_BUTTON_LABEL} characters` };
     list.push({ value, label: words });
   }
+  // an empty list may be a service that looked for its roles and found none: it never opens a button to all
+  if (Array.isArray(b.workRoles) && !b.workRoles.length) return { refused: "workRoles names no role: leave it out when anyone in the chat may press" };
   try {
     const roles = parseQuestionRoles(db, b.workRoles, true);
     return { list, ...(roles ? { workRoles: JSON.parse(roles) as string[] } : {}) };

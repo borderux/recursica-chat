@@ -131,6 +131,7 @@ test("roles: only a person who holds one may press, and a refused press uses not
   assert.equal((await s.press(s.b.c, mid, "save")).status, 200);
   assert.deepEqual((await s.read(mid)).json.pressed.by.workRoles, ["Role B"]);
   assert.equal((await s.say({ buttons: [SAVE], workRoles: ["Role Z"] })).status, 400, "a role that isn't on the list");
+  assert.equal((await s.say({ buttons: [SAVE], workRoles: [] })).status, 400, "an empty list never means anyone");
 
   const gone = (await s.say({ buttons: [SAVE], workRoles: ["Role B"] })).json.messageId;
   useWorkRoles(h.app.db, { roles: ["Role A"], newPeople: [] });
