@@ -27,6 +27,8 @@
 //   time, and may carry a picture with a spot marked (questionseries.ts).
 //   questionMenus is always true: a question's choices may sit in small menus, and its picture may leave
 //   the spot out (questionmenus.ts).
+//   messageButtons is on exactly when agent voice is: an agent's message may carry one or two buttons
+//   (`buttons` and `workRoles` on the two routes below that post the agent's text; messagebuttons.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
 //   text message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown
 //   only: it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
@@ -93,6 +95,7 @@ import { id } from "./crypto.ts";
 import { handlesIn, mentions } from "./services.ts";
 import { keepMentions } from "./agentkeys.ts";
 import { chatQuestion } from "./chatquestions.ts";
+import { parseButtons } from "./messagebuttons.ts";
 import { trainingChoice } from "./trainingchoice.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
@@ -295,7 +298,7 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
  * body, the web app shows the rows under the answer, and the plan's card stays hidden. A question on a
  * task rides it as on an agent message (chatquestions.ts).
  */
-function endAsAnswer(app: App, mid: string, line: string, text: string, helpers: Helper[], question?: unknown): void {
+function endAsAnswer(app: App, mid: string, line: string, text: string, helpers: Helper[], question?: unknown, buttons?: unknown): void {
   const m = app.svc.message(mid);
   if (!m) return;
   const requests = requestsOf(app.db, mid);
@@ -307,6 +310,7 @@ function endAsAnswer(app: App, mid: string, line: string, text: string, helpers:
   const meta: Record<string, unknown> = { line, helpers: rows, done: true, answer: true };
   if (m.meta.planId) meta.planId = m.meta.planId;
   if (question) meta.question = question;
+  if (buttons) meta.buttons = buttons;
   app.db.prepare("UPDATE messages SET kind = 'text', body = ?, meta = ? WHERE id = ?").run(text, JSON.stringify(meta), mid);
   app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta, ...mentionsNow(app, mid, { body: text, meta }) } });
 }
@@ -344,7 +348,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -378,8 +382,10 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         // the question it asked on a task, answered here as on the card (chatquestions.ts)
         const q = b.question === undefined ? undefined : chatQuestion(app, chat.id, agent.id, b.question);
         if (q && "refused" in q) throw new Refusal(400, q.refused);
+        const buttons = parseButtons(db, b);
+        if (buttons && "refused" in buttons) throw new Refusal(400, buttons.refused);
         // stored and shown only, as the agent: insertMessage routes nothing, so nobody wakes
-        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: q ? { question: q } : {} });
+        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: q ? { question: q } : buttons ? { buttons } : {} });
         return c.json({ messageId: m.id }, 201);
       }),
     ),
@@ -480,9 +486,12 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         if (open) throw new Refusal(409, `${open.name} is still ${open.state}: every helper is done, failed or stopped before the answer`);
         const q = b.question === undefined ? undefined : chatQuestion(app, r.chat_id, agent.id, b.question);
         if (q && "refused" in q) throw new Refusal(400, q.refused);
-        endAsAnswer(app, r.message_id, patch.line ?? String(m.meta.line ?? m.body), text, helpers, q);
+        const buttons = parseButtons(db, b);
+        if (buttons && "refused" in buttons) throw new Refusal(400, buttons.refused);
+        endAsAnswer(app, r.message_id, patch.line ?? String(m.meta.line ?? m.body), text, helpers, q, buttons);
         return c.json(statusBody(app, r.message_id));
       }
+      if (b.buttons !== undefined || b.workRoles !== undefined) throw new Refusal(400, "buttons go under the answer: send them with text");
       writeStatus(app, r.message_id, patch);
       return c.json(statusBody(app, r.message_id));
     })),

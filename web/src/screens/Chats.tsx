@@ -18,6 +18,7 @@ import { draftKey, useDraft } from "../keptdrafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
+import { MessageButtons } from "../ui/messagebuttons.tsx";
 import { answered } from "../agentvoice.ts";
 import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
@@ -700,6 +701,7 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
         {showName && <span className="name">{name}</span>}
         {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} bubble={content} rows={<AnswerRows m={m} />} /> : content}
         {!q && a && m.authorType === "agent" && <AnswerRows m={m} />}
+        {!q && a && <MessageButtons m={m} />}
         <FileChips files={m.meta?.files} />
         <RemovedFiles files={m.meta?.removedFiles} />
         {mine && <NotInChatNote m={m} />}

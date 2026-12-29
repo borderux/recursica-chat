@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The buttons under an agent's message (ui/messagebuttons.tsx), and the line after a press. */
+.mb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0 6px; }
+.mb-row .btn { height: auto; min-height: 32px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.mb-line { font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.mb-line[data-button-pressed] { margin: 6px 0 0 6px; }

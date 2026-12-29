@@ -68,6 +68,7 @@ import { registerServicePlans } from "./serviceplans.ts";
 import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServicePages } from "./pdfpages.ts";
+import { registerServiceMessageButtons } from "./messagebuttons.ts";
 import { registerServiceTyping } from "./servicetyping.ts";
 import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
@@ -482,6 +483,8 @@ export class DrivenAgents {
     registerServiceAgentVoice(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled, chatIds: (sid) => this.chatIds(sid) });
     // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
+    // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
+    registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
     registerServiceTyping(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceRemoveFile(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 
@@ -545,6 +548,11 @@ export class DrivenAgents {
     );
   }
 
+  /** A person pressed a button under a message of an agent this service drives (messagebuttons.ts): told on its socket alone. */
+  buttonPressed(sid: string, state: object): void {
+    this.requests.emit("press", sid, state);
+  }
+
   // ---------------------------------------------------------------- the service's socket
   /** Handles an upgrade to /ws/service. Returns false for any other path. */
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
@@ -568,6 +576,8 @@ export class DrivenAgents {
     this.requests.on("request", onRequest);
     const onReply = (sid: string, reply: unknown) => sid === s.id && send({ type: "service_reply", reply });
     this.requests.on("reply", onReply);
+    const onPress = (sid: string, state: object) => sid === s.id && send({ type: "button_pressed", ...state });
+    this.requests.on("press", onPress);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
       const ids = this.chatIds(s.id);
@@ -591,6 +601,7 @@ export class DrivenAgents {
       off();
       this.requests.off("request", onRequest);
       this.requests.off("reply", onReply);
+      this.requests.off("press", onPress);
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });
