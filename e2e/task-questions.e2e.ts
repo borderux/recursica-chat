@@ -380,13 +380,13 @@ test("a dropdown: picked by the keyboard, a choice that can't be picked says why
   await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
   const card = `[data-chat-question="${q}"] [data-open-question="${q}"]`;
   await page.waitForSelector(`${card} .q-pick-change`, { timeout: 15_000 });
-  assert.match(await inner(`${card} [data-answered-by]`), /^Which studies should this use\? None\. Person B chose this/);
+  assert.equal(await inner(`${card} [data-answered-by]`), "None, chosen by Person B");
   await page.click(`${card} .q-pick-change`);
   await page.waitForSelector(`${card} .q-pick-list`, { timeout: 5_000 });
   await page.click(`${card} .q-pick-row[data-choice="s2"]`);
   await shot("pick-chat");
   await page.click(`${card} .q-pick .btn.primary`);
-  await waitFor(async () => /\? Example study two, 92% reviewed\. Person B chose this/.test(await inner(`${card} [data-answered-by]`)), "changed in the chat", 10_000, 100);
+  await waitFor(async () => (await inner(`${card} [data-answered-by]`)) === "Example study two, 92% reviewed, chosen by Person B", "changed in the chat", 10_000, 100);
   assert.equal(await page.$$(`[data-open-question="${q}"]`).then((l) => l.length), 1, "once");
 
   // on a phone, in the task's window: big enough for a thumb, and nothing runs past the screen

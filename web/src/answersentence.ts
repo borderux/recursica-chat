@@ -44,6 +44,16 @@ export function shortLead(p: AnswerParts, name: string): string {
   return `${decidedSentence({ ...p, question: "" })} ${name} chose this`;
 }
 
+/** The most of a person's own words the short line holds. */
+const MAX_OWN = 80;
+
+/** The whole card in the chat once it's answered: "Use the light one, chosen by Person A". No question, no time: those are in the details. */
+export function chosenLine(p: AnswerParts, name: string): string {
+  if (!p.own) return `${bare(p.label)}, chosen by ${name}`;
+  const text = p.text?.trim() ?? "";
+  return text && text.length <= MAX_OWN && !text.includes("\n") ? `"${text}", written by ${name}` : `Own answer, written by ${name}`;
+}
+
 /** A question's parts for its answered line; null while it has no answer. */
 export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string }[] | null; answer?: { choice: string; choices?: string[]; text?: string } | null }): AnswerParts | null {
   const a = q.answer;

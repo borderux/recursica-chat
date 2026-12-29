@@ -15,6 +15,9 @@ export const openQuestion = (list: TaskComment[] | null, mine: (q: TaskComment) 
   return waiting.find(mine) ?? waiting[0];
 };
 
+/** A finished task's question has nothing to answer any more, in its window and in the chat. */
+export const isClosed = (status: Task["status"] | undefined): boolean => status === "done" || status === "cancelled";
+
 /** The latest question on the task, not deleted, answered or not. */
 const latestQuestion = (list: TaskComment[]) => [...list].reverse().find((c) => !c.deleted && !!c.choices?.length);
 
@@ -39,10 +42,11 @@ export function waitingNote(list: TaskComment[] | null): TaskComment | undefined
   return after.some((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices?.length) ? undefined : q;
 }
 
-/** The note a person wrote for a question's answer: their first comment after it, when the choice waits for one. */
+/** The note the person who answered wrote for it, when the choice waits for one: the first comment after the answer, never another person's words. */
 export function noteOf(list: TaskComment[] | null, q: TaskComment): TaskComment | undefined {
   if (!list || !q.answer || !q.choices?.find((c) => c.value === q.answer!.choice)?.note) return undefined;
-  return list.slice(answerAt(list, q) + 1).find((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices?.length);
+  const first = list.slice(answerAt(list, q) + 1).find((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices?.length);
+  return first?.author.id === q.answer.by.id ? first : undefined;
 }
 
 /** A question in a window of its own (ui/questionwindow.tsx): `note` when its answer still waits for the person's words. */

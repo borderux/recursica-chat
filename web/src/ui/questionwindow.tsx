@@ -9,7 +9,7 @@ import { QuestionCard } from "./questioncard.tsx";
 import { NoteBox } from "./answerboxes.tsx";
 import { WhoAnswers } from "./whoanswers.tsx";
 import { STATUS_LABELS } from "../board.ts";
-import { noteOf, type QuestionShown } from "../needsyou.ts";
+import { isClosed, noteOf, type QuestionShown } from "../needsyou.ts";
 
 const NEEDS = STATUS_LABELS.find(([s]) => s === "needs_you")![1];
 
@@ -18,7 +18,7 @@ export function QuestionWindow({ t, view, heading, name, comments, files }: { t:
   const note = view !== "loading" && view.note;
   const merge = (x: TaskComment) => comments.setList((l) => mergeComment(l ?? [], x));
   const waits = q ? !q.answer || note : t.status === "needs_you";
-  const closed = waits && (t.status === "cancelled" || t.status === "done");
+  const closed = waits && isClosed(t.status);
   return (
     <>
       <div className="bt-status" data-question-window={q?.id ?? ""}>
@@ -27,7 +27,7 @@ export function QuestionWindow({ t, view, heading, name, comments, files }: { t:
         </span>
         {waits && !closed && <WhoAnswers roles={q?.workRoles ?? t.openQuestion?.roles ?? []} />}
       </div>
-      {q && (note ? <NoteBox t={t} q={q} name={name} onPosted={merge} /> : <QuestionCard key={q.id} q={q} name={name} onAnswered={merge} reload={() => void comments.load()} shown={[heading]} note={noteOf(comments.list, q)?.body} />)}
+      {q && (note && !closed ? <NoteBox t={t} q={q} name={name} onPosted={merge} /> : <QuestionCard key={q.id} q={q} name={name} onAnswered={merge} reload={() => void comments.load()} shown={[heading]} note={noteOf(comments.list, q)?.body} closed={closed} />)}
       {!!files?.length && (
         <section className="bt-files" aria-label="Files">
           <FileChips files={files} />

@@ -62,6 +62,7 @@ import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
 import { heldStatus } from "./taskwaiting.ts";
+import { markWork } from "./questioncards.ts";
 import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
@@ -363,6 +364,8 @@ export class DrivenAgents {
         }
         if (b.status !== undefined && b.status !== "needs_you") endStop(db, t.id); // its agent goes on, even where a question holds it at Needs you
         let task = Object.keys(patch).length || progress === undefined ? svc.updateTask(t.id, patch) : t;
+        // progress on its own while it's in progress: the task is work, not only a question (questioncards.ts)
+        if (progress && b.status === undefined && t.status === "working") markWork(db, t.id);
         if (progress !== undefined) task = svc.setTaskProgress(t.id, progress);
         return c.json({ task });
       }),

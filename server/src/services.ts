@@ -10,7 +10,7 @@ import { progressOf, writeProgress } from "./taskprogress.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
 import { finishedOf } from "./taskfinished.ts";
-import { asksOnly } from "./questioncards.ts";
+import { asksOnly, planAsks } from "./questioncards.ts";
 import { endStop, retryingOf, stoppedOf } from "./taskstopped.ts";
 import { answeredOf } from "./taskanswered.ts";
 import { taskDetailsOf } from "./newtask.ts";
@@ -516,7 +516,7 @@ export class Services {
     const rows = this.db
       .prepare("SELECT * FROM messages WHERE chat_id = ? AND ts < ? ORDER BY ts DESC LIMIT ?")
       .all(cid, before ?? Number.MAX_SAFE_INTEGER, limit) as any[];
-    return rows.reverse().map((r) => this.withMentioned(rowToMessage(r)));
+    return rows.reverse().map((r) => this.withMentioned(planAsks(this.db, rowToMessage(r))));
   }
   messagesWithReactions(cid: string, viewerId: string, before?: number, limit = 100): Message[] {
     const list = this.messages(cid, before, limit);
@@ -609,7 +609,7 @@ export class Services {
       this.db.prepare("SELECT * FROM messages WHERE chat_id = ? AND ts < ? ORDER BY ts DESC LIMIT ?").all(cid, target.ts, beforeCount) as any[]
     ).reverse();
     const after = this.db.prepare("SELECT * FROM messages WHERE chat_id = ? AND ts > ? ORDER BY ts ASC LIMIT ?").all(cid, target.ts, afterCount) as any[];
-    return [...before, target, ...after].map(rowToMessage);
+    return [...before, target, ...after].map((r) => planAsks(this.db, rowToMessage(r)));
   }
   /**
    * Multi-word, case-insensitive message search restricted to `chatIds`.
