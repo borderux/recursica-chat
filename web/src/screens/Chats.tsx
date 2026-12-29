@@ -25,7 +25,7 @@ import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
-import { boardUrl, NO_FILTERS } from "../board.ts";
+import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
 import { askedLater, questionLists } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
@@ -516,7 +516,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
               }}
             />
             <WatchButton chatId={chat.id} agents={agentsHere} />
-            <button className="btn icon ghost" aria-label="Tasks" title="Tasks" onClick={() => go(`/tasks/${chatId}`)}>
+            <button className="btn icon ghost" aria-label="Board" title="This chat's tasks on the board" onClick={() => go(boardOf(chatId))}>
               <Icon n="board" />
             </button>
             <button className="btn icon ghost" aria-label="Memory" title="Memory" onClick={() => go(`/memory?f=chat&id=${chatId}`)}>
@@ -612,7 +612,7 @@ function NowStrip({ agents: raw, chatId, onlyNews }: { agents: Agent[]; chatId: 
         const detail = w ? w.says :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
         return (
-          <span key={a.id} className="now-pill" onClick={() => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? "/needs" : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
+          <span key={a.id} className="now-pill" onClick={() => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
             <AgentAv a={a} size={30} dot={false} />
             <b title={jobTip(a)}>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
@@ -833,12 +833,12 @@ function PlanCard({ m }: { m: Message }) {
         </ul>
       </div>
       <div className="card-f">
-        <button className="btn sm ghost" onClick={() => go(`/tasks/${m.chatId}`)}>
+        <button className="btn sm ghost" onClick={() => go(boardOf(m.chatId))}>
           Open tasks
           <Icon n="right" size="sm" />
         </button>
         {planId && (
-          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? `Bring the ${planWord}'s tasks back to the lists` : `Put the ${planWord}'s tasks away: they stay, under Archived`}>
+          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? `Bring the ${planWord}'s tasks back to the lists` : `Put the ${planWord}'s tasks away: this button brings them back`}>
             <Icon n={archived ? "refresh" : "box"} size="sm" />
             {archived ? `Restore ${planWord}` : `Archive ${planWord}`}
           </button>
@@ -1357,7 +1357,7 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
         </div>
         <div className="sect">In this chat</div>
         <div className="group">
-          <div className="it" style={{ cursor: "pointer" }} onClick={() => go(`/tasks/${chat.id}`)}>
+          <div className="it" style={{ cursor: "pointer" }} onClick={() => go(boardOf(chat.id))}>
             <span className="ic">
               <Icon n="board" />
             </span>

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The rail's Needs you icon (web/src/needsyoucount.ts, web/src/ui/needsyoubadge.tsx): it counts the
-// Board's cards in Needs you, keeps the count live from task events, and opens the board at that column
-// (web/src/board.ts, ?column=…). The count and the board it opens agree. Generic names only.
+// The number on the rail's Board icon (web/src/needsyoucount.ts, web/src/ui/needsyoubadge.tsx): it counts the
+// Board's cards in Needs input and stays live from task events. The rail has no icon for Needs input or for
+// Tasks; their addresses, and every link to them, lead to the board. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { afterTask, inNeedsYou, needsYouIds } from "../web/src/needsyoucount.ts";
-import { COLUMNS, NEEDS_YOU_BOARD, NO_FILTERS, boardUrl, filterCount, readQuery, shownColumns } from "../web/src/board.ts";
+import { COLUMNS, NO_FILTERS, boardForTasks, boardOf, boardUrl, filterCount, readQuery, shownColumns } from "../web/src/board.ts";
 import { startApp, setupOwner, mockAgent } from "./helpers.ts";
 import type { Task } from "../web/src/api.ts";
 
@@ -37,7 +38,6 @@ test("a live task event: leaving counts down at once, coming in asks the board a
 });
 
 test("the board's column filter: one column, in the address, cleared with the rest", () => {
-  assert.equal(NEEDS_YOU_BOARD, "/board?column=needs_you");
   const q = readQuery("?column=needs_you");
   assert.equal(q.column, "needs_you");
   assert.deepEqual(shownColumns(q).map((c) => c.key), ["needs_you"]);
@@ -46,6 +46,29 @@ test("the board's column filter: one column, in the address, cleared with the re
   assert.equal(boardUrl({ ...q, ...NO_FILTERS }), "/board");
   assert.equal(readQuery("?column=nonsense").column, "", "a column the board doesn't have: all of them");
   assert.equal(boardUrl(q, "t_1"), "/board?column=needs_you&task=t_1", "a task opens over the filtered board");
+});
+
+test("an address of the Tasks screen: the board, one chat's part of it, or the task's card", () => {
+  assert.equal(boardForTasks(), "/board", "no filter");
+  assert.equal(boardForTasks("c_1"), "/board?chat=c_1");
+  assert.equal(boardForTasks("t_1"), "/board?task=t_1");
+  assert.equal(boardForTasks("c_1", "t_1"), "/board?chat=c_1&task=t_1");
+  assert.equal(boardForTasks("c 1&x"), "/board?chat=c+1%26x", "never more than a chat's id");
+  assert.equal(boardOf(), "/board");
+});
+
+test("the rail: Board carries the number, no icon for Needs input or Tasks, and nothing in the web app links to their old addresses", () => {
+  const web = new URL("../web/src/", import.meta.url);
+  const app = readFileSync(new URL("App.tsx", web), "utf8");
+  assert.match(app, /\{item\("board", "layers", "Board", "\/board", needsYou,/);
+  assert.doesNotMatch(app, /item\("(needs|tasks)"/);
+  assert.match(app, /case "tasks":[\s\S]{0,240}<TasksRedirect /);
+  assert.match(app, /case "needs":[\s\S]{0,240}<NeedsRedirect /);
+  // the Tasks screen's own file is upstream's and stays as it is. The store's notice of an approval goes to
+  // /needs/<id>, as the server's notices do, and NeedsRedirect finds its chat
+  const files = (readdirSync(web, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && f !== "screens/Tasks.tsx");
+  assert.ok(files.includes("screens/Chats.tsx"));
+  for (const f of files) assert.doesNotMatch(readFileSync(new URL(f, web), "utf8"), /go\([^)]*["'`]\/(tasks\b|needs["'`])/, f);
 });
 
 test("the count equals the filtered board: GET /api/board's Needs you tasks, for the person signed in", async () => {

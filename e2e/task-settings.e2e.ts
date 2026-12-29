@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Per-task settings in the browser (web/src/ui/tasksettings.tsx): a task's window, opened from its Board
-// card, and each row on the Tasks screen show its settings (the card itself carries none); the creator
+// card, shows its settings (the card itself carries none); the creator
 // or an admin changes one from its menu, others see it read-only; a task moved to a cloud model shows
 // "Cloud since ..."; the history opens from the window; and the phone layout. Generic settings and data
 // only.
@@ -206,19 +206,6 @@ test("another member sees the settings read-only, and their own task's as menus"
   } finally {
     await ctx.close();
   }
-});
-
-test("the Tasks screen's rows show the settings and the cloud mark", async () => {
-  await page.goto(`${h.url}/tasks/${ids.launch}`, { waitUntil: "networkidle0" });
-  await page.waitForSelector(".todo .ts-row");
-  await waitText(page, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, "the cloud mark on its row");
-  assert.ok((await page.$$("xpath/.//li[contains(., 'Review the copy')]//select[starts-with(@aria-label, 'Review of')]")).length === 1);
-  await page.select('.todo select[aria-label="Speed of Pick the hero image"]', "fast");
-  await waitFor(() => h.app.svc.task(ids.hero).settings.speed === "fast", "saved from the Tasks screen");
-  await shot(page, "tasks");
-  // put it back, for the pictures
-  await page.select('.todo select[aria-label="Speed of Pick the hero image"]', "slow");
-  await waitFor(() => h.app.svc.task(ids.hero).settings.speed === "slow", "back to slow");
 });
 
 test("phone: the settings fit the task's window, with no sideways page scroll", async () => {

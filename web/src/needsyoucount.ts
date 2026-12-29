@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The count on the rail's Needs you icon (ui/needsyoubadge.tsx): the Board's cards in its Needs you column,
-// the same tasks GET /api/board gives the board, so the icon and the board it opens (NEEDS_YOU_BOARD)
-// agree. Pure, so the tests can run it.
+// The count on the rail's Board icon (ui/needsyoubadge.tsx): the Board's cards in its Needs input column,
+// the same tasks GET /api/board gives the board, so the icon and the board it opens agree. Pure, so the tests can run it.
 import type { Task } from "./api.ts";
 import { columnOf } from "./board.ts";
 

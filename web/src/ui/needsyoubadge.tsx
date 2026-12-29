@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The rail's Needs you icon: a count of the Board's cards in Needs you (needsyoucount.ts), live, and a
-// link to the board at that column (NEEDS_YOU_BOARD). Questions live on the cards, so the old Needs you
-// screen is gone; its addresses lead on from here (NeedsRedirect).
+// The number on the rail's Board icon: the Board's cards in Needs input (needsyoucount.ts), live.
+// Questions live on the cards, so the old Needs you screen is gone, and the Tasks screen (screens/Tasks.tsx,
+// upstream's, kept as it is) is not shown. Their addresses lead on from here (NeedsRedirect, TasksRedirect).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Approval, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
-import { NEEDS_YOU_BOARD } from "../board.ts";
+import { boardForTasks, boardOf } from "../board.ts";
 import { afterTask, needsYouIds } from "../needsyoucount.ts";
 
 /** How many of the board's cards are in Needs you, kept live from the same events the Board uses. */
@@ -41,16 +41,16 @@ export function useNeedsYouCount(): number {
 }
 
 /**
- * The old Needs you screen's addresses. /needs opens the board at Needs you. /needs/<id> was an
+ * The old Needs you screen's addresses. /needs opens the board. /needs/<id> was an
  * approval (a notification links to it): its chat, where the approval card has
  * the buttons, or the board when it has none or isn't found.
  */
 export function NeedsRedirect({ id }: { id?: string }) {
   const { go, pending } = useStore();
   useEffect(() => {
-    if (!id) return go(NEEDS_YOU_BOARD, true);
+    if (!id) return go(boardOf(), true);
     let on = true;
-    const to = (ap?: Approval) => on && go(ap?.chatId ? `/chats/${ap.chatId}` : NEEDS_YOU_BOARD, true);
+    const to = (ap?: Approval) => on && go(ap?.chatId ? `/chats/${ap.chatId}` : boardOf(), true);
     const known = pending.find((a) => a.id === id);
     if (known) to(known);
     else
@@ -64,5 +64,12 @@ export function NeedsRedirect({ id }: { id?: string }) {
     // once per address: the store's list changing mustn't send the person on twice
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  return null;
+}
+
+/** The Tasks screen's addresses: the board, one chat's part of it, or the task's card (board.ts boardForTasks). */
+export function TasksRedirect({ id, task }: { id?: string; task?: string }) {
+  const { go } = useStore();
+  useEffect(() => go(boardForTasks(id, task), true), [id, task, go]);
   return null;
 }
