@@ -11,8 +11,8 @@
 .q-options th { width: 38%; }
 .q-options td { color: var(--ink-2); line-height: 1.45; }
 .q-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
-/* a button that carries the option's own name, however long */
-.q-choose { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; line-height: 1.3; overflow-wrap: anywhere; }
+/* a button that carries the option's own name, however long; .btn too, so that .btn.sm's fixed height doesn't win */
+.btn.q-choose { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; line-height: 1.3; overflow-wrap: anywhere; }
 .q-choose[aria-pressed="true"], .q-quick .btn[aria-pressed="true"] { border-color: var(--waiting); background: var(--waiting-soft); }
 .q-look { justify-self: start; text-decoration: none; }
 /* the one text field */
@@ -24,6 +24,7 @@
 .q-answered { display: grid; gap: 8px; }
 .q-said { font-size: 13.5px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
 .q-chosen { color: inherit; text-decoration: none; }
+.cq .q-chosen { margin-left: 12px; }
 .q-chosen:hover, .q-chosen:focus-visible { text-decoration: underline; }
 /* in the chat, a dropdown's "Change" sits on the same line */
 .cq .q-answered { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
@@ -51,7 +52,7 @@
 }
 /* a phone: buttons big enough for a thumb */
 @media (max-width: 600px) {
-  .q-choose, .q-own .btn, .q-look, .q-rec { min-height: 44px; font-size: 15px; }
+  .btn.q-choose, .q-own .btn, .q-look, .q-rec { min-height: 44px; font-size: 15px; }
   .q-rec { font-size: 12px; padding: 4px 12px; }
 }
 .q-record ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
