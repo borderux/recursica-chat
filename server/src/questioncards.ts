@@ -7,6 +7,8 @@
 // - `alone: true | false`, a service's to give: whether the task is only its question. Left out, the server
 //   tells by the words: a task whose title is its question's is only a question. The task JSON then says
 //   `asks: true` (services.ts task()), and the web app draws no task list and no task's window for it.
+//   Once its service reports progress on it while it is in progress, it's work, for good (markWork).
+//   A plan message stored before this came says it too, when it's read (planAsks).
 // - One name: when a plan group is renamed (plangroups.ts), people see the new name in the questions of
 //   its plans too, asked before the rename or, with the name the service suggested, after it. The stored
 //   text and what services read stay as the service asked it, since a service may know its question by
@@ -14,12 +16,13 @@
 // - Storage: no column and no table. All of it is in the question's own choices (JSON), on the first one,
 //   as `card`. It never leaves the server there (bareChoices), and it goes with a deleted question.
 // - GET /api/service/features carries questionLinks, questionAlone and answerLine, always true. answerLine:
-//   an answered question is one short line that says what was chosen, by whom and when, so a service
+//   an answered question is one short line that says what was chosen and by whom, so a service
 //   needn't say it again in a message.
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { CommentRefusal, announce, table, type Choice } from "./taskcomments.ts";
 import { holdsName, swapWords } from "./plangrouptitles.ts";
+import { afterTitle, sameQuestion } from "./samequestion.ts";
 
 export const MAX_LINK_LABEL = 40;
 export const MAX_LINK_URL = 2000;
@@ -32,6 +35,8 @@ export interface QuestionLink {
 export interface Kept {
   link?: QuestionLink;
   alone?: boolean;
+  /** Its task went on as work: it has more than this question. */
+  work?: true;
   /** Names that changed since it was asked, oldest first: [before, after]. */
   names?: [string, string][];
 }
@@ -153,24 +158,48 @@ export function renameInQuestions(app: App, groupId: string, from: string, to: s
   for (const p of plans) app.svc.refreshPlanCard(p);
 }
 
-/** The words alone: no bold marks, quotes or spaces that differ (the web app's: questionsaid.ts sameWords). */
-const plain = (s: string) =>
-  s
-    .replace(/[*_`"“”]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+/** The task is work: its service reported progress on it. Kept with its first question; without one, addComment keeps it. */
+export function markWork(db: DB, taskId: string): void {
+  table(db);
+  const r = db.prepare("SELECT id, choices FROM task_comments WHERE task_id = ? AND choices IS NOT NULL AND deleted_at IS NULL ORDER BY created_at, rowid LIMIT 1").get(taskId) as { id: string; choices: string } | undefined;
+  const choices = r && parsed(r.choices);
+  if (!r || !choices?.length || keptOf(choices).work) return;
+  db.prepare("UPDATE task_comments SET choices = ? WHERE id = ?").run(JSON.stringify(withKept(choices, { ...keptOf(choices), work: true })), r.id);
+}
+
+/** Whether a first question comes on a task that is work already: in progress, with a progress line. */
+export const workBefore = (db: DB, t: { id: string; status: string; progress?: string }): true | undefined =>
+  t.status === "working" && t.progress && !db.prepare("SELECT 1 FROM task_comments WHERE task_id = ? AND choices IS NOT NULL LIMIT 1").get(t.id) ? true : undefined;
+
+/** A plan's message as read: its steps say `asks` where they were stored before the server knew it. Stored as it was. */
+export function planAsks<M extends { kind: string; meta?: any }>(db: DB, m: M): M {
+  const steps = m.kind === "plan" ? m.meta?.steps : undefined;
+  if (!Array.isArray(steps) || !steps.length) return m;
+  // a list with any work in it is drawn: the first such step settles it
+  const asks = (s: any) => {
+    if (typeof s?.id !== "string") return false;
+    if (s.asks === true) return true;
+    const row = db.prepare("SELECT id, title FROM tasks WHERE id = ?").get(s.id) as { id: string; title: string } | undefined;
+    return !!row && asksOnly(db, row);
+  };
+  if (steps.every((s) => s?.asks === true) || !steps.every(asks)) return m;
+  return { ...m, meta: { ...m.meta, steps: steps.map((s) => ({ ...s, asks: true })) } };
+}
 
 /**
- * Whether the task is only a question: what its service said (`alone`, the latest that says), else whether
- * its first question's title, or first line, has the task's own words. A task without a question isn't.
+ * Whether the task is only a question: never once it's work, else what its service said (`alone`, the
+ * latest that says), else whether its first question's title, or first line, has the task's own words
+ * (samequestion.ts). A task without a question isn't.
  */
 export function asksOnly(db: DB, row: { id: string; title: string }): boolean {
   table(db);
   const qs = db.prepare("SELECT title, body, choices FROM task_comments WHERE task_id = ? AND author_type = 'agent' AND choices IS NOT NULL AND deleted_at IS NULL ORDER BY created_at, rowid").all(row.id) as { title: string | null; body: string; choices: string }[];
   if (!qs.length) return false;
-  const said = qs.map((q) => keptIn(q.choices).alone).filter((x) => x !== undefined);
+  const kept = qs.map((q) => keptIn(q.choices));
+  if (kept.some((k) => k.work)) return false;
+  const said = kept.map((k) => k.alone).filter((x) => x !== undefined);
   if (said.length) return said.at(-1)!;
   const [q] = qs;
-  return plain(named(q.title || q.body.split("\n")[0], keptIn(q.choices))) === plain(row.title);
+  const words = named(q.title || q.body.split("\n")[0], kept[0]);
+  return sameQuestion(words, row.title) || (!q.title && afterTitle(row.title, words) > 0);
 }

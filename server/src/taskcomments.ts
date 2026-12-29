@@ -97,7 +97,7 @@ import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
-import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, type QuestionLink } from "./questioncards.ts";
+import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
 
 export const MAX_COMMENT = 4000;
@@ -398,19 +398,19 @@ export function openQuestionOf(db: DB, taskId: string): { id: string; title?: st
   return { id: q.id, ...(q.title ? { title: named(q.title, keptOf(storedChoices(q.choices))) } : {}), roles: shownRoles(workRolesOf(db), questionRoles(db, q.work_roles)) };
 }
 
-/** How many of a task's comments aren't deleted: the task JSON's commentCount. Questions and their answers aren't comments to people, so they don't count. */
-/** The answer to the task's latest question, by a person, if it has one: who, the value chosen, when (taskfinished.ts). */
+/** The answer to the task's latest question, by a person: who, the value chosen, when (taskfinished.ts). Null while that question has none, whatever an earlier one has. */
 export function lastAnswerOf(db: DB, taskId: string): { userId: string; choice: string; at: number } | null {
   table(db);
   const a = db
     .prepare(
-      "SELECT a.author_id, a.choice, a.created_at FROM task_comments q JOIN task_comments a ON a.answer_to = q.id " +
-        "WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND a.author_type = 'user' ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1",
+      "SELECT a.author_id, a.choice, a.created_at FROM task_comments a WHERE a.author_type = 'user' AND a.answer_to = " +
+        "(SELECT q.id FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1)",
     )
     .get(taskId) as any;
   return a ? { userId: a.author_id, choice: a.choice ?? "", at: a.created_at } : null;
 }
 
+/** How many of a task's comments aren't deleted: the task JSON's commentCount. Questions and their answers aren't comments to people, so they don't count. */
 export function commentCountOf(db: DB, taskId: string): number {
   table(db);
   return (db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND deleted_at IS NULL AND choices IS NULL AND answer_to IS NULL").get(taskId) as any).n;
@@ -450,11 +450,12 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const series = parseSeries(card.series, !!choices);
   const picture = parsePicture(app.db, taskId, card.picture, !!choices);
   oneAtATime(app.db, taskId, series);
+  const work = choices ? workBefore(app.db, task) : undefined;
   const names = choices ? namesAtStart(app.db, task.planId, { title, body, details }, choices) : undefined;
   const cid = id("tcm_");
   app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture, pick) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, names })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
   if (choices && !holdForQuestion(app, taskId) && task.planId) app.svc.refreshPlanCard(task.planId);

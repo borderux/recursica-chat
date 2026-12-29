@@ -50,6 +50,17 @@ jobs:
       - run: npx tsc -p web --noEmit
       - run: npm run build
       - run: node --test --test-concurrency=1 e2e/question-once.e2e.ts e2e/question-menus.e2e.ts e2e/question-one-card.e2e.ts e2e/answered-once.e2e.ts e2e/design-files.e2e.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          QUESTION_CARD_PNG: ${{ runner.temp }}/question-card.png
+      # a question in the chat before and after its answer, with made-up data, to look at
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: question-card
+          path: ${{ runner.temp }}/question-card.png
+          if-no-files-found: warn
+          retention-days: 7
       - run: node --test --test-concurrency=1 e2e/message-buttons.e2e.ts
         env:
           CHROME_PATH: /usr/bin/google-chrome

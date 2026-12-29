@@ -632,7 +632,7 @@ const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "ser
 function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approvals: Record<string, Approval> }) {
   const { me } = useStore();
   const later = askedLater(msgs);
-  const lists = questionLists(msgs); // task lists that are only a question: its card is in the chat already
+  const lists = questionLists(msgs); // the plans that are only a question: its card is in the chat already
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const adds = useAddsInChat(chat.id, msgs); // the agent a stopped task needs, and the button that adds it (ui/addagent.tsx)
   const out: ReactNode[] = [];

@@ -30,7 +30,7 @@ import { TaskComments, isComment, mergeComment, useTaskComments } from "../ui/ta
 import { QuestionCard, QuestionRecord } from "../ui/questioncard.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
 import { RetryingBox, StoppedBox } from "../ui/stoppedbox.tsx";
-import { needsYouBox, noteOf, openQuestion, questionWindow } from "../needsyou.ts";
+import { isClosed, needsYouBox, noteOf, openQuestion, questionWindow } from "../needsyou.ts";
 import { questionHeading } from "../questionsaid.ts";
 import { QuestionWindow } from "../ui/questionwindow.tsx";
 import { WhoAnswers } from "../ui/whoanswers.tsx";
@@ -98,7 +98,7 @@ function OpenQuestionBox({ t, name, comments, shown }: { t: Task; name: string; 
   const myRoles = useMyRoles();
   const q = openQuestion(list, (c) => mayAnswer(c, myRoles));
   if (!q) return null;
-  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} />;
+  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} closed={isClosed(t.status)} />;
 }
 
 export function Who({ av, name }: { av: ReactNode; name: string }) {
@@ -439,7 +439,7 @@ export function TaskModal(props: TaskModalProps) {
             <span className="muted">, {dayLabel(t.updatedAt)}</span>
           </dd>
         </dl>
-        <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} />
+        <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} closed={finished} />
         <section className="bt-files" aria-label="Files">
           <div className="bt-h">Files</div>
           {files[t.id]?.length ? <FileChips files={files[t.id]} /> : <div className="small muted">No files yet.</div>}

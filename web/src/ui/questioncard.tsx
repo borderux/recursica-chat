@@ -24,9 +24,11 @@
 //   choices as buttons (ui/questionmenus.tsx);
 // - the picture it is about, with the spot marked (ui/questionpicture.tsx).
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
-// first one counts, and both show it. Once answered, the whole card is one short line: what was chosen,
-// who chose it, by name, and when, with the files or the words that came with it. It never says "done":
-// a no is an answer like any other. In the window its button, details and training choice stay to look at.
+// first one counts, and both show it. Once answered, the whole card in the chat is one short line that
+// opens the window: "Use the light one, chosen by Person A". The window says what was chosen, who chose it
+// and when, with the files or the words that came with it, and its button, details and training choice stay
+// to look at. It never says "done": a no is an answer like any other. Once its task is finished without an
+// answer, the card says so, and there is nothing to answer.
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
 import { useId, useRef, useState } from "react";
@@ -37,12 +39,13 @@ import { useStore } from "../store.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { MentionedAgents } from "./mention.tsx";
 import { LocalTime } from "./localtime.tsx";
-import { AnswerSentence, usePersonName } from "./answersentence.tsx";
+import { AnswerSentence, ChosenLine, usePersonName } from "./answersentence.tsx";
 import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
 import { questionHeading, textUnderTitle } from "../questionsaid.ts";
-import { answerField, buttonChoices, fieldAnswer } from "../answerfield.ts";
+import { answerField, buttonChoices, fieldAnswer, turn } from "../answerfield.ts";
+import { boardUrl, NO_FILTERS } from "../board.ts";
 import { AnswerFieldForm } from "./answerfield.tsx";
 import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
@@ -79,8 +82,8 @@ function Recommended({ reason }: { reason?: string }) {
   );
 }
 
-/** `shown`: the titles its window says already, none in the chat. `note`: the words the person sent with their choice. */
-export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "" }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[]; note?: string }) {
+/** `shown`: the titles its window says already, none in the chat. `note`: the words the person sent with their choice. `closed`: its task is finished. */
+export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "", closed = false }: { closed?: boolean; q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[]; note?: string }) {
   const { fail } = useStore();
   const mine = useMyRoles();
   const can = mayAnswer(q, mine);
@@ -134,8 +137,9 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
     await answer({ choice, files: up.files.map((f) => f.id) }, up.files.map((f) => ({ ...f, sha256: "" })));
   };
   /** A choice's button: it answers at once, or turns the text field to a choice that waits for words. */
-  const take = (choice: string) => (choices.find((c) => c.value === choice)?.note ? setTurned(choice) : void answer({ choice }));
-  const live = !ans && can;
+  const take = (choice: string) => (choices.find((c) => c.value === choice)?.note ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
+  const live = !ans && can && !closed;
+  const over = !ans && closed;
   const who = whoMayAnswer(q.workRoles);
   const inWindow = shown.length > 0;
   // the window's title already says it: said once
@@ -146,7 +150,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
-    <section className={ans ? "q-card q-answered" : "bt-answer q-card"} aria-label={q.title || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
+    <section className={ans || over ? "q-card q-answered" : "bt-answer q-card"} aria-label={q.title || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
       {!ans && step && <div className="q-step" data-question-step={step}>{step}</div>}
       {!ans && !said && <div className="q-title">{q.title || `${name} needs input`}</div>}
       {!ans && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
@@ -157,8 +161,9 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           <Icon n="arrow" size="sm" />
         </a>
       )}
-      {!ans && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
-      {ans ? null : q.pick ? (
+      {over && <p className="small muted q-closed" data-question-closed>This question is closed. Nobody answered it.</p>}
+      {!ans && !over && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
+      {ans || over ? null : q.pick ? (
         live ? (
           <PickForm q={q} trains={trains} onAnswered={onAnswered} reload={reload} />
         ) : (
@@ -227,10 +232,12 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           }}
         />
       )}
-      {(!ans || inWindow) && <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />}
+      {!over && (!ans || inWindow) && <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />}
       {/* the answer in one short line, in the place a screen reader already listens to: it says it too */}
       <div className={ans ? "q-said" : "q-live"} data-answered-by={ans ? ans.choice : undefined} aria-live="polite">
-        {ans ? (
+        {ans && !inWindow ? (
+          <ChosenLine q={q} href={boardUrl({ ...NO_FILTERS, allDone: false }, q.taskId)} />
+        ) : ans ? (
           <>
             <AnswerSentence q={q} files short={said} />
             {note && <span className="q-said-note"> "{note}"</span>}
@@ -240,7 +247,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
         )}
       </div>
       {ans && q.pick && <ChangePick q={q} onAnswered={onAnswered} reload={reload} />}
-      {next && <p className="small q-next" role="status">{next}</p>}
+      {next && !closed && <p className="small q-next" role="status">{next}</p>}
       {refused && !ans && (
         <div className="small wr-refused" role="alert">
           {refused}
@@ -258,7 +265,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
 }
 
 /** What was asked on a task and how it was answered, under its details: never as comments. */
-export function QuestionRecord({ list, onAnswered, reload }: { list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
+export function QuestionRecord({ list, onAnswered, reload, closed = false }: { closed?: boolean; list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const asked = (list ?? []).filter((c) => !c.deleted && !!c.choices?.length);
   const answerer = usePersonName();
   if (!asked.length) return null;
@@ -280,7 +287,7 @@ export function QuestionRecord({ list, onAnswered, reload }: { list: TaskComment
             </li>
           ) : (
             <li key={q.id} data-record={q.id}>
-              <span className="q-record-q">{questionLine(q)}</span> <span className="small muted">Waiting for an answer.</span>
+              <span className="q-record-q">{questionLine(q)}</span> <span className="small muted">{closed ? "Nobody answered." : "Waiting for an answer."}</span>
             </li>
           ),
         )}

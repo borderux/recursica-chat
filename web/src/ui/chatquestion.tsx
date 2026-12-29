@@ -13,7 +13,7 @@ import { QuestionCard } from "./questioncard.tsx";
 import { AnswerBox, NoteBox } from "./answerboxes.tsx";
 import { boardUrl, NO_FILTERS } from "../board.ts";
 import { chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
-import { noteOf } from "../needsyou.ts";
+import { isClosed } from "../needsyou.ts";
 import { onlyAsks } from "../questionsaid.ts";
 import "../board.css";
 import "../chatquestion.css";
@@ -44,7 +44,7 @@ function useTaskStatus(taskId: string, chatId: string): Task["status"] | undefin
 export function ChatQuestion({ q, chatId, agent, said, bubble, rows }: { q: ChatQuestionRef; chatId: string; agent: Agent; said: string; bubble: ReactNode; rows: ReactNode }) {
   const { go } = useStore();
   const { list, setList, load } = useTaskComments(q.taskId);
-  // the status only matters for an open question: a question with buttons says itself whether it's answered
+  // for an open question, and for one with buttons whose task is finished: it has nothing to answer any more
   const status = useTaskStatus(q.taskId, chatId);
   const view = chatQuestionView(q, list, status);
   const href = boardUrl({ ...NO_FILTERS, allDone: false }, q.taskId);
@@ -68,8 +68,9 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows }: { q: Chat
           Open the card{q.title ? `: ${q.title}` : ""}
         </a>
       )}
-      {view.kind === "question" && <QuestionCard key={view.q.id} q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} note={noteOf(list, view.q)?.body} />}
-      {view.kind === "note" && <NoteBox t={{ id: q.taskId }} q={view.q} name={agent.name} onPosted={merge} />}
+      {view.kind === "question" && <QuestionCard key={view.q.id} q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} closed={isClosed(status)} />}
+      {view.kind === "note" && isClosed(status) && <QuestionCard key={view.q.id} q={view.q} name={agent.name} onAnswered={merge} reload={() => void load()} closed />}
+      {view.kind === "note" && !isClosed(status) && <NoteBox t={{ id: q.taskId }} q={view.q} name={agent.name} onPosted={merge} />}
       {view.kind === "open" && <AnswerBox t={{ id: q.taskId, chatId }} handle={agent.handle} name={agent.name} />}
       {view.kind === "gone" && <div className="small muted">The question isn't on the card any more.</div>}
     </div>

@@ -4,7 +4,8 @@
 // and answers, and on the task's card and window once the answer moves it on.
 import type { AnswerFile, TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { answerParts, answeredLead, shortLead } from "../answersentence.ts";
+import { answerParts, answeredLead, chosenLine, shortLead } from "../answersentence.ts";
+import { friendlyTime } from "../localtime.ts";
 import { LocalTime } from "./localtime.tsx";
 
 /** A person as cards name them: their name; their @username only when they have none. */
@@ -29,6 +30,18 @@ export function AnswerSentence({ q, files = false, short = false }: { q: TaskCom
       {(short ? shortLead : answeredLead)(p, nameOf(a.by))}
       {files && a.files?.length ? <FileLinks files={a.files} /> : null}, <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />.
     </>
+  );
+}
+
+/** The answered question in the chat: one line that opens its details, when on hover (../answersentence.ts chosenLine). */
+export function ChosenLine({ q, href }: { q: TaskComment; href: string }) {
+  const nameOf = usePersonName();
+  const p = answerParts(q);
+  if (!q.answer || !p) return null;
+  return (
+    <a className="q-chosen" href={href} title={`Answered ${friendlyTime(q.answer.at, "time").title}`}>
+      {chosenLine(p, nameOf(q.answer.by))}
+    </a>
   );
 }
 
