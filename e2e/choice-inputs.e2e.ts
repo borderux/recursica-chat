@@ -56,7 +56,7 @@ after(async () => {
   if (to && shots.length && browser) {
     const sheet = await browser.newPage();
     await sheet.setViewport({ width: 900, height: 600, deviceScaleFactor: 2 });
-    await sheet.setContent(`<body style="margin:0;padding:24px 32px;background:#d9dce1;font:600 20px system-ui,sans-serif;color:#1d2129">${shots.map(([name, png]) => `<h1 style="font-size:20px;margin:8px 0 12px">${name}</h1><img style="display:block;max-width:836px;margin-bottom:26px;border:1px solid #9aa1ab" src="data:image/png;base64,${png}">`).join("")}</body>`, { waitUntil: "load" });
+    await sheet.setContent(`<body style="margin:0;padding:24px 32px;background:#d9dce1;font:600 20px system-ui,sans-serif;color:#1d2129">${shots.map(([name, png]) => `<h1 style="font-size:20px;margin:8px 0 12px">${name}</h1><img style="display:block;max-width:836px;max-height:900px;margin-bottom:26px;border:1px solid #9aa1ab" src="data:image/png;base64,${png}">`).join("")}</body>`, { waitUntil: "load" });
     await sheet.screenshot({ path: to as `${string}.png`, fullPage: true });
   }
   await browser?.close();
@@ -64,12 +64,15 @@ after(async () => {
 });
 
 let n = 0;
+/** The question's window, over the Board. */
+let windowAt = "";
 /** The question in a chat of its own, open in the browser: its card. */
 async function asked(ask: any = ASK): Promise<string> {
   const chat = (await owner.post("/api/chats", { name: `files ${++n}`, agents: [agent] })).json.chat.id as string;
   const task = (await service("POST", `/api/service/chats/${chat}/plans`, { agent: WORDS.agent.handle, title: ask.title, steps: [ask.title] })).tasks[0].id as string;
   const q = (await service("POST", `/api/service/tasks/${task}/comments`, ask)).comment.id as string;
   h.app.svc.insertMessage({ chatId: chat, authorType: "agent", authorId: agent, kind: "text", body: `A question for you: ${ask.title}`, meta: { question: { taskId: task, commentId: q, title: ask.title } } });
+  windowAt = `${h.url}/board?chat=${chat}&task=${task}`;
   await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
   const card = `[data-open-question="${q}"]`;
   await page.waitForSelector(`${card} button[data-choice]`, { timeout: 15_000 });
@@ -206,10 +209,13 @@ test("a long question, a list of one long name: both are whole, open and afterwa
   await answered(card, line(LIST, name));
 });
 
-test("a phone: nothing sticks out, and every target is big enough for a thumb", async () => {
+// the chat's own screen has two columns on a phone too: a question is answered in its window there
+test("a phone, in the question's window: nothing sticks out, every target is big enough for a thumb, and it's answered", async () => {
+  const card = await asked({ ...many, title: LONG, body: LONG });
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   try {
-    const card = await asked({ ...many, title: LONG, body: LONG });
+    await page.goto(windowAt, { waitUntil: "networkidle0" });
+    await page.waitForSelector(button(card, LIST), { timeout: 15_000 });
     assert.deepEqual(await wide(), [], "before anything is open");
     assert.deepEqual(await spills(card), []);
     await page.click(button(card, LIST));
@@ -220,7 +226,11 @@ test("a phone: nothing sticks out, and every target is big enough for a thumb", 
     await page.waitForSelector(`${card} form input[type="text"]`);
     assert.deepEqual(await spills(card), []);
     assert.deepEqual(await wide(), []);
-    await shot("On a phone");
+    await page.type(`${card} form input[type="text"]`, WORDS.name);
+    if (process.env.CHOICE_INPUTS_PNG) shots.push(["On a phone, in the question's window", (await page.screenshot({ encoding: "base64" })) as string]);
+    await page.tap(`${card} form button`);
+    await page.waitForSelector(`${card} [data-answered-by]`, { timeout: 10_000 });
+    assert.match(await inner(card), new RegExp(FIELD.said.replace("{answer}", WORDS.name)));
   } finally {
     await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 2 });
   }
