@@ -300,6 +300,8 @@ for (const [what, file] of Object.entries(FILES))
     assert.equal(await inner(`${card} .q-body`), "There are none yet.");
     assert.doesNotMatch(text, /\d of \d done|Task list|Open the card|Choose this/, text);
     const width = await page.$eval(".thread", (e) => e.getBoundingClientRect().width);
+    const spill = await page.$$eval(`${card} button[data-choice]`, (l) => l.filter((b) => b.scrollHeight > b.clientHeight || b.scrollWidth > b.clientWidth).map((b) => (b as HTMLElement).innerText));
+    assert.deepEqual(spill, [], "each button is as tall as its words");
     const open = await chatPicture();
 
     await page.click(`${card} button[data-choice="read"]`);
