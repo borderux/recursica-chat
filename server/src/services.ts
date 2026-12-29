@@ -218,6 +218,8 @@ export class Services {
   private deliveryListeners: DeliveryListener[] = [];
   /** Takes a delivery for an agent that a service drives, in place of the agent (drivenagents.ts). */
   divert: ((d: { agentId: string; chatId: string; fromType: Delivery["fromType"]; fromId: string; text: string; hop: number; goalId: string; sourceMessageId?: string }) => Delivery | null) | null = null;
+  /** Takes a person's new message in a group that names no one, and finds the agent it's for (whichagent.ts). False: the rules in post route it. */
+  unnamed: ((m: Message, text: string) => boolean) | null = null;
   /**
    * A service's own instruction to an agent it drives (drivenagents.ts): whether the reply goes to the
    * service alone, and whether the turn runs in a session of its own, with no history. Null for any other delivery.
@@ -1110,6 +1112,7 @@ export class Services {
     if (input.authorType === "system" || (input.kind && input.kind !== "text")) return msg;
     const chat = this.chat(input.chatId);
     if (!chat) return msg;
+    if (input.authorType === "user" && this.unnamed?.(msg, input.agentText ?? input.body)) return msg;
     const agentsHere = this.chatAgents(input.chatId);
     const targets = new Set<string>();
     if (chat.kind === "dm" && input.authorType === "user") for (const a of agentsHere) targets.add(a.id);

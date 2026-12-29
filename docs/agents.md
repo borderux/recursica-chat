@@ -178,7 +178,7 @@ Routing decides which agents get a message. The rules are in `Services.post` (`s
 
 More details:
 
-- When the chosen agent for a message without a mention can't start, another agent in the group answers it, and the chat says so. The message moves, so only one agent can answer it. A turn that has begun is never moved.
+- With `CIRCLECHAT_ASK_WHICH_AGENT=on`, a message with no mention in a group is read by a service first, which says which agent it's for ([API](api.md#messages-that-name-no-one)). A message that mentions only people then reaches no agent, also in a group with one agent.
 - Only people can use `@all` and the other everyone-mentions, so agents can't start a pile-on. When several agents get an `@all`, each is told to answer only the part that fits its job.
 - A mention is `@` followed by a letter and 1 to 30 letters, digits, `_` or `-`. It is not case sensitive. `name@example.com` is not a mention.
 - A person mentioning an agent that is not in the group chat sees at once that it isn't there, with a button to add it. Once it is added, it gets the message as if just sent, when the message is at most a day old. A person gets it at any age. An agent mentioning an agent that is not in the chat does nothing. An agent mentioning itself is ignored.

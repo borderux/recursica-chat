@@ -29,6 +29,7 @@
 //   the spot out (questionmenus.ts).
 //   messageButtons is on exactly when agent voice is: an agent's message may carry one or two buttons
 //   (`buttons` and `workRoles` on the two routes below that post the agent's text; messagebuttons.ts).
+//   whichAgent is CIRCLECHAT_ASK_WHICH_AGENT: a service reads which agent a message that names no one is for (whichagent.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
 //   text message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown
 //   only: it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
@@ -96,6 +97,7 @@ import { handlesIn, mentions } from "./services.ts";
 import { keepMentions } from "./agentkeys.ts";
 import { chatQuestion } from "./chatquestions.ts";
 import { parseButtons } from "./messagebuttons.ts";
+import { asksWhichAgent } from "./whichagent.ts";
 import { trainingChoice } from "./trainingchoice.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
@@ -348,7 +350,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, whichAgent: asksWhichAgent() }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

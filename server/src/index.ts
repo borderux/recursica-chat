@@ -49,6 +49,7 @@ import { trainingChoice } from "./trainingchoice.ts";
 import { appTicketsOf } from "./apptickets.ts";
 import { holdWaitingTasks } from "./taskwaiting.ts";
 import { holdStoppedTasks } from "./taskstopped.ts";
+import { asksWhichAgent } from "./whichagent.ts";
 
 // fails here, before anything is written, on a sandbox name it doesn't know
 const sandboxes = allowedSandboxes();
@@ -57,6 +58,8 @@ if (!sandboxes.has("local")) console.log("Sandboxes: docker only. Agents never r
 if (!agentDirectMessages()) console.log("Direct messages to agents: off. People talk to an agent in a channel (CIRCLECHAT_AGENT_DIRECT_MESSAGES=off).");
 // and on an agent voice setting it doesn't know
 if (!agentVoice()) console.log("Agent voice: off. A service's agents show as notes and plan cards (CIRCLECHAT_AGENT_VOICE=off).");
+// and on a which-agent setting it doesn't know
+if (asksWhichAgent()) console.log("Messages that name no one: a service reads which agent they're for (CIRCLECHAT_ASK_WHICH_AGENT=on).");
 // and on a training choice setting it doesn't know
 if (trainingChoice()) console.log("Training choice: on. A question may ask whether its answer trains the agent (CIRCLECHAT_TRAINING_CHOICE=on).");
 // and on a tool default it doesn't know
