@@ -135,8 +135,11 @@ test("the field: an empty name says so where it's typed, and the line names what
   assert.equal(await inner(`${card} [role="alert"]`), FIELD.field.empty);
   const said = await page.$eval(input, (e) => ({ invalid: e.getAttribute("aria-invalid"), why: document.getElementById(e.getAttribute("aria-describedby") ?? "")?.innerText, label: (e as HTMLInputElement).labels?.[0].innerText, focus: document.activeElement === e }));
   assert.deepEqual(said, { invalid: "true", why: FIELD.field.empty, label: FIELD.field.label, focus: true });
-  await shot(`"${FIELD.label}" with an empty name`);
   await page.click(input, { clickCount: 3 });
+  await page.keyboard.press("Backspace");
+  await page.click(`${card} form button`);
+  assert.equal(await inner(`${card} [role="alert"]`), FIELD.field.empty);
+  await shot(`"${FIELD.label}" with an empty name`);
   await page.type(input, WORDS.name);
   await shot(`"${FIELD.label}" with a name`);
   await page.keyboard.press("Enter");
@@ -185,10 +188,29 @@ test("forty in the list: about six show, the rest scrolls, and a search finds on
   await answered(card, line(LIST, "Example number 33"));
 });
 
+/** What makes the page wider than the window; empty when nothing does. */
+const wide = () => page.evaluate(() => (document.documentElement.scrollWidth <= innerWidth ? [] : [`page ${document.documentElement.scrollWidth}, window ${innerWidth}`, ...[...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 12).map((e) => `${e.tagName}.${String(e.className).slice(0, 60)} ${Math.round(e.getBoundingClientRect().right)}`)]));
+
+const LONG = `What should I do with ${"a-long-file-name-".repeat(5)}end.txt?`;
+test("a long question, a list of one long name: both are whole, open and afterwards", async () => {
+  const name = `Everything about ${"the old market square and ".repeat(4)}`.trim();
+  const card = await asked({ ...ASK, title: LONG, body: LONG, choices: ASK.choices.map((c: any) => (c.list ? { ...c, list: { ...c.list, items: [{ value: "one", label: name }] } } : c)) });
+  await page.click(button(card, LIST));
+  await page.waitForSelector(`${card} [data-item="one"]`);
+  assert.equal(await inner(`${card} .q-title`), LONG);
+  assert.equal(await inner(`${card} [data-item="one"]`), name);
+  assert.deepEqual(await spills(card), []);
+  assert.deepEqual(await page.$$eval(`${card} .q-title, ${card} [data-item] span`, (l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map((e) => e.className)), [], "no letter is cut");
+  await page.click(`${card} [data-item="one"]`);
+  await page.click(`${card} form button`);
+  await answered(card, line(LIST, name));
+});
+
 test("a phone: nothing sticks out, and every target is big enough for a thumb", async () => {
-  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   try {
-    const card = await asked(many);
+    const card = await asked({ ...many, title: LONG, body: LONG });
+    assert.deepEqual(await wide(), [], "before anything is open");
     assert.deepEqual(await spills(card), []);
     await page.click(button(card, LIST));
     await page.waitForSelector(`${card} .q-more-list`);
@@ -197,7 +219,7 @@ test("a phone: nothing sticks out, and every target is big enough for a thumb", 
     await page.click(button(card, FIELD));
     await page.waitForSelector(`${card} form input[type="text"]`);
     assert.deepEqual(await spills(card), []);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(await wide(), []);
     await shot("On a phone");
   } finally {
     await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 2 });
