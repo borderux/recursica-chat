@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // An agent's question in the chat (web/src/questionsaid.ts): said once, on its card, when its message, its
-// card's title and text and the link to the card all have the same words. Generic names only.
+// card's title and text all have the same words, with no link to the card it stands on. Generic names only.
 // Run: npm run build && node --test e2e/question-once.e2e.ts
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -51,6 +51,6 @@ test("the question shows once, on one card, and the other message keeps its word
   const text = await thread();
   assert.equal(text.split(ASKED).length - 1, 1, text);
   assert.match(text, /The page is drawn\./);
-  assert.match(text, /Open the card/);
+  assert.doesNotMatch(text, /Open the card/, "the card is right here");
   assert.doesNotMatch(text, /A question for you/);
 });

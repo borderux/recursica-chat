@@ -8,13 +8,12 @@
 // Who changes the status (web/src/taskrules.ts; the server's rule: server/src/taskrules.ts): a task an
 // agent runs is the agent's to move. Its window has no status menu: a person may only cancel it, with
 // the "Cancel task" button at the bottom, and answer it when it needs them. When a question with
-// choices waits on it, the yellow box is that question's card (ui/questioncard.tsx), the same as in the
-// chat, never a second, free-text answer. An answer leaves Needs you at once (the server:
+// choices waits on it, the window is that question's (ui/questionwindow.tsx): the question is its title, and
+// nothing of the work shows but "Show the task", which opens the task's window as below. A task that is
+// only a question has no other window. An answer leaves Needs input at once (the server:
 // server/src/taskanswered.ts), and the window then says who answered what and that the agent is on it.
-// A choice that waits for a note (such as "Ask for a change") opens a note box, posted as a comment; the
-// free-text Answer box shows only when the agent asked an open question. While a question waits, its
-// title is the window's title, and the assignee is who may answer it; the record of what was asked and
-// answered sits under the details (QuestionRecord), and the comments below it hold only comments.
+// The free-text Answer box shows only when the agent asked an open question. The record of what was asked
+// and answered sits under the details (QuestionRecord), and the comments below it hold only comments.
 // A task its agent stopped on a failure (ui/stoppedbox.tsx) says so in one plain sentence, then why,
 // in full, with "Try again". A done or cancelled task shows who finished it and
 // when in place of its assignee (ui/finishedby.tsx).
@@ -27,15 +26,18 @@ import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, UserAv, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { FileChips, TaskAttach, useTaskFiles } from "../ui/files.tsx";
 import { TaskSettings } from "../ui/tasksettings.tsx";
-import { TaskComments, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
+import { TaskComments, isComment, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
 import { QuestionCard, QuestionRecord } from "../ui/questioncard.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
 import { RetryingBox, StoppedBox } from "../ui/stoppedbox.tsx";
-import { needsYouBox, openQuestion } from "../needsyou.ts";
+import { isClosed, needsYouBox, noteOf, openQuestion, questionWindow } from "../needsyou.ts";
+import { questionHeading } from "../questionsaid.ts";
+import { QuestionWindow } from "../ui/questionwindow.tsx";
+import { WhoAnswers } from "../ui/whoanswers.tsx";
 import { AnswerBox, NoteBox } from "../ui/answerboxes.tsx";
 import { AnsweredLine } from "../ui/taskquestions.tsx";
 import { useMyRoles } from "../ui/workroles.tsx";
-import { mayAnswer, shownRoles } from "../workroles.ts";
+import { mayAnswer } from "../workroles.ts";
 import { lastLine, progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
 import { STATUS_LABELS, cardAgent, type Status } from "../board.ts";
@@ -82,7 +84,7 @@ function NeedsYouBox({ t, handle, name, comments, shown }: { t: Task; handle: st
   const q = box && "question" in box ? box.question : box && "note" in box ? box.note : undefined;
   const merge = (x: TaskComment) => setList((l) => mergeComment(l ?? [], x));
   if (box && "note" in box) return <NoteBox t={t} q={box.note} name={name} onPosted={merge} />;
-  if (q) return <QuestionCard key={q.id} q={q} name={name} onAnswered={merge} reload={() => void load()} shown={shown} />;
+  if (q) return <QuestionCard key={q.id} q={q} name={name} onAnswered={merge} reload={() => void load()} shown={shown} note={noteOf(list, q)?.body} />;
   if (!box) return null;
   return <AnswerBox t={t} handle={handle} name={name} />;
 }
@@ -96,7 +98,7 @@ function OpenQuestionBox({ t, name, comments, shown }: { t: Task; name: string; 
   const myRoles = useMyRoles();
   const q = openQuestion(list, (c) => mayAnswer(c, myRoles));
   if (!q) return null;
-  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} />;
+  return <QuestionCard key={q.id} q={q} name={name} onAnswered={(x) => setList((l) => mergeComment(l ?? [], x))} reload={() => void load()} shown={shown} closed={isClosed(t.status)} />;
 }
 
 export function Who({ av, name }: { av: ReactNode; name: string }) {
@@ -104,22 +106,6 @@ export function Who({ av, name }: { av: ReactNode; name: string }) {
     <span className="board-name">
       {av}
       <span>{name}</span>
-    </span>
-  );
-}
-
-/** Who acts next while a question waits: the roles that may answer it, or anyone in the chat. */
-function NextUp({ roles }: { roles: string[] }) {
-  const mine = useMyRoles();
-  const shown = shownRoles(roles);
-  const you = mine !== null && mine.length > 0 && mayAnswer({ workRoles: roles }, mine);
-  return (
-    <span className="board-name bt-next">
-      <Icon n="users" size="sm" />
-      <span>
-        {shown.length ? shown.join(" or ") : "Anyone in the chat"}
-        {you && <span className="muted"> (you can answer)</span>}
-      </span>
     </span>
   );
 }
@@ -163,6 +149,9 @@ export function TaskModal(props: TaskModalProps) {
   // "Cancel task" asks once more before it cancels
   const [cancelling, setCancelling] = useState(false);
   const comments = useTaskComments(id);
+  // a question's window, until "Show the task" (ui/questionwindow.tsx)
+  const [wholeTask, setWholeTask] = useState(false);
+  const myRoles = useMyRoles();
 
   // the task from the same list as the board: also the one that says "not found"
   const [own, setOwn] = useState<Task | null | undefined>(undefined);
@@ -295,12 +284,17 @@ export function TaskModal(props: TaskModalProps) {
   const runner = isAgentRun(t) ? agent(t.assigneeId) : undefined;
   // a question waiting on the task: its title heads the window, and who may answer it acts next
   const waiting = t.status === "needs_you" && t.openQuestion ? t.openQuestion : null;
-  const heading = waiting?.title || t.title;
-  const mayCancel = isAgentRun(t) && !finished && !t.archivedAt;
+  const question = wholeTask ? null : questionWindow(t, comments.list, (q) => mayAnswer(q, myRoles));
+  const asked = question && question !== "loading" ? question.q : undefined;
+  const heading = (asked && questionHeading(asked)) || waiting?.title || t.title;
+  const mayCancel = !question && isAgentRun(t) && !finished && !t.archivedAt;
+  // the work behind the question, or what people wrote about it, one click away
+  const note = asked && noteOf(comments.list, asked);
+  const hasTask = !!asked && (!t.asks || !!comments.list?.some((x) => isComment(x) && !x.deleted && x.id !== note?.id));
   return (
     <Modal
       title={
-        <span id={labelId} className={finished ? "bt-done" : ""}>
+        <span id={labelId} className={finished && !question ? "bt-done" : ""}>
           {heading}
         </span>
       }
@@ -320,6 +314,11 @@ export function TaskModal(props: TaskModalProps) {
             {props.inChat ? "Open the Board" : "Open in chat"}
           </a>
           <span className="grow" />
+          {hasTask && (
+            <button type="button" className="btn ghost" data-show-task onClick={() => setWholeTask(true)}>
+              Show the task
+            </button>
+          )}
           {mayCancel &&
             (cancelling ? (
               <span className="bt-cancel" role="group" aria-label="Cancel this task?">
@@ -350,6 +349,8 @@ export function TaskModal(props: TaskModalProps) {
       }
     >
       <div className="bt" ref={box} data-open-task={t.id}>
+        {question ? <QuestionWindow t={t} view={question} heading={heading} name={runner?.name ?? a?.name ?? "The agent"} comments={comments} files={files[t.id]} /> : (
+        <>
         <div className="bt-status">
           <span className="todo board-box">
             <TaskBox t={t} />
@@ -404,7 +405,7 @@ export function TaskModal(props: TaskModalProps) {
           ) : (
             <>
               <dt>Assignee</dt>
-              <dd>{waiting ? <NextUp roles={waiting.roles} /> : <Assignee t={t} size={22} />}</dd>
+              <dd>{waiting ? <WhoAnswers roles={waiting.roles} /> : <Assignee t={t} size={22} />}</dd>
             </>
           )}
           <dt>Agent</dt>
@@ -438,7 +439,7 @@ export function TaskModal(props: TaskModalProps) {
             <span className="muted">, {dayLabel(t.updatedAt)}</span>
           </dd>
         </dl>
-        <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} />
+        <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} closed={finished} />
         <section className="bt-files" aria-label="Files">
           <div className="bt-h">Files</div>
           {files[t.id]?.length ? <FileChips files={files[t.id]} /> : <div className="small muted">No files yet.</div>}
@@ -447,6 +448,8 @@ export function TaskModal(props: TaskModalProps) {
           </div>
         </section>
         <TaskComments t={t} comments={comments} asking={!!waiting || !!openQuestion(comments.list)} />
+        </>
+        )}
       </div>
     </Modal>
   );

@@ -36,6 +36,10 @@ The server reads these in `server/src/index.ts`. The operator commands in `serve
 | `CIRCLECHAT_VISION_ROUTE` | `vision` | The model name `view_file` asks for when an agent looks at a picture or a PDF's page: the vision route on the model gateway in front of the agents. The request goes to the agent's own model provider, with its key, so the gateway decides which agents may use the route. See [People's uploads](agents.md#peoples-uploads). |
 | `CIRCLECHAT_WARM_ON_BOOT` | on | Set to `0` to stop the server from starting the most recently used agents at boot. |
 | `CIRCLECHAT_SEED` | none | Path to a seed file applied once on first boot, while there are no users. The file is deleted afterwards. See [Deployment](deployment.md#seed-file). |
+| `CIRCLECHAT_HEAD_SCRIPT` | none | Path to a JavaScript file of your own, such as your analytics. The server serves it at `/head.js` and injects `<script src="/head.js"></script>` first inside `<head>` so it runs before the app bundle. CircleChat itself sends no usage data or error reports anywhere. |
+| `CIRCLECHAT_MAX_UPLOAD_MB` | `25` | Maximum size in megabytes for a file uploaded to a chat or attached by an agent. |
+| `CIRCLECHAT_BROWSER_IDLE_MIN` | `10` | Minutes of inactivity before an agent's browser container stops (can also be set in Settings, Server). |
+| `CIRCLECHAT_BROWSER_MAX` | `2` | Maximum number of agent browser containers running at once per workspace (1 to 10; can also be set in Settings, Server). |
 | `CIRCLECHAT_LOCAL_MODEL_URL` | none | Registers an OpenAI-compatible provider with the id `local` on first run, while no providers are saved yet. |
 | `CIRCLECHAT_LOCAL_MODELS` | none | Comma-separated model names for the `local` provider above. |
 | `CIRCLECHAT_TASK_SETTINGS_FILE` | none | A JSON file declaring per-task settings: `{ "settings": [ { "key", "label", "default", "choices": [ { "value", "label" } ] } ], "stall_minutes"? }`. Keys and values are 1 to 40 of `a-z`, `0-9` and `_`, labels at most 80 characters, 2 to 10 choices, and the default is one of them. `stall_minutes` (default 15) is only used in the chat line for a task that moved to a cloud model because it stalled. Each task then shows a choice for each setting, which its creator or an admin may change. Unset or missing, there are no settings. A file that doesn't pass the checks logs one error, and the server runs with no settings. See [API](api.md#task-settings). |
@@ -88,6 +92,12 @@ These are stored in the `settings` table and changed in the web app.
 | Monthly limit | Settings, Models and keys | none | A spending cap for the whole workspace, in dollars. When reached, no agent starts a new turn until next month. |
 | Per-agent budget | Agent profile, Spending | none | A monthly cap for one agent. |
 | Sandbox memory | Settings API (`sandboxMemory`) | `2g` | Memory limit for each agent container, such as `2g` or `512m`. An engine with a higher minimum (OpenClaw needs `4g`) always gets at least that. |
+| OAuth providers | Settings, Sign-in and app connections | none | Per-workspace Google and Microsoft OAuth client ID, encrypted client secret, Microsoft tenant (`common` by default), sign-in toggle and optional allowed domains for automatic joining. |
+| App catalog | Settings, App catalog | none | Workspace Composio API key (encrypted in the vault), catalog sync controls and daily/monthly Composio tool call counts (and EUR cost in hosted managed mode). |
+| Approvals | Settings, Approvals | on (6 always-ask presets) | Workspace switch for **Work on its own** and editable **Always ask** guard-rail list. |
+| Outgoing email | Settings, Email | none | Workspace SMTP host, port, TLS setting, sender address and vault-encrypted password for email invites and password resets. |
+| Agent browser | Settings, Server | on | Turns per-agent browsers on or off, shows browser image build state with **Build now**, plus idle stop time (`browserIdleMin`, default 10 min) and maximum running browsers (`browserMax`, default 2). |
+| Public page links | Settings, Server | on | Allows or disables read-only `/p/<token>` share links for pages across the workspace. |
 | Memory paused | Memory | off | While paused, nobody can save new memories. |
 
 Two settings have no screen or API yet. You can set them directly in the database:
@@ -130,6 +140,9 @@ data/
   circlechat.db                 SQLite database in WAL mode
   circlechat.db-wal             write-ahead log (part of the database while the server runs)
   circlechat.db-shm
+  files/                        uploaded chat files (stored by file id, never original filename)
+  avatars/                      custom agent pictures (stored by agent id)
+  catalog-logos/                cached app logos proxied from the Composio catalog
   agents/
     <agent id>/
       session.log.jsonl         the agent's activity log, shown in Watch

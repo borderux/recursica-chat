@@ -34,6 +34,7 @@ const file = (name: string, data: Buffer) => {
 };
 /** Picks files in the upload option's row, as a person does. */
 const choose = async (paths: string[]) => {
+  await page.waitForSelector(`${Q()} button[data-choice="upload"]:not([disabled])`, { timeout: 10_000 }); // the last upload is over
   const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 10_000 }), page.click(`${Q()} button[data-choice="upload"]`)]);
   await chooser.accept(paths);
 };
@@ -86,11 +87,11 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("the file option's row: a Choose files button and what it takes; the other option keeps Choose this", async () => {
-  const rows = await page.$$eval(`${Q()} button[data-choice]`, (l) => l.map((b) => [(b as HTMLElement).innerText.trim(), b.getAttribute("aria-label")]));
+test("the file option's row: its button opens the picker and says what it takes; each button carries its option's name", async () => {
+  const rows = await page.$$eval(`${Q()} button[data-choice]`, (l) => l.map((b) => (b as HTMLElement).innerText.trim()));
   assert.deepEqual(rows, [
-    ["Choose files", "Choose files: Upload a theme export"],
-    ["Choose this", "Choose this: Use the default theme"],
+    "Upload a theme export",
+    "Use the default theme",
   ]);
   assert.match(await page.$eval(`${Q()} [data-option="upload"]`, (e) => (e as HTMLElement).innerText), /One \.zip, or up to 8 \.json and \.css files, 5 MB each\./);
   assert.equal(await page.$eval(`${Q()} input[data-file-answer]`, (e) => e.getAttribute("accept")), ".zip,.json,.css");
@@ -99,7 +100,7 @@ test("the file option's row: a Choose files button and what it takes; the other 
 
 test("hostile files: the server's reason in the row, nothing stored, the question still open", async () => {
   for (const [paths, why] of [
-    [[file("theme.exe", Buffer.from("MZ not a theme"))], /people upload PDF, \.txt, \.md, \.zip, \.json and \.css files only/],
+    [[file("theme.exe", Buffer.from("MZ not a theme"))], /people upload PDF, PNG, JPEG, \.txt, \.md, \.zip, \.json and \.css files only/],
     [[file("renamed.zip", Buffer.from("<html><script>alert(1)</script></html>"))], /isn't a zip/],
     [[file("huge.json", Buffer.alloc(5 * 1024 * 1024 + 1, 0x20))], /over 5 MB/],
     [[file("paths.zip", makeZip([{ name: "../../outside.json", data: json({}) }]))], /has a path/],

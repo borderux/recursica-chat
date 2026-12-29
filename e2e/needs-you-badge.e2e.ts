@@ -16,7 +16,7 @@ const SHOTS = process.env.NEEDS_YOU_SHOTS ?? "";
 let h: Harness, browser: Browser, page: Page;
 const ids: Record<string, string> = {};
 
-const ICON = 'a[aria-label="Needs you"]';
+const ICON = 'a[aria-label="Needs input"]';
 const text = (p: Page) => p.evaluate(() => document.body.innerText);
 const waitText = (p: Page, re: RegExp, what: string, ms = 20_000) => waitFor(async () => re.test(await text(p)), what, ms, 150);
 /** The number on the icon, or 0 when it shows none. */
@@ -100,7 +100,7 @@ test("a click opens the board at Needs you, with the same cards as the count", a
   await waitFor(async () => (await cards("needs_you")).length === (await badge()) || null, "the board shows as many cards as the icon counts");
   assert.ok((await cards("needs_you")).includes(ids.hero));
   assert.ok(!(await cards("needs_you")).includes(ids.theirs), "another chat's task isn't on it");
-  assert.equal(await railOn(), "Needs you", "the icon shows where you are");
+  assert.equal(await railOn(), "Needs input", "the icon shows where you are");
   assert.equal(await page.$eval('select[aria-label="Column"]', (s) => (s as HTMLSelectElement).value), "needs_you", "the Column menu says so");
   // a task that leaves Needs you leaves the filtered board and the count together
   const before = await badge();
@@ -150,7 +150,7 @@ test("at 0 the icon shows no count, and the filtered board says nothing needs yo
   await page.goto(`${h.url}/board?column=needs_you`, { waitUntil: "networkidle0" });
   await waitBadge(0, "nothing waits");
   assert.equal(await page.$(`${ICON} .badge`), null, "no badge at all");
-  await waitText(page, /Nothing needs you right now/, "the empty column says so");
+  await waitText(page, /Nothing needs input right now/, "the empty column says so");
   await shot("badge-zero");
 });
 

@@ -102,11 +102,11 @@ test("the word people see lives in one module, and the menu's text comes from it
   assert.ok(PLAN_MENU_TEXT.all.includes(planGroupWords));
   assert.ok(PLAN_MENU_TEXT.label.includes(PLAN_GROUP_WORD));
   assert.equal(PLAN_MENU_TEXT.groups, PLAN_GROUP_WORDS);
-  // no other web file spells the word: it changes in one line
+  // no other web file spells the word: it changes in one line. starters.ts is upstream's, and no page shows it (off.ts)
   const word = new RegExp(PLAN_GROUP_WORD, "i");
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)) : [join(dir, f)]));
   const root = join(import.meta.dirname, "..", "web", "src");
-  const spelled = walk(root).filter((f) => !f.endsWith("plangroupword.ts") && word.test(readFileSync(f, "utf8")));
+  const spelled = walk(root).filter((f) => !f.endsWith("plangroupword.ts") && !f.endsWith(join("src", "starters.ts")) && word.test(readFileSync(f, "utf8")));
   assert.deepEqual(spelled, [], "only web/src/plangroupword.ts has the word");
 });
 

@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A question on a task (the server: server/src/taskcomments.ts), the same in the task's window
 // (screens/BoardTask.tsx) and under the agent's message in the chat (ui/chatquestion.tsx):
-// - its title, about the question itself, and the question; in the task's window, whose title already
-//   says it (`shown`), the title is said once, there, and the box starts with the question;
-// - its options as a table: on the left the option's name, a "Recommended" badge on the one the agent
-//   recommends (its reason in a tooltip, on hover, on focus and on a tap, read out by screen readers),
-//   and a "Choose this" button; on the right what the option leads to;
-// - a last row, "Add my own answer", with a text box, when the question takes one;
-// - an option that takes files (`file`, such as "Upload a theme export"): a file picker in its row for
+// - its title, about the question itself, and the question; in the question's window, whose title already
+//   says it (`shown`), the title is said once, there, and the box starts with what else there is to say;
+// - a named button that opens the thing it's about in a new tab (`link`, server/src/questioncards.ts);
+// - its options as buttons in a row (ui/questionbuttons.tsx), or, when one has something to say beside it,
+//   as a table: on the left a button that carries the option's own name, a "Recommended"
+//   badge on the one the agent recommends (its reason in a tooltip, on hover, on focus and on a tap, read
+//   out by screen readers); on the right what the option leads to;
+// - under them the one text field, for a change to ask for or an answer in the person's own words
+//   (answerfield.ts, ui/answerfield.tsx): an option that waits for words is answered with them, at once;
+// - an option that needs one more thing opens a list or a short field under the options (ui/choiceinput.tsx);
+// - an option that takes files (`file`, such as "Upload a theme export"): its button opens a file picker for
 //   one zip, or .json and .css files. Choosing them uploads them to the task and answers with them;
-//   the server's reason, if it refuses, shows in the row. Answered, the row lists them as downloads:
-//   nothing opens or shows what's in them;
+//   the server's reason, if it refuses, shows in the row;
 // - for a person who may not answer (work roles), the options without any button, and who may.
 // - when the question asks whether its answer trains the agent (`training`), a checkbox with its label
 //   under the answer controls, checked by default, sent with the answer (ui/trainingchoice.tsx);
-// A click answers at once, through the task's own route, so the chat and the card hold one answer: the
-// first one counts, and both show it. Once answered, the chosen row says it once: who chose it, by
-// name, and when. The agent's own line after it says only what's new.
 // - the question's details, when the agent gave some: what its team reads (a check's score, ids), folded
 //   away under "Details" at the bottom, as plain text;
 // - one of a series asked one at a time: its place, "2 of 5", and, once answered, that the next comes here;
@@ -25,20 +25,32 @@
 // - a question whose choices sit in small menus (server/src/questionmenus.ts): the menus, then the other
 //   choices as buttons (ui/questionmenus.tsx);
 // - the picture it is about, with the spot marked (ui/questionpicture.tsx).
+// A click answers at once, through the task's own route, so the chat and the card hold one answer: the
+// first one counts, and both show it. Once answered, the whole card in the chat is one short line that
+// opens the window: "Use the light one, chosen by Person A". The window says what was chosen, who chose it
+// and when, with the files or the words that came with it, and its button, details and training choice stay
+// to look at. It never says "done": a no is an answer like any other. Once its task is finished without an
+// answer, the card says so, and there is nothing to answer.
 // The record of every question and its answer, under the details, is QuestionRecord: each answer as one
 // sentence that stands alone, then who chose it and when (ui/answersentence.tsx).
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState } from "react";
 import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
-import { DESIGN_ACCEPT, size } from "./files.tsx";
+import { DESIGN_ACCEPT } from "./files.tsx";
+import { Icon } from "./ui.tsx";
 import { useStore } from "../store.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { MentionedAgents } from "./mention.tsx";
 import { LocalTime } from "./localtime.tsx";
-import { AnswerSentence, usePersonName } from "./answersentence.tsx";
+import { AnswerSentence, ChosenLine, usePersonName } from "./answersentence.tsx";
 import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
-import { textUnderTitle } from "../questionsaid.ts";
+import { questionHeading, textUnderTitle, wholeTitle } from "../questionsaid.ts";
+import { answerField, buttonChoices, fieldAnswer, turn } from "../answerfield.ts";
+import { boardUrl, NO_FILTERS } from "../board.ts";
+import { AnswerFieldForm } from "./answerfield.tsx";
+import { asksMore } from "../choiceinputs.ts";
+import { ChoiceInput } from "./choiceinput.tsx";
 import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
@@ -46,7 +58,7 @@ import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
 import { QuestionMenus } from "./questionmenus.tsx";
 import { hasMenus } from "../questionmenus.ts";
 import { ChangePick, PickForm } from "./questionpick.tsx";
-import { earlierAnswers, pickedLabels } from "../questionpick.ts";
+import { earlierAnswers } from "../questionpick.ts";
 import { nextWords, seriesWords } from "../questionseries.ts";
 import "../questioncard.css";
 import "../questionseries.css";
@@ -74,15 +86,15 @@ function Recommended({ reason }: { reason?: string }) {
   );
 }
 
-export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[] }) {
+/** `shown`: the titles its window says already, none in the chat. `note`: the words the person sent with their choice. `closed`: its task is finished. */
+export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "", closed = false }: { closed?: boolean; q: TaskComment; name: string; onAnswered: (a: TaskComment) => void; reload: () => void; shown?: readonly string[]; note?: string }) {
   const { fail } = useStore();
-  const answerer = usePersonName();
   const mine = useMyRoles();
   const can = mayAnswer(q, mine);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
-  const [own, setOwn] = useState("");
-  const ownId = useId();
+  // the choice whose button turned the text field to it (answerfield.ts)
+  const [turned, setTurned] = useState("");
   const ans = q.answer ?? null;
   const choices = q.choices ?? [];
   const [fileRefused, setFileRefused] = useState<{ choice: string; why: string } | null>(null);
@@ -90,7 +102,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
   const [picking, setPicking] = useState("");
   // whether the answer trains the agent, where the question asks: checked by default
   const [trains, setTrains] = useState(true);
-  const answer = (body: { choice: string; files?: string[] } | { text: string }, files?: AnswerFile[]) => {
+  const answer = (body: { choice: string; files?: string[]; note?: string; value?: string } | { text: string }, files?: AnswerFile[], given?: { value: string; label: string }) => {
     if (busy || ans) return;
     setBusy(true);
     return api
@@ -98,8 +110,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
       .then((r) => {
         onAnswered(r.comment);
         // the question's own event follows over the socket; show the answer now
-        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...(files ? { files } : {}), ...(q.training ? { trains } : {}) } });
-        setOwn("");
+        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...(files ? { files } : {}), ...(given ? { given } : {}), ...(q.training ? { trains } : {}) } });
+        if ("note" in body) reload(); // the words went on the task as their own comment
       })
       .catch((e) => {
         // a file choice's refusal shows in its row
@@ -128,123 +140,96 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
     setBusy(false);
     await answer({ choice, files: up.files.map((f) => f.id) }, up.files.map((f) => ({ ...f, sha256: "" })));
   };
-  const sendOwn = (e: FormEvent) => {
-    e.preventDefault();
-    const text = own.trim();
-    if (text) answer({ text });
-  };
-  const live = !ans && can;
+  /** A choice's button: it answers at once, turns the text field to a choice that waits for words, or opens what the choice asks for. */
+  const waits = (c?: (typeof choices)[number]) => !!c?.note || asksMore(c);
+  const take = (choice: string) => (waits(choices.find((c) => c.value === choice)) ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
+  const live = !ans && can && !closed;
+  const over = !ans && closed;
   const who = whoMayAnswer(q.workRoles);
+  const inWindow = shown.length > 0;
   // the window's title already says it: said once
-  const said = !!q.title && shown.includes(q.title);
-  const text = textUnderTitle(q.title, q.body); // the question once, not in its title and again under it
+  const heading = questionHeading(q);
+  const said = !!heading && shown.includes(heading);
+  const text = textUnderTitle(q.title || (said ? heading : ""), q.body); // the question once, not in its title and again under it
+  const more = live ? choices.find((c) => c.value === turned && asksMore(c)) : undefined;
+  // one field at a time
+  const field = live && !more ? answerField(q, turned) : null;
+  const card = useRef<HTMLElement>(null);
+  const closeMore = () => {
+    card.current?.querySelector<HTMLElement>(`button[data-choice="${turned}"]`)?.focus();
+    setTurned("");
+  };
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
-    <section className="bt-answer q-card" aria-label={q.title || `${name} needs you`} data-open-question={q.id}>
-      {step && <div className="q-step" data-question-step={step}>{step}</div>}
-      {!said && <div className="q-title">{q.title || (ans ? `${name} asked` : `${name} needs you`)}</div>}
-      {text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
-      {q.picture && <QuestionPicture picture={q.picture} />}
-      {!ans && !can && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
-      {q.pick ? (
-        ans ? (
-          <div className="q-taken" data-option={ans.choice}>
-            <b>{pickedLabels(q)}</b> <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />
-            <ChangePick q={q} onAnswered={onAnswered} reload={reload} />
-          </div>
-        ) : live ? (
+    <section ref={card} className={ans || over ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
+      {!ans && step && <div className="q-step" data-question-step={step}>{step}</div>}
+      {!ans && !said && <div className="q-title">{wholeTitle(q) || `${name} needs input`}</div>}
+      {!ans && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
+      {!ans && q.picture && <QuestionPicture picture={q.picture} />}
+      {q.link && (!ans || inWindow) && (
+        <a className="btn sm q-look" href={q.link.url} target="_blank" rel="noopener noreferrer nofollow" data-question-link>
+          {q.link.label}
+          <Icon n="arrow" size="sm" />
+        </a>
+      )}
+      {over && <p className="small muted q-closed" data-question-closed>This question is closed. Nobody answered it.</p>}
+      {!ans && !over && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
+      {ans || over ? null : q.pick ? (
+        live ? (
           <PickForm q={q} trains={trains} onAnswered={onAnswered} reload={reload} />
         ) : (
           <ul className="q-pick-names small muted">{choices.map((c) => <li key={c.value}>{c.label}</li>)}</ul>
         )
       ) : hasMenus(q) ? (
-        <QuestionMenus q={q} live={live} busy={busy} by={ans && <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />} onChoose={(choice) => void answer({ choice })} onOwn={(text) => void answer({ text })} />
+        <QuestionMenus q={q} live={live} busy={busy} turned={turned} onChoose={take} />
       ) : quickAnswers(q) ? (
-        <QuestionButtons q={q} live={live} busy={busy} by={ans && <AnsweredBy words="Chosen by" by={answerer(ans.by)} at={ans.at} />} onChoose={(choice) => void answer({ choice })} />
+        <QuestionButtons q={q} live={live} busy={busy} turned={turned} onChoose={take} />
       ) : (
-      <table className="q-options">
-        <tbody>
-          {choices.map((c) => {
-            const chosen = ans?.choice === c.value;
-            return (
-              <tr key={c.value} data-option={c.value} className={chosen ? "q-chosen" : ans ? "q-not" : ""}>
+        <table className="q-options">
+          <tbody>
+            {(live ? buttonChoices(q) : choices).map((c) => (
+              <tr key={c.value} data-option={c.value}>
                 <th scope="row">
                   <div className="q-name">
-                    <span>{c.label}</span>
+                    {live ? (
+                      <button
+                        type="button"
+                        className="btn sm q-choose"
+                        data-choice={c.value}
+                        disabled={busy}
+                        aria-pressed={c.note ? turned === c.value : undefined}
+                        aria-expanded={asksMore(c) ? turned === c.value : undefined}
+                        onClick={() => {
+                          if (!c.file) return take(c.value);
+                          setPicking(c.value);
+                          picker.current?.click();
+                        }}
+                      >
+                        {c.file && busy && picking === c.value ? "Uploading" : c.label}
+                      </button>
+                    ) : (
+                      <span>{c.label}</span>
+                    )}
                     {c.recommended && <Recommended reason={c.reason} />}
                   </div>
-                  {live && !c.file && (
-                    <button type="button" className="btn sm q-choose" data-choice={c.value} disabled={busy} aria-label={`Choose this: ${c.label}`} onClick={() => answer({ choice: c.value })}>
-                      Choose this
-                    </button>
-                  )}
-                  {live && c.file && (
-                    <button
-                      type="button"
-                      className="btn sm q-choose"
-                      data-choice={c.value}
-                      disabled={busy}
-                      aria-label={`Choose files: ${c.label}`}
-                      onClick={() => {
-                        setPicking(c.value);
-                        picker.current?.click();
-                      }}
-                    >
-                      {busy && picking === c.value ? "Uploading…" : "Choose files"}
-                    </button>
-                  )}
-                  {chosen && <AnsweredBy words="Chosen by" by={answerer(ans!.by)} at={ans!.at} />}
                 </th>
                 <td>
                   {c.description ?? ""}
-                  {c.file && !ans && live && <p className="small muted q-file-hint">One .zip, or up to 8 .json and .css files, 5 MB each.</p>}
-                  {c.file && fileRefused?.choice === c.value && !ans && (
+                  {c.file && live && <p className="small muted q-file-hint">One .zip, or up to 8 .json and .css files, 5 MB each.</p>}
+                  {c.file && fileRefused?.choice === c.value && (
                     <p className="small wr-refused q-file-refused" role="alert">
                       {fileRefused.why}
                     </p>
                   )}
-                  {chosen && !!ans?.files?.length && (
-                    <ul className="q-files">
-                      {ans.files.map((f) => (
-                        <li key={f.id}>
-                          <a className="file-chip" href={`/api/files/${encodeURIComponent(f.id)}`} download={f.name} rel="noopener">
-                            <span className="file-name">{f.name}</span>
-                            <span className="file-size">{size(f.size)}</span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                 </td>
               </tr>
-            );
-          })}
-          {q.ownAnswer && (live || ans?.choice === "own") && (
-            <tr data-option="own" className={ans ? "q-chosen" : ""}>
-              <th scope="row">
-                <label className="q-name" htmlFor={ownId}>
-                  {ans ? "Their own answer" : "Add my own answer"}
-                </label>
-                {ans && <AnsweredBy words="By" by={answerer(ans.by)} at={ans.at} />}
-              </th>
-              <td>
-                {ans ? (
-                  <p className="q-own-text">{ans.text}</p>
-                ) : (
-                  <form className="q-own" onSubmit={sendOwn}>
-                    <textarea id={ownId} className="input" rows={2} value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && sendOwn(e)} />
-                    <button className="btn sm primary" disabled={!own.trim() || busy}>
-                      Answer
-                    </button>
-                  </form>
-                )}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+            ))}
+          </tbody>
+        </table>
       )}
+      {more && <ChoiceInput key={more.value} c={more} busy={busy} onSend={(given) => void answer({ choice: more.value, value: given.value }, undefined, given)} onClose={closeMore} />}
+      {field && <AnswerFieldForm field={field} turned={!!turned} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
       {live && choices.some((c) => c.file) && (
         <input
           ref={picker}
@@ -261,19 +246,29 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
           }}
         />
       )}
-      <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />
-      {/* the answer, said once: on its row; this only tells a screen reader that it's in */}
-      <div className="q-live" aria-live="polite">
-        {ans ? <AnswerSentence q={q} /> : ""}
+      {!over && (!ans || inWindow) && <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />}
+      {/* the answer in one short line, in the place a screen reader already listens to: it says it too */}
+      <div className={ans ? "q-said" : "q-live"} data-answered-by={ans ? ans.choice : undefined} aria-live="polite">
+        {ans && !inWindow ? (
+          <ChosenLine q={q} href={boardUrl({ ...NO_FILTERS, allDone: false }, q.taskId)} />
+        ) : ans ? (
+          <>
+            <AnswerSentence q={q} files short={said} />
+            {note && <span className="q-said-note"> "{note}"</span>}
+          </>
+        ) : (
+          ""
+        )}
       </div>
-      {next && <p className="small q-next" role="status">{next}</p>}
+      {ans && q.pick && <ChangePick q={q} onAnswered={onAnswered} reload={reload} />}
+      {next && !closed && <p className="small q-next" role="status">{next}</p>}
       {refused && !ans && (
         <div className="small wr-refused" role="alert">
           {refused}
         </div>
       )}
       {/* what the agent's team reads (scores, ids): folded away, as plain text, never needed to answer */}
-      {q.details && (
+      {q.details && (!ans || inWindow) && (
         <details className="q-details" data-question-details>
           <summary className="small">Details</summary>
           <div className="small q-details-text">{q.details}</div>
@@ -284,7 +279,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [] }: { q: T
 }
 
 /** What was asked on a task and how it was answered, under its details: never as comments. */
-export function QuestionRecord({ list, onAnswered, reload }: { list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
+export function QuestionRecord({ list, onAnswered, reload, closed = false }: { closed?: boolean; list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const asked = (list ?? []).filter((c) => !c.deleted && !!c.choices?.length);
   const answerer = usePersonName();
   if (!asked.length) return null;
@@ -306,20 +301,11 @@ export function QuestionRecord({ list, onAnswered, reload }: { list: TaskComment
             </li>
           ) : (
             <li key={q.id} data-record={q.id}>
-              <span className="q-record-q">{questionLine(q)}</span> <span className="small muted">Waiting for an answer.</span>
+              <span className="q-record-q">{questionLine(q)}</span> <span className="small muted">{closed ? "Nobody answered." : "Waiting for an answer."}</span>
             </li>
           ),
         )}
       </ol>
     </section>
-  );
-}
-
-/** Under the answer's row, the one place the card says it: who answered, and when. */
-function AnsweredBy({ words, by, at }: { words: string; by: string; at: number }) {
-  return (
-    <span className="small q-by" data-answered-by>
-      {words} <b>{by}</b> <LocalTime ms={at} iso={new Date(at).toISOString()} kind="time" />
-    </span>
   );
 }
