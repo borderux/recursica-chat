@@ -9,7 +9,7 @@ import { Icon } from "./ui.tsx";
 const MORE = [
   ["memory", "memory", "Memory", "/memory"],
   ["metrics", "signal", "Metrics", "/metrics"],
-  ["settings", "gear", "Settings", "/settings/server"],
+  ["settings", "gear", "Settings", "/settings"],
 ] as const;
 
 export function PhoneMore({ rail }: { rail: string }) {

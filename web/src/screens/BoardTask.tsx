@@ -33,9 +33,9 @@ import { RetryingBox, StoppedBox } from "../ui/stoppedbox.tsx";
 import { isClosed, needsYouBox, noteOf, openQuestion, questionWindow } from "../needsyou.ts";
 import { questionHeading } from "../questionsaid.ts";
 import { QuestionWindow } from "../ui/questionwindow.tsx";
+import { ArchiveTask } from "../ui/archivedtasks.tsx";
 import { WhoAnswers } from "../ui/whoanswers.tsx";
 import { AnswerBox, NoteBox } from "../ui/answerboxes.tsx";
-import { AnsweredLine } from "../ui/taskquestions.tsx";
 import { useMyRoles } from "../ui/workroles.tsx";
 import { mayAnswer } from "../workroles.ts";
 import { lastLine, progressLine, showsWorking } from "../taskprogress.ts";
@@ -342,9 +342,7 @@ export function TaskModal(props: TaskModalProps) {
                 Cancel task
               </button>
             ))}
-          <button className="btn" onClick={close}>
-            Close
-          </button>
+          {!question && !t.archivedAt && !cancelling && <ArchiveTask t={t} onDone={close} />}
         </>
       }
     >
@@ -366,7 +364,6 @@ export function TaskModal(props: TaskModalProps) {
           {!runner && t.status === "cancelled" && <span className="status off">Canceled</span>}
           {a && t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
-        {t.status === "working" && <AnsweredLine t={t} agentName={runner?.name ?? a?.name} className="bt-answered" />}
         {t.stopped ? <StoppedBox t={t} name={runner?.name ?? a?.name ?? "The agent"} /> : <RetryingBox t={t} name={runner?.name ?? a?.name ?? "the agent"} />}
         {t.stopped ? null : runner && t.status === "needs_you" ? (
           <NeedsYouBox key={t.id} t={t} handle={runner.handle} name={runner.name} comments={comments} shown={[heading, t.title]} />
@@ -408,8 +405,13 @@ export function TaskModal(props: TaskModalProps) {
               <dd>{waiting ? <WhoAnswers roles={waiting.roles} /> : <Assignee t={t} size={22} />}</dd>
             </>
           )}
-          <dt>Agent</dt>
-          <dd>{a ? <Who av={<AgentAv a={a} size={22} dot={false} />} name={a.name} /> : <span className="muted">None</span>}</dd>
+          {/* the agent, unless a line above names it already */}
+          {!(a && !finished && !waiting && t.assigneeType === "agent" && t.assigneeId === aid) && (
+            <>
+              <dt>Agent</dt>
+              <dd>{a ? <Who av={<AgentAv a={a} size={22} dot={false} />} name={a.name} /> : <span className="muted">None</span>}</dd>
+            </>
+          )}
           <dt>Chat</dt>
           <dd>
             <span className="board-chat">

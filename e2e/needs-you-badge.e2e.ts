@@ -160,20 +160,23 @@ test("phone: the icon counts, and the filtered board fills the screen", async ()
   h.app.svc.updateTask(ids.hero, { status: "needs_you" });
   h.app.svc.updateTask(ids.budget, { status: "needs_you" });
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  // the Board fits a phone (the chats don't yet), so the rail shows whole here
   await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
   await waitBadge(2, "phone count");
   await shot("phone-rail-badge");
-  await page.goto(`${h.url}/board?column=needs_you`, { waitUntil: "networkidle0" });
-  await page.waitForSelector("[data-col=needs_you] [data-task]");
+  // the columns are tabs here, so an address with a column opens that tab, and it is no filter
+  await page.goto(`${h.url}/board?column=done`, { waitUntil: "networkidle0" });
+  await waitFor(async () => (await page.$('.board-tabs [data-tab="done"][aria-pressed="true"]')) !== null || null, "Done is open", 10_000, 100);
   assert.equal((await cards("needs_you")).length, 2);
   const m = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, view: window.innerWidth }));
   assert.ok(m.page <= m.view, `no sideways page scroll (${m.page} > ${m.view})`);
-  await waitText(page, /Filters \(1\)/, "the filter button counts the column");
   await shot("phone-filtered-board");
   const btn = await page.waitForSelector(".board-filter-btn", { visible: true });
   await btn!.click();
-  await page.waitForSelector(".board-sheet select[aria-label=Column]", { visible: true });
+  await page.waitForSelector(".board-sheet select[aria-label=Agent]", { visible: true });
+  assert.equal(await page.$(".board-sheet select[aria-label=Column]"), null, "no Column: the columns stand at the top");
+  const agent = await page.$eval(".board-sheet select[aria-label=Agent]", (e) => (e as HTMLSelectElement).options[1].value);
+  await page.select(".board-sheet select[aria-label=Agent]", agent);
+  await waitText(page, /Filters \(1\)/, "the filter button counts it");
   await shot("phone-filters");
   const [clear] = await page.$$("xpath/.//div[contains(@class,'modal-f')]//button[contains(., 'Clear all')]");
   await clear.click();

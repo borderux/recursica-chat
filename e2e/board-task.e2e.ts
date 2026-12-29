@@ -159,8 +159,10 @@ test("clicking a card opens its task over the board, with the task's fields and 
   assert.equal(label, "Draft the landing page", "labelled by the task's title");
   await waitText(page, /brief\.md/, "the task's file");
   const t = await dialogText();
-  for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Agent\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Task list\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
+  for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Task list\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
     assert.match(t, want);
+  assert.doesNotMatch(t, /\bAgent\s*Designer/, "the agent's name stands there once");
+  assert.equal(await page.$$eval(".overlay button", (l) => l.filter((b) => /^close$/i.test((b.getAttribute("aria-label") ?? b.textContent ?? "").trim())).length), 1, "one way to close it: the X");
   assert.match(t, /Comments\s*No comments yet\./, "the comments (e2e/task-comments.e2e.ts)");
   assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "an agent's task: no status menu");
   assert.equal(await page.$eval(`${DIALOG} .bt-state`, (e) => (e as HTMLElement).innerText), "In progress", "its status, in words");
@@ -464,6 +466,25 @@ test("a task id that doesn't exist, or a task in a chat the person can't see, sa
     await waitClosed("closed");
     assert.equal(taskInUrl(), "");
   }
+});
+
+test("Archive puts one task away; Archived tasks at the top of the board brings it back", async () => {
+  const id = h.app.svc.createTask({ chatId: ids.launch, title: "Sort the old photos", createdBy: ids.me }).id as string;
+  await page.goto(`${h.url}/board?task=${id}`, { waitUntil: "networkidle0" });
+  await waitOpen("the task");
+  await (await page.waitForSelector(".overlay [data-archive-task]"))!.click();
+  await waitClosed("archived, and the window closes");
+  await waitFor(async () => (await columnOf(id)) === "", "off the board", 10_000, 100);
+  assert.ok(h.app.svc.task(id).archivedAt, "kept, as archived");
+  await page.click('button[aria-label="Archived tasks"]');
+  await page.waitForSelector(`[data-archived="${id}"]`);
+  await shot("archived");
+  const [back] = await page.$$(`xpath/.//li[@data-archived='${id}']//button[normalize-space()='Restore']`);
+  await back.click();
+  await waitFor(async () => (await columnOf(id)) === "todo", "back on the board", 10_000, 100);
+  await page.waitForSelector(`[data-archived="${id}"]`, { hidden: true });
+  await page.keyboard.press("Escape");
+  await owner.post(`/api/tasks/${id}/archive`);
 });
 
 test("phone: the task is a full-screen sheet, with no sideways page scroll", async () => {

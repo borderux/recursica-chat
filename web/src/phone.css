@@ -5,25 +5,27 @@
 .phone-bar, .board-tabs { display: none; }
 
 /* ================= tablets: no forced 1000px ================= */
-@media (max-width: 999px) {
+@media (max-width: 1023px) {
   .app, .app-root { min-width: 0; }
 }
+/* the buttons over the list of chats go on in a second line when they don't fit */
+.list .filters { flex-wrap: wrap; }
+/* the board's four columns fit side by side from 1024px on */
+@media (min-width: 1024px) and (max-width: 1240px) { .board-cols:not(.board-one) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* "Story" and "Watch" as icons, so that the chat's name has room */
-@media (max-width: 999px) {
+@media (max-width: 1023px) {
   .convo-head .right > :is(.story-btn, .watch-btn) { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; background: transparent; }
   .convo-head .right > .story-btn.on { background: var(--accent-soft); }
   .convo-head .right > :is(.story-btn, .watch-btn) .i { width: 20px; height: 20px; }
   .card-f { flex-wrap: wrap; }
 }
-/* the board's four columns side by side fit from 1000px on, two by two on a tablet */
-@media (min-width: 1000px) and (max-width: 1240px) { .board-cols:not(.board-one) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (min-width: 761px) and (max-width: 999px) {
-  .board-cols:not(.board-one) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 761px) and (max-width: 1023px) {
   .btn, .btn.sm { min-height: 44px; }
   .btn.icon, .btn.icon.sm { min-width: 44px; }
   .composer .round { width: 44px; height: 44px; }
-  .filters { overflow-x: auto; scrollbar-width: none; }
-  .filters span { flex: none; }
+  .filters span { min-height: 44px; display: inline-flex; align-items: center; }
+  .search { min-height: 44px; padding: 0 12px; }
+  .search input { min-height: 44px; }
   .main { grid-template-columns: 260px minmax(0, 1fr); }
   .main.solo { grid-template-columns: minmax(0, 1fr); }
   /* a side panel takes the place of the chat beside the list */
@@ -57,7 +59,7 @@
   .main, .main.solo, .main.drawer, .main:has(> .story-p) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: auto; flex: 1; min-height: 0; }
   .main > * { min-height: 0; }
   .app-root.has-detail > .main:not(.solo) > .list { display: none; }
-  .app-root:not(.has-detail) > .main:not(.solo):has(> .list) > .big-empty { display: none; }
+  .app-root:not(.has-detail) > .main:not(.solo):has(> .list) > :not(.list) { display: none; }
   .main.drawer > .convo, .main:has(> .story-p) > .convo { display: none; }
   .list { border-right: 0; }
   .list-top { padding: calc(16px + env(safe-area-inset-top)) 16px 6px; }
@@ -97,24 +99,8 @@
   .modal-f { padding: 10px 16px; flex-wrap: wrap; }
   .toast { max-width: calc(100vw - 32px); }
 
-  /* the board: tabs, and one column over the full width */
   .board-screen { height: auto; min-height: 0; }
-  .board-top { padding: calc(12px + env(safe-area-inset-top)) 16px 8px; border-bottom: 0; }
-  .board-top h2 { font-size: 26px; }
-  .board-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 0 12px 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
-  .board-tabs button { min-width: 0; min-height: 52px; border-radius: 12px; display: grid; place-content: center; justify-items: center; gap: 1px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
-  .board-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .board-tab-n { font-size: 16px; font-weight: 700; }
-  .board-tabs [data-tab="needs_you"] .board-tab-n { color: var(--waiting); }
-  .board-cols, .board-cols.board-one { display: flex; gap: 0; padding: 0; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0; overscroll-behavior-x: contain; scrollbar-width: none; }
-  .board-cols .board-col { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; background: var(--bg); border-radius: 0; }
-  .board-cols:not(.board-one) .board-col-h { min-height: 0; padding: 0 12px; }
-  .board-cols:not(.board-one) .board-col-h > :is(.board-dot, b, .board-count) { display: none; }
-  .board-cols:not(.board-one) .board-col-h > button { margin: 8px 0 0 auto; }
-  .board-col-h .board-window { height: 44px; padding: 0 12px; font-size: 14px; }
-  .board-cards { padding: 12px 12px 20px; }
-  .board-card { font-size: 15px; }
-  .board-card .board-who, .board-card .board-foot { font-size: 13px; }
+  .board-top { padding: calc(12px + env(safe-area-inset-top)) 16px 8px; }
   .overlay:has(.board-sheet) { padding: 0; place-items: end stretch; }
   .overlay:has(.board-sheet) .modal { border-radius: 18px 18px 0 0; max-height: 88dvh; }
 
@@ -128,4 +114,35 @@
   .bt select.bt-select { height: 44px; }
   .bt-facts dd, .bt-facts dd > * { overflow-wrap: anywhere; }
 }
-@media (max-width: 760px) and (prefers-reduced-motion: reduce) { .board-cols { scroll-behavior: auto; } }
+
+/* ================= the board on a phone and a tablet: tabs, and one column over the full width ================= */
+@media (max-width: 1023px) {
+  .board-top { padding: 14px 20px 8px; border-bottom: 0; gap: 8px; flex-wrap: nowrap; }
+  .board-top h2 { margin-right: auto; }
+  .board-filter-btn, .board-all { margin-left: 0; }
+  .board-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 0 12px 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .board-tabs button { min-width: 0; min-height: 52px; border-radius: 12px; display: grid; place-content: center; justify-items: center; gap: 1px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+  .board-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .board-tab-n { font-size: 16px; font-weight: 700; }
+  .board-tabs [data-tab="needs_you"] .board-tab-n { color: var(--waiting); }
+  .board-cols { display: flex; gap: 0; padding: 0; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .board-cols .board-col { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; background: var(--bg); border-radius: 0; }
+  .board-col-h { min-height: 0; padding: 0 12px; }
+  .board-col-h > :is(.board-dot, b, .board-count) { display: none; }
+  .board-col-h > button { margin: 8px 0 0 auto; }
+  .board-col-h .board-window { height: 44px; padding: 0 12px; font-size: 14px; }
+  .board-col-h .board-add { width: 44px; height: 44px; }
+  /* two side by side on a tablet, one on a phone */
+  .board-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 8px; padding: 10px 12px 20px; }
+  .board-none { grid-column: 1 / -1; }
+  /* a short card: its title, its state, and one line with the agent and the chat */
+  .board-card { gap: 6px; padding: 10px 12px; font-size: 15px; }
+  .board-card > :is(.board-who, .board-foot, .board-answered) { display: none; }
+  .board-card .board-progress { padding: 2px 8px; }
+  .board-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--ink-3); }
+  .board-line > .board-name { flex: 0 1 auto; color: var(--ink-2); }
+  .board-line-chat { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .board-line > .board-name + .board-line-chat::before { content: "\00b7"; margin-right: 6px; }
+  .board-line > :last-child:not(.board-line-chat, .board-name) { margin-left: auto; flex: none; }
+}
+@media (max-width: 760px) { .board-cards { grid-template-columns: minmax(0, 1fr); } }

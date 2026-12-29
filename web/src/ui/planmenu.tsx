@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The Board's plan menu (screens/Board.tsx): the plan groups, newest first, each opening to its plans,
 // then the plans in no group. Choosing a group shows the tasks of its plans; choosing a plan, that
-// plan's. On a wide screen it's a button that opens the menu below it; in the filter sheet (a phone)
-// it's the same list, open in the sheet. The choices and their text: web/src/board.ts.
+// plan's. On a wide screen it's a button that opens the menu below it; in the filter sheet (a phone or a
+// tablet) it's a plain menu like the other filters (PlanSelect). The choices and their text: web/src/board.ts.
 //
 // Keyboard: every entry is a button, so Tab and Enter work. In the menu, the up and down arrows move
 // between entries, Home and End go to the first and last, right opens a group and left closes it (or
@@ -15,7 +15,7 @@ import { PLAN_MENU_TEXT, openGroups, pickGroup, pickPlan, planMenuLabel, type Bo
 
 type Choice = Pick<BoardQuery, "group" | "plan">;
 
-export function PlanMenu({ q, menu, onChange, inline }: { q: Choice; menu: Menu; onChange: (p: Choice) => void; inline?: boolean }) {
+export function PlanMenu({ q, menu, onChange }: { q: Choice; menu: Menu; onChange: (p: Choice) => void }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -36,12 +36,9 @@ export function PlanMenu({ q, menu, onChange, inline }: { q: Choice; menu: Menu;
 
   const choose = (p: Choice) => {
     onChange(p);
-    if (!inline) {
-      setOpen(false);
-      btn.current?.focus();
-    }
+    setOpen(false);
+    btn.current?.focus();
   };
-  if (inline) return <Panel q={q} menu={menu} choose={choose} />;
   return (
     <div className="pm" ref={box}>
       <button
@@ -71,6 +68,22 @@ export function PlanMenu({ q, menu, onChange, inline }: { q: Choice; menu: Menu;
         </div>
       )}
     </div>
+  );
+}
+
+/** The same choices as a plain menu: the groups, each group's plans, then the plans in none. */
+export function PlanSelect({ q, menu, onChange }: { q: Choice; menu: Menu; onChange: (p: Choice) => void }) {
+  const value = q.group ? `g:${q.group}` : q.plan ? `p:${q.plan}` : "";
+  const known = !value || (q.group ? menu.groups.some((g) => g.id === q.group) : [...menu.groups.flatMap((g) => g.plans), ...menu.loose].some(([p]) => p === q.plan));
+  const plans = (l: [string, string][]) => l.map(([id, text]) => <option key={id} value={`p:${id}`}>{text}</option>);
+  return (
+    <select className={"input sm" + (value ? " on" : "")} aria-label={PLAN_MENU_TEXT.label} value={value} onChange={(e) => onChange(e.target.value.startsWith("g:") ? pickGroup(e.target.value.slice(2)) : pickPlan(e.target.value.slice(2)))}>
+      <option value="">{PLAN_MENU_TEXT.all}</option>
+      {!known && <option value={value}>{PLAN_MENU_TEXT.missing}</option>}
+      {menu.groups.length > 0 && <optgroup label={PLAN_MENU_TEXT.groups}>{menu.groups.map((g) => <option key={g.id} value={`g:${g.id}`}>{g.name}</option>)}</optgroup>}
+      {menu.groups.filter((g) => g.plans.length > 1).map((g) => <optgroup key={g.id} label={g.name}>{plans(g.plans)}</optgroup>)}
+      {menu.loose.length > 0 && <optgroup label={menu.groups.length ? PLAN_MENU_TEXT.loose : PLAN_MENU_TEXT.plans}>{plans(menu.loose)}</optgroup>}
+    </select>
   );
 }
 
