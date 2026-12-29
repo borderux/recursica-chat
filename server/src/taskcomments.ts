@@ -77,6 +77,7 @@
 // Questions one at a time, and the picture a question is about: `series`, `picture` and a choice's `ends`
 // (questionseries.ts). A question answered from a dropdown, one choice or more, that may be answered
 // again: `pick` (questionpick.ts). Small menus on the card, a choice's `menu` and `now`: questionmenus.ts.
+// A choice that opens a list or a text field on the card, `list`, `field` and `said`: choiceinputs.ts.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -95,6 +96,7 @@ import { sharedTaskComments } from "./sharedtables.ts";
 import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
+import { givenWith, parseChoiceInput, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
 import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
@@ -116,7 +118,7 @@ export const MAX_QUESTION_DETAILS = 1000;
 export const OWN = "own";
 const CHOICE_VALUE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-export interface Choice {
+export interface Choice extends ChoiceInput {
   value: string;
   label: string;
   /** The choice waits for the person's next comment, such as what to change (taskanswered.ts). Absent otherwise. */
@@ -158,7 +160,7 @@ export interface TaskComment {
   answerTo: string | null;
   choice: string | null;
   /** On a question: its answer once there is one, else null. Always null on other comments. `text`: an answer in the person's own words (choice "own"). */
-  answer: { by: Author; choice: string; choices?: string[]; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
+  answer: { by: Author; choice: string; choices?: string[]; given?: Given; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, when the agent gave one. */
   title?: string;
   /** On a question: people may answer in their own words. */
@@ -186,7 +188,7 @@ export function table(db: DB): void {
   sharedTaskComments(db); // the table itself (sharedtables.ts)
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions", "series", "picture", "pick", "picks"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions", "series", "picture", "pick", "picks", "given"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -252,7 +254,8 @@ export function parseChoices(raw: unknown, pick?: QuestionPick): Choice[] {
     if (c.small !== undefined && typeof c.small !== "boolean") throw new CommentRefusal(400, `choice ${n}'s small must be true or false`);
     const unavailable = pick ? parseUnavailable(c.unavailable, n) : undefined;
     const inMenu = menus ? parseMenu(c, n) : {};
-    out.push({ value: c.value, label, ...(unavailable ? { unavailable } : {}), ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}), ...(c.ends === true ? { ends: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...inMenu });
+    const asks = parseChoiceInput(c, n, menus);
+    out.push({ value: c.value, label, ...(unavailable ? { unavailable } : {}), ...(c.note === true ? { note: true as const } : {}), ...(c.file === true ? { file: true as const } : {}), ...(description ? { description } : {}), ...(c.recommended === true ? { recommended: true as const, reason } : {}), ...(decided ? { decided } : {}), ...(c.ends === true ? { ends: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...inMenu, ...asks });
   });
   if (pick) checkPick(pick, out);
   if (menus) checkMenus(out);
@@ -328,7 +331,7 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     choices,
     answerTo: questionOf(r.answer_to),
     choice: r.choice ?? null,
-    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, ...(answerRow.picks ? { choices: storedPicks(answerRow.picks) } : {}), at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
+    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, ...(answerRow.picks ? { choices: storedPicks(answerRow.picks) } : {}), ...(answerRow.given ? { given: storedGiven(answerRow.given) } : {}), at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
     ...(choices && r.title ? { title: named(r.title, now) } : {}),
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
@@ -472,9 +475,10 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
  * Working at once (taskanswered.ts), unless the choice waits for a note. No agent wakes. A question with
  * a pick takes `rawChoices`. A choice that waits for a note may bring it along, `rawNote`: it goes on the
  * task as the person's comment right after the answer, as if they had written it there. A question
- * marked `again` takes a new answer after the first (questionpick.ts).
+ * marked `again` takes a new answer after the first (questionpick.ts). A choice with a list or a field
+ * takes `rawValue` (choiceinputs.ts).
  */
-export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown, rawTrains?: unknown, rawChoices?: unknown, rawNote?: unknown): TaskComment {
+export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown, rawTrains?: unknown, rawChoices?: unknown, rawNote?: unknown, rawValue?: unknown): TaskComment {
   table(app.db);
   const db = app.db;
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ?").get(questionId, taskId) as any;
@@ -499,6 +503,10 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const text = own ? parseCommentBody(rawText) : "";
   const picked = own ? { value: OWN, label: text } : all ? { value: all[0].value, label: joined(all.map((c) => c.label)) } : menuAnswer(choices.find((c) => c.value === rawChoice));
   if (!picked) throw new CommentRefusal(400, `choice must be one of: ${choices.map((c) => c.value).join(", ")}`);
+  // what the choice asks for on the card, checked against the question's own list (choiceinputs.ts)
+  const taken = own || all ? undefined : choices.find((c) => c.value === rawChoice);
+  const given = givenWith(taken, rawValue);
+  const label = given ? saidLine(taken!.said!, given) : picked.label;
   // the note the choice waits for, from the same field: checked before anything is stored
   if (rawNote !== undefined && !("note" in picked && picked.note)) throw new CommentRefusal(400, "That choice doesn't take a note");
   const note = rawNote === undefined ? undefined : parseCommentBody(rawNote);
@@ -514,19 +522,20 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const cid = id("tcm_");
   const store = () => {
     // the unique index on answer_to stands behind the check above
-    db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files, trains, mentions, picks) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(
+    db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files, trains, mentions, picks, given) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
       cid,
       taskId,
       "user",
       userId,
-      picked.label,
+      label,
       at,
       questionId,
       picked.value,
       files ? JSON.stringify(files) : null,
       trains,
-      commentMentions(db, mentions(picked.label)),
+      commentMentions(db, mentions(label)),
       picks,
+      given ? JSON.stringify(given) : null,
     );
   };
   if (!prior) store();
@@ -579,7 +588,7 @@ export function deleteComment(app: App, taskId: string, commentId: string, by: {
   if (!(r.author_type === "user" && r.author_id === by.id) && !by.admin) throw new CommentRefusal(403, "Only the comment's author or an admin can delete it");
   if (r.deleted_at !== null) return;
   // a question's choices go with its body; an answer keeps answer_to and choice, so its question stays answered
-  app.db.prepare("UPDATE task_comments SET body = '', choices = NULL, mentions = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?").run(at, by.id, commentId);
+  app.db.prepare("UPDATE task_comments SET body = '', choices = NULL, mentions = NULL, given = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?").run(at, by.id, commentId);
   announce(app, taskId, commentId);
 }
 
@@ -651,7 +660,7 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
     return answer(c, () => {
       const u = c.get("user");
       const t = visibleTask(u, c.req.param("id"));
-      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files"), fieldOf(b, "trains"), fieldOf(b, "choices"), fieldOf(b, "note")) }, 201);
+      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files"), fieldOf(b, "trains"), fieldOf(b, "choices"), fieldOf(b, "note"), fieldOf(b, "value")) }, 201);
     });
   });
 }

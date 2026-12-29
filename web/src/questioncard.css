@@ -13,7 +13,7 @@
 .q-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
 /* a button that carries the option's own name, however long; .btn too, so that .btn.sm's fixed height doesn't win */
 .btn.q-choose { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; line-height: 1.3; overflow-wrap: anywhere; }
-.q-choose[aria-pressed="true"], .q-quick .btn[aria-pressed="true"] { border-color: var(--waiting); background: var(--waiting-soft); }
+.q-choose[aria-pressed="true"], .q-choose[aria-expanded="true"] { border-color: var(--waiting); background: var(--waiting-soft); }
 .q-look { justify-self: start; text-decoration: none; }
 /* the one text field */
 .q-own { display: grid; gap: 6px; justify-items: end; }
