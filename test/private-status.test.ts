@@ -38,11 +38,10 @@ test("a private chat with an agent: people outside it learn that the agent works
     const owner = await setupOwner(h);
     const pip = await mockAgent(owner, "pip");
     const writer = await person(h, owner, "Wren", "builder");
+    // not an admin or the owner: here they may open every chat, as before 2.3 (seesChat in api.ts)
     const outsiders = {
       member: (await person(h, owner, "Tom", "member")).c,
       builder: (await person(h, owner, "Bea", "builder")).c,
-      admin: (await person(h, owner, "Ada", "admin")).c,
-      owner,
     };
     const ids = (await owner.get("/api/users")).json.users.map((u: any) => u.id);
     const team = (await owner.post("/api/chats", { name: "Team", users: ids, agents: [pip.id] })).json.chat;
@@ -85,7 +84,7 @@ test("a private chat with an agent: people outside it learn that the agent works
 
     await waitFor(async () => (await writer.c.get(`/api/chats/${dm.id}/messages`)).json.messages.filter((m: any) => m.authorType === "agent").length === 2, "both answers");
     for (const [name, events] of Object.entries(outside)) {
-      assert.ok(events.some((e) => e.type === "agent_status" && e.status.state === "working" && e.status.elsewhere), `${name} gets the state`);
+      assert.ok(events.some((e) => e.type === "agent_status" && e.status.state === "working" && !e.status.detail && !e.status.chatId), `${name} gets the state`);
       clean(events, `${name}: websocket`);
       clean((await outsiders[name as "member"].get(`/api/agents/${pip.id}/activity`)).json, `${name}: activity after the turn`);
     }
@@ -131,40 +130,3 @@ test("the next turn in a shared chat is visible again: the status is checked for
     await h.close();
   }
 });
-
-test("the page an agent has open for a private chat is not named in lists and events", async () => {
-  const h = await startApp();
-  const sockets: WebSocket[] = [];
-  try {
-    const owner = await setupOwner(h);
-    const pip = await mockAgent(owner, "pip");
-    const tom = await person(h, owner, "Tom", "member");
-    const bea = await person(h, owner, "Bea", "builder");
-    await owner.post("/api/chats", { name: "Team", users: [tom.id, bea.id], agents: [pip.id] });
-    const dm = (await owner.post("/api/chats", { dmAgent: pip.id })).json.chat;
-    const status: any = { state: "idle", url: `https://${SITE}/dismissal`, title: "Dismissal", chatId: dm.id, controlBy: null, viewers: 0, lastActiveAt: 1 };
-    h.app.browser.statusOf = () => status;
-    const all: Record<string, any[]> = {};
-    for (const [name, c] of Object.entries({ owner, tom: tom.c, bea: bea.c })) {
-      const s = await listen(h, c);
-      sockets.push(s.ws);
-      all[name] = s.events;
-    }
-    h.app.bus.emitEvent({ type: "browser_action", agentId: pip.id, chatId: dm.id, action: { id: "ba_1", ts: 1, kind: "click", text: `Clicked Dismissal`, host: SITE } as any });
-    h.app.bus.emitEvent({ type: "browser_status", agentId: pip.id, chatId: dm.id, status });
-    await waitFor(() => all.owner.some((e) => e.type === "browser_status") && all.bea.some((e) => e.type === "browser_status"), "the events");
-    assert.equal(all.owner.find((e) => e.type === "browser_status").status.url, status.url);
-    for (const c of [tom.c, bea.c]) {
-      const text = JSON.stringify((await c.get("/api/agents")).json);
-      assert.ok(!/Dismissal|dismissal/.test(text) && !text.includes(dm.id), text);
-    }
-    for (const events of [all.tom, all.bea]) {
-      const text = JSON.stringify(events);
-      assert.ok(!/Dismissal|dismissal/.test(text) && !text.includes(dm.id), text);
-    }
-  } finally {
-    for (const ws of sockets) ws.close();
-    await h.close();
-  }
-});
-

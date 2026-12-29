@@ -245,6 +245,7 @@ export function createHttpServer(app: App, opts?: { webDistDir?: string }): Http
       if (headScript && url.split("?")[0] === "/head.js") {
         return void res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-cache" }).end(headScript);
       }
+      if (routeOff(url)) return void res.writeHead(404, { "content-type": "application/json" }).end('{"error":"not found"}'); // off.ts: /p
       const f = serveStatic(url);
       if (!f) return void res.writeHead(404, { "content-type": "text/plain" }).end("Web app not built. Run: npm run build");
       const pathname = url.split("?")[0];
