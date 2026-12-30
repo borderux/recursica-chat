@@ -109,6 +109,7 @@ import { handlesIn, mentions } from "./services.ts";
 import { keepMentions } from "./agentkeys.ts";
 import { personHandle } from "./profile.ts";
 import { chatQuestion } from "./chatquestions.ts";
+import { messagePicture } from "./messagepicture.ts";
 import { parseButtons } from "./messagebuttons.ts";
 import { mayBring } from "./bringagent.ts";
 import { trainingChoice } from "./trainingchoice.ts";
@@ -513,7 +514,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, questionStays: true, workClock: true, wholeStop: true, workAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -541,8 +542,12 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
       voiced(async (c) => {
         const b = await json(c);
         const { chat, agent } = speaker(c, b);
-        if (typeof b.text !== "string" || !b.text.trim()) throw new Refusal(400, `text is missing: markdown, 1 to ${MAX_AGENT_TEXT} characters`);
-        const text = b.text.trim();
+        const picture = messagePicture(app, chat.id, b);
+        if (picture && "refused" in picture) throw new Refusal(400, picture.refused);
+        const alone = !!picture && b.text === undefined; // a picture and no words: what it shows stands in for them where a picture can't, as in the list of chats
+        const words = alone ? picture.alt : b.text;
+        if (typeof words !== "string" || !words.trim()) throw new Refusal(400, `text is missing: markdown, 1 to ${MAX_AGENT_TEXT} characters`);
+        const text = words.trim();
         if (text.length > MAX_AGENT_TEXT) throw new Refusal(400, `text is longer than ${MAX_AGENT_TEXT} characters`);
         // the question it asked on a task, answered here as on the card (chatquestions.ts)
         const q = b.question === undefined ? undefined : chatQuestion(app, chat.id, agent.id, b.question);
@@ -552,7 +557,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         // stored and shown only, as the agent: insertMessage routes nothing, so nobody wakes
         // the work it's about, so the chat can name its goal where several are open (web/src/groupabove.ts)
         if (b.about !== undefined && (typeof b.about !== "string" || svc.task(b.about)?.chatId !== chat.id)) throw new Refusal(400, "about is the id of a task in this chat");
-        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: { ...(q ? { question: q } : buttons ? { buttons } : {}), ...(b.about ? { about: b.about } : {}) } });
+        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: { ...(q ? { question: q } : buttons ? { buttons } : {}), ...(b.about ? { about: b.about } : {}), ...(picture ? { picture: { ...picture, ...(alone ? { alone } : {}) } } : {}) } });
         heardAfterStop(app, chat.id, agent.id, q ? (q as { taskId: string }).taskId : undefined);
         return c.json({ messageId: m.id }, 201);
       }),

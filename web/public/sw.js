@@ -189,8 +189,8 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function") 
     event.waitUntil(
       self.registration.showNotification(title, {
         body,
-        icon: "/icons/icon-192.png",
-        badge: "/icons/icon-192.png",
+        icon: "/icons/chat-2-192.png",
+        badge: "/icons/chat-2-192.png",
         tag,
         data: { url },
       }),

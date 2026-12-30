@@ -95,13 +95,16 @@ function HelperName({ h }: { h: StatusHelper }) {
   );
 }
 
+/** Its agent is there and doesn't work on it right now (server/src/workclock.ts). */
+const turnRow = (h: StatusHelper) => h.state === "running" && !!h.clock?.turn;
+
 /** The steps of a piece of work: each with its state, its name, its line and how long it took. */
 function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
   return (
     <ul className={"voice-helpers" + className}>
       {inRows(rows).map((h) => (
         <li key={h.id} className={h.under ? "voice-under" : undefined}>
-          <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : helperStateLabel(h)}</span>
+          <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) || turnRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : turnRow(h) ? "waiting" : helperStateLabel(h)}</span>
           <span className="voice-name">
             <HelperName h={h} />
           </span>

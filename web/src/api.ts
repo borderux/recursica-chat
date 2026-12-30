@@ -646,6 +646,8 @@ export interface TaskComment {
   link?: { label: string; url: string };
   /** On a question: its card stays while its change is made; the question it took the place of; and a line above its buttons (server/src/questionstays.ts). */
   stays?: true;
+  /** On a question nobody has to answer: it stands where it was said, and doesn't wait. */
+  optional?: true;
   replaces?: string;
   notice?: string;
   /** Several questions on one card, and the button of their window (server/src/questiongroups.ts). The answer then has `groups`, and `said`, all of it in one line. */
@@ -905,7 +907,7 @@ export type BusEvent =
   | { type: "browser_status"; agentId: string; chatId?: string; status: BrowserStatus }
   | { type: "browser_action"; agentId: string; chatId?: string; action: BrowserActionEvent }
   | { type: "browser_image"; image: BrowserImageStatus }
-  | { type: "typing"; chatId: string; agentId: string; on: boolean; stop?: true; doing?: Doing }
+  | { type: "typing"; chatId: string; agentId: string; on: boolean; doing?: Doing }
   | { type: "approval"; approval: Approval }
   | { type: "task"; chatId: string; task: Task }
   | { type: "task_deleted"; chatId: string; taskId: string }

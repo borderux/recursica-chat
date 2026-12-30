@@ -143,7 +143,7 @@ test("a long step is never silent; a lost sign isn't either; a program that's go
   }
 });
 
-test("a step missing from the signs is silent alone; an older service is heard by its socket; a restart of the server silences nobody", async () => {
+test("a step missing from the signs waits for its turn, and is silent only with its service; an older service is heard by its socket; a restart of the server silences nobody", async () => {
   const h = await startApp();
   let ws: WebSocket | undefined;
   try {
@@ -166,9 +166,28 @@ test("a step missing from the signs is silent alone; an older service is heard b
     assert.ok(svc.task(lost).work.since);
     const service = (h.app.db.prepare("SELECT service_id FROM service_agents WHERE agent_id = ?").get(s.designer.id) as any).service_id;
     s.clocks.alive(service, [kept], Date.now() + SILENT_MS + 5000);
-    assert.ok(svc.task(lost).work.silent, "the lost step");
+    const waits = svc.task(lost).work;
+    assert.deepEqual([waits.since, waits.silent, waits.turn], [null, undefined, true], "its service is there and works on the other one");
     assert.ok(svc.task(kept).work.since, "the other one goes on");
     assert.ok(svc.task(theirs).work.silent);
+    // the message that shows both goes on, and isn't put away as stopped after ten minutes; one that shows only this one neither
+    const say = async (...ids: string[]) => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm designing it.", helpers: ids.map((x) => ({ id: x, name: x === kept ? "Kept" : "Lost", line: "", state: "running", taskId: x })) })).json.messageId as string;
+    const [both, one] = [await say(kept, lost), await say(lost)];
+    const at = Date.now() + SILENT_MS + 5000;
+    for (let m = 1; m <= 12; m++) s.clocks.alive(service, [kept], at + m * MIN - 30_000), s.clocks.alive(service, [kept], at + m * MIN);
+    assert.ok(svc.message(both)!.meta.clock.since);
+    assert.deepEqual([svc.message(one)!.meta.clock.since, svc.message(one)!.meta.clock.silent, svc.message(one)!.meta.parked], [null, undefined, undefined]);
+    assert.equal(svc.message(one)!.meta.helpers[0].clock.turn, true);
+    // named again, it goes on; its service falls silent, and so does everything of it
+    s.clocks.alive(service, [], at + 14 * MIN);
+    assert.equal(svc.task(kept).work.turn, true);
+    s.clocks.alive(service, [lost], at + 14 * MIN + 1000);
+    assert.deepEqual([svc.task(lost).work.since, svc.task(lost).work.turn], [at + 14 * MIN + 1000, undefined]);
+    s.clocks.look(at + 16 * MIN);
+    assert.equal(svc.task(lost).work.silent, at + 14 * MIN + 1000);
+    assert.equal(svc.task(kept).work.silent, at + 14 * MIN + 1000);
+    s.clocks.alive(service, [kept], at + 17 * MIN);
+    assert.ok(svc.task(kept).work.since && svc.task(lost).work.turn, "it's back");
     for (const bad of [null, { tasks: "x" }, { statuses: [1] }]) assert.equal((await s.service("POST", "/api/service/alive", bad)).status, 400);
     // out of the chat: not heard
     svc.removeMember(s.chat, "agent", s.designer.id);
@@ -624,7 +643,7 @@ test("a press on Stop: no clock counts on, Stopped only once it has ended, and n
     assert.equal(meta().stopped, undefined);
     await s.service("POST", `/api/service/chats/${s.chat}/typing`, { agent: "designer", on: true });
     const dots = async () => (await s.owner.get(`/api/chats/${s.chat}/typing`)).json.typing;
-    assert.deepEqual(await dots(), [{ agentId, stop: true }], "a page opened later sees them");
+    assert.deepEqual(await dots(), [{ agentId }], "a page opened later sees them");
     svc.updateTask(t, { status: "cancelled" });
     await s.service("PATCH", `/api/service/status/${id}`, { done: true, helpers: rows("stopped") });
     assert.equal(meta().stopped, true);

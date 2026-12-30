@@ -21,6 +21,8 @@
 //   nothing runs. An id that isn't its agents' is skipped.
 // - From its first call on, until its socket opens anew, a clock whose task or message isn't in the lists for
 //   SILENT_MS stops at its last sign. A row's or a message's sign is the message's, or that of a task it runs.
+// - A task its service doesn't name, while the service itself signs, is only not at work right now: its clock
+//   stands still with `turn`, and nothing says that its agent is gone. It's silent once the service is.
 // - A service that never calls it, from before this file, is heard while its socket is open.
 // - An agent that left the chat isn't heard.
 // - The next sign, or a new change, lets the clock go on without the gap.
@@ -51,6 +53,8 @@ export interface WorkClock {
   worked: number;
   since: number | null;
   silent?: number;
+  /** A task at "working" that its service, which is there, doesn't work on right now. */
+  turn?: true;
 }
 
 const ready = new WeakSet<object>();
@@ -78,10 +82,10 @@ export function workClockTable(db: DB): void {
 const out = (r: any): WorkClock => ({ worked: r.worked, since: r.since ?? null, ...(r.silent ? { silent: r.silent } : {}) });
 
 /** A task's clock, or undefined when it never ran, or no service drives its agent. */
-export function workClockOf(db: DB, t: { id: string; assignee_id?: string }): WorkClock | undefined {
+export function workClockOf(db: DB, t: { id: string; assignee_id?: string; status?: string }): WorkClock | undefined {
   workClockTable(db);
   const r = db.prepare("SELECT * FROM work_clock WHERE task_id = ?").get(t.id) as any;
-  return r && t.assignee_id && driverOf(db, t.assignee_id) ? out(r) : undefined;
+  return r && t.assignee_id && driverOf(db, t.assignee_id) ? { ...out(r), ...(t.status === "working" && r.since === null && !r.silent && !r.held ? { turn: true as const } : {}) } : undefined;
 }
 
 /** Whether an agent works on something now, in any chat: a card's clock or a status message's runs. */
@@ -196,6 +200,8 @@ export class WorkClocks {
   /** The last sign of each task and message, and since when each service gives signs. */
   #signs = new Map<string, number>();
   #signing = new Map<string, number>();
+  /** When each service last gave signs, whatever it named. */
+  #named = new Map<string, number>();
   /** Each service's open sockets, and when its last one closed. */
   #sockets = new Map<string, { open: number; closed: number }>();
 
@@ -248,6 +254,7 @@ export class WorkClocks {
   /** The work of a service that runs now. */
   alive(sid: string, ids: string[], at = now()): void {
     if (!this.#signing.has(sid)) this.#signing.set(sid, at);
+    this.#named.set(sid, at);
     for (const x of ids) this.#signs.set(x, at);
     this.look(at);
   }
@@ -260,7 +267,12 @@ export class WorkClocks {
     return s?.open ? at : Math.max(since, this.#start, s?.closed ?? 0);
   }
 
-  /** One look at every clock that runs or is silent. */
+  /** Whether a service gives signs now, whatever it names. */
+  #there(sid: string, at: number): boolean {
+    return this.#signing.has(sid) && at - this.#named.get(sid)! <= SILENT_MS;
+  }
+
+  /** One look at every clock that runs, is silent or waits for its turn. */
   look(at = now()): void {
     this.#at = at;
     try {
@@ -279,14 +291,26 @@ export class WorkClocks {
     const rows = db
       .prepare(
         `SELECT w.*, t.chat_id, t.assignee_id, s.service_id FROM work_clock w JOIN tasks t ON t.id = w.task_id JOIN service_agents s ON s.agent_id = t.assignee_id
-           WHERE t.status = 'working' AND (w.since IS NOT NULL OR w.silent IS NOT NULL)`,
+           WHERE t.status = 'working' AND w.held IS NULL`,
       )
       .all() as any[];
     for (const r of rows) {
       const here = svc.isMember(r.chat_id, "agent", r.assignee_id);
-      const heard = this.#heard(r.service_id, [r.task_id], r.since ?? r.silent, at);
+      const there = here && this.#there(r.service_id, at);
+      const heard = this.#heard(r.service_id, [r.task_id], r.since ?? r.silent ?? 0, at);
       const late = !here || at - heard > SILENT_MS;
-      if (r.since !== null && late) {
+      if (r.since === null && !r.silent) {
+        // it waits for its turn: named again, or its service is silent too
+        const service = Math.max(this.#named.get(r.service_id) ?? 0, this.#signing.has(r.service_id) ? 0 : this.#heard(r.service_id, [], 0, at));
+        if (here && at - (this.#signs.get(r.task_id) ?? 0) <= SILENT_MS) db.prepare("UPDATE work_clock SET since = ? WHERE task_id = ?").run(at, r.task_id);
+        else if (!here || at - service > SILENT_MS) db.prepare("UPDATE work_clock SET silent = ? WHERE task_id = ?").run(here ? service : at, r.task_id);
+        else continue;
+        tell(r.task_id);
+      } else if (there && late) {
+        const c = r.since === null ? out(r) : silenced(out(r), heard);
+        db.prepare("UPDATE work_clock SET worked = ?, since = NULL, silent = NULL WHERE task_id = ?").run(c.worked, r.task_id);
+        tell(r.task_id);
+      } else if (r.since !== null && late) {
         const c = silenced(out(r), here ? heard : at);
         db.prepare("UPDATE work_clock SET worked = ?, since = NULL, silent = ? WHERE task_id = ?").run(c.worked, c.silent!, r.task_id);
         tell(r.task_id);
@@ -301,7 +325,12 @@ export class WorkClocks {
       const m = svc.message(mid)!;
       const sid = driverOf(db, m.authorId);
       const c = m.meta.clock as WorkClock;
-      if (c.since === null && !c.silent) continue;
+      if (c.since === null && !c.silent) {
+        // asked to stop, and its service, which is there, works on none of it: it has stopped
+        const mine = [mid, ...((m.meta.helpers ?? []) as Row[]).map((h) => h.taskId ?? "")];
+        if ((m.meta.stop || m.meta.stopSent) && !m.meta.stopped && sid && this.#there(sid, at) && ((m.meta.helpers ?? []) as Row[]).some((h) => h.clock?.turn) && !mine.some((x) => at - (this.#signs.get(x) ?? 0) <= SILENT_MS)) this.#sync(mid, { at, free: true });
+        continue;
+      }
       const tasks = ((m.meta.helpers ?? []) as Row[]).map((h) => h.taskId).filter(Boolean) as string[];
       const here = !!sid && svc.isMember(m.chatId, "agent", m.authorId);
       const heard = sid ? this.#heard(sid, [mid, ...tasks], c.since ?? c.silent!, at) : 0;

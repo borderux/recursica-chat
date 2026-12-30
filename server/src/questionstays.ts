@@ -12,6 +12,9 @@
 //   answered it yet, closed (questionclosed.ts).
 // - `notice`, one line of 1 to MAX_NOTICE characters on a question: said on its card above the buttons, such
 //   as why the change came to nothing.
+// - `optional: true`: a question nobody has to answer, such as a text shown with a way to ask for a change. It
+//   doesn't move its task to Needs you, isn't among the task's openQuestions, and can be answered as long as its
+//   agent doesn't close it, also once the task is done.
 // - A question on the task without `replaces` ends `changing`: the old card goes, as any answered one's does.
 // - Storage: with what a question keeps (questioncards.ts Kept). GET /api/service/features: questionStays.
 import { settle } from "./workclock.ts";
@@ -25,6 +28,7 @@ export interface Stays {
   stays?: true;
   replaces?: string;
   notice?: string;
+  optional?: true;
 }
 
 const refuse = (status: 400 | 409, why: string): never => {
@@ -33,18 +37,19 @@ const refuse = (status: 400 | 409, why: string): never => {
 const absent = (v: unknown) => v === undefined || v === null;
 
 /** The three fields from a request. Throws a 400, or a 409 for an old question that can't be replaced. */
-export function parseStays(db: DB, taskId: string, agentId: string, raw: { stays?: unknown; replaces?: unknown; notice?: unknown }, isQuestion: boolean): Stays {
-  const { stays, replaces, notice } = raw;
-  if (absent(stays) && absent(replaces) && absent(notice)) return {};
-  if (!isQuestion) refuse(400, "stays, replaces and notice are for a question, with choices");
+export function parseStays(db: DB, taskId: string, agentId: string, raw: { stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown }, isQuestion: boolean): Stays {
+  const { stays, replaces, notice, optional } = raw;
+  if (absent(stays) && absent(replaces) && absent(notice) && absent(optional)) return {};
+  if (!isQuestion) refuse(400, "stays, replaces, notice and optional are for a question, with choices");
   if (!absent(stays) && typeof stays !== "boolean") refuse(400, "stays must be true or false");
+  if (!absent(optional) && typeof optional !== "boolean") refuse(400, "optional must be true or false");
   const line = typeof notice === "string" ? notice.replace(/\s+/g, " ").trim() : "";
   if (!absent(notice) && (!line || line.length > MAX_NOTICE)) refuse(400, `notice must be one line of 1 to ${MAX_NOTICE} characters`);
   if (!absent(replaces)) {
     const old = db.prepare("SELECT 1 FROM task_comments WHERE id = ? AND task_id = ? AND author_type = 'agent' AND author_id = ? AND choices IS NOT NULL AND deleted_at IS NULL").get(String(replaces), taskId, agentId);
     if (!old) refuse(409, "replaces must be an earlier question of the same agent on this task");
   }
-  return { ...(stays === true ? { stays: true as const } : {}), ...(absent(replaces) ? {} : { replaces: String(replaces) }), ...(line ? { notice: line } : {}) };
+  return { ...(stays === true ? { stays: true as const } : {}), ...(absent(replaces) ? {} : { replaces: String(replaces) }), ...(line ? { notice: line } : {}), ...(optional === true ? { optional: true as const } : {}) };
 }
 
 /** The question on the task that replaced this one already, or undefined. */

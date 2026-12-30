@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { inOrder } from "../web/src/worklast.ts";
-import { agentNow } from "../web/src/agentsnow.ts";
+import { agentNow, waitsForPerson } from "../web/src/agentsnow.ts";
 import { setAgentVoice, stoppedWords } from "../web/src/agentvoice.ts";
 import { askedWords } from "../web/src/questionsaid.ts";
 
@@ -85,8 +85,92 @@ test("after a stop nothing is said to be worked on, also with its card left at W
   assert.equal(agentNow("a1", [stopped, next], [card(20)], false)?.on, "I'm designing it");
 });
 
+test("while an agent waits for an answer nothing says that it works; what somebody writes brings the sign back, and so does the answer", () => {
+  setAgentVoice(true);
+  const text = (ts: number, authorType: "user" | "agent", meta: object = {}) => ({ id: "m" + ts, ts, kind: "text" as const, authorType, authorId: authorType === "agent" ? "a1" : "u1", meta });
+  const card = (over: object = {}) => ({ id: "t", archivedAt: null, openQuestion: { id: "q", roles: [] }, title: "Wireframe layout", assigneeType: "agent", assigneeId: "a1", status: "needs_you", work: { worked: 9, since: null }, ...over }) as any;
+  const bubble = { id: "w", ts: 1, kind: "status" as any, authorType: "agent" as const, authorId: "a1", meta: { line: "I'm designing it.", helpers: [{ id: "a", name: "Wireframe layout", line: "", state: "waiting", taskId: "t", clock: { worked: 9, since: null } }], clock: { worked: 9, since: null } } };
+  const asked = [bubble, text(2, "user"), text(3, "agent")];
+  assert.equal(agentNow("a1", asked, [card()], true), undefined, "a sign from before the question counts for nothing");
+  assert.equal(waitsForPerson("a1", asked, [card()]), true);
+  assert.equal(waitsForPerson("a2", asked, [card()]), false);
+  assert.equal(waitsForPerson("a1", [...asked, text(4, "user", { answers: { commentId: "other" } })], [card()]), true, "an answer to another card");
+  assert.deepEqual(agentNow("a1", [...asked, text(4, "user")], [card()], true), { kind: "working", on: "" }, "it reads what somebody wrote");
+  const goes = { worked: 9, since: 5 };
+  assert.deepEqual(agentNow("a1", asked, [card({ status: "working", openQuestion: null, work: goes })], false), { kind: "working", on: "Wireframe layout", clock: goes });
+});
+
 test("\"Stopped\" stands once in a bubble", () => {
   assert.deepEqual(stoppedWords("Stopped", false), { line: "Stopped", mark: "" });
   assert.deepEqual(stoppedWords("Stopped.", true), { line: "Stopping…", mark: "" });
   assert.deepEqual(stoppedWords("I'm designing it.", false), { line: "I'm designing it.", mark: "Stopped" });
+});
+
+test("a question nobody has to answer waits for nobody, and can be answered as long as it's there", async () => {
+  const h = await startApp();
+  try {
+    setAgentVoice(true);
+    const owner = await setupOwner(h);
+    const designer = await mockAgent(owner, "designer");
+    const { svc, db } = h.app;
+    serviceCommand(db, "service-create", ["example-service"]);
+    serviceCommand(db, "service-drive", ["example-service", "designer"]);
+    const token = serviceCommand(db, "service-token", ["example-service"]).stdout ?? "";
+    const send = async (method: string, path: string, body: object) => {
+      const r = await fetch(h.url + path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: r.status, json: (await r.json()) as any };
+    };
+    const chat = (await owner.post("/api/chats", { name: "acme launch", agents: [designer.id] })).json.chat.id as string;
+    const t = (await send("POST", `/api/service/chats/${chat}/plans`, { agent: "designer", title: "The plan", steps: ["Brief"] })).json.tasks[0].id as string;
+    await send("PATCH", `/api/service/tasks/${t}`, { status: "working" });
+    const ask = (optional: unknown) => send("POST", `/api/service/tasks/${t}/comments`, { body: "The brief", title: "The brief", choices: CHOICES, optional });
+    assert.equal((await ask("yes")).status, 400);
+    const q = (await ask(true)).json.comment;
+    assert.equal(q.optional, true);
+    const mid = (await send("POST", `/api/service/chats/${chat}/agent-messages`, { agent: "designer", text: "The brief", question: { taskId: t, commentId: q.id } })).json.messageId;
+    const task = () => svc.task(t);
+    assert.deepEqual([task().status, task().openQuestions, task().openApprovals, task().openQuestion], ["working", 0, 0, null]);
+    await send("POST", `/api/service/chats/${chat}/agent-messages`, { agent: "designer", text: "The words are ready." });
+    assert.notEqual(inOrder(svc.messages(chat) as any[], svc.tasks(chat)).list.at(-1)!.id, mid, "it stands where it was said");
+    assert.equal((await send("PATCH", `/api/service/tasks/${t}`, { status: "done" })).status, 200);
+    assert.equal((await owner.post(`/api/tasks/${t}/comments/${q.id}/answer`, { choice: "approve" })).status, 201);
+    assert.equal(task().status, "done");
+    assert.equal(svc.messages(chat).at(-2)!.id, mid);
+  } finally {
+    await h.close();
+  }
+});
+
+test("an agent's message can be a picture and nothing else; it stays in its place, between a person's answers", async () => {
+  const h = await startApp();
+  try {
+    setAgentVoice(true);
+    const owner = await setupOwner(h);
+    const designer = await mockAgent(owner, "designer");
+    const { svc, db } = h.app;
+    serviceCommand(db, "service-create", ["example-service"]);
+    serviceCommand(db, "service-drive", ["example-service", "designer"]);
+    const token = serviceCommand(db, "service-token", ["example-service"]).stdout ?? "";
+    const post = async (path: string, body: object) => {
+      const r = await fetch(h.url + path, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: r.status, json: (await r.json()) as any };
+    };
+    const chat = (await owner.post("/api/chats", { name: "acme launch", agents: [designer.id] })).json.chat.id as string;
+    const other = (await owner.post("/api/chats", { name: "Another", agents: [designer.id] })).json.chat.id as string;
+    const plan = async (c: string) => (await post(`/api/service/chats/${c}/plans`, { agent: "designer", title: "The plan", steps: ["Layout"] })).json.tasks[0].id as string;
+    const [t, far] = [await plan(chat), await plan(other)];
+    const PNG = Buffer.from("89504e470d0a1a0a0000000d494844520000002800000014080200000000000000", "hex");
+    const file = (await post(`/api/service/tasks/${t}/files`, { name: "layout.png", data: PNG.toString("base64") })).json.files[0].id as string;
+    const say = (more: object) => post(`/api/service/chats/${chat}/agent-messages`, { agent: "designer", ...more });
+    const picture = { taskId: t, file, alt: "The layout, with the menu on the left" };
+    for (const bad of [{ ...picture, taskId: far }, { ...picture, file: "f_none" }, { ...picture, alt: "" }, { ...picture, spot: { x: 0, y: 0, w: 1, h: 1 } }, "x"]) assert.equal((await say({ picture: bad })).status, 400);
+    assert.equal((await say({})).status, 400, "neither words nor a picture");
+    assert.equal((await say({ picture })).status, 201);
+    assert.equal((await say({ picture, text: "The menu is on the left now." })).status, 201);
+    const [alone, both] = (svc.messages(chat) as any[]).slice(-2);
+    assert.deepEqual([alone.body, alone.meta.picture], [picture.alt, { file, alt: picture.alt, alone: true }]);
+    assert.deepEqual([both.body, both.meta.picture], ["The menu is on the left now.", { file, alt: picture.alt }]);
+  } finally {
+    await h.close();
+  }
 });

@@ -17,3 +17,6 @@
   .q-quick .btn { min-height: 44px; font-size: 15px; flex: 1 1 100%; }
   .q-way-out { margin-left: 0; }
 }
+/* the picture of an agent's own message (server/src/messagepicture.ts): small, big after a click */
+.msg-pic { width: 260px; max-width: 100%; }
+.msg-pic .q-pic-whole img { max-height: 220px; }

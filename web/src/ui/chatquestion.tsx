@@ -89,7 +89,7 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows, changing }:
       )}
       {view.kind === "question" && (
         <fieldset className="q-hold" disabled={held}>
-          <QuestionCard key={view.q.id} q={held ? { ...view.q, answer: null } : view.q} name={agent.name} onAnswered={merge} reload={() => void load()} closed={isClosed(status)} />
+          <QuestionCard key={view.q.id} q={held ? { ...view.q, answer: null } : view.q} name={agent.name} onAnswered={merge} reload={() => void load()} closed={isClosed(status) && !view.q.optional} />
         </fieldset>
       )}
       {held && <Changing q={view.q} agentId={agent.id} />}

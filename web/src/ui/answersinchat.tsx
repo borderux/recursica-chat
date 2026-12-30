@@ -68,6 +68,10 @@ export function AskedBubble({ q, said }: { q: TaskComment; said: ReactNode }) {
               {q.pictures && <QuestionPictures pictures={q.pictures} />}
             </div>
           )}
+          {/* who answered, when, and the details */}
+          <button type="button" className="linkbtn small asked-card" onClick={() => go(href)} data-open-card>
+            Open the card
+          </button>
         </div>
       )}
       {why && <span className="small asked-why">{ended(label ?? "")} {ended(why)}</span>}

@@ -39,7 +39,7 @@ import { AnswerBox, NoteBox } from "../ui/answerboxes.tsx";
 import { useMyRoles } from "../ui/workroles.tsx";
 import { mayAnswer } from "../workroles.ts";
 import { lastLine, progressLine, showsWorking } from "../taskprogress.ts";
-import { Silent, WorkClock } from "../ui/workclock.tsx";
+import { Silent, Turn, WorkClock } from "../ui/workclock.tsx";
 import { WithTimes } from "../ui/localtime.tsx";
 import { STATUS_LABELS, cardAgent, type Status } from "../board.ts";
 import { isAgentRun, statusChoices } from "../taskrules.ts";
@@ -398,7 +398,7 @@ export function TaskModal(props: TaskModalProps) {
             <>
               <dt>Time worked</dt>
               <dd>
-                <WorkClock c={t.work} /> {t.work.silent && <Silent at={t.work.silent} />}
+                <WorkClock c={t.work} /> {t.work.silent && <Silent at={t.work.silent} />} {t.work.turn && <Turn />}
               </dd>
             </>
           )}

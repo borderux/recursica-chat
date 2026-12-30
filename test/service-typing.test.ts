@@ -57,10 +57,19 @@ test("a service turns its agent's … on and off in a chat: one typing event eac
     assert.deepEqual(events, [], "off while it isn't on sends nothing");
     assert.deepEqual(await s.service("POST", path, { agent: "@designer", on: true }), { status: 200, json: { on: true } });
     assert.deepEqual(await s.service("POST", path, { agent: "designer", on: true }), { status: 200, json: { on: true } });
-    assert.deepEqual(events, [{ type: "typing", chatId: s.chat.id, agentId: s.designer.id, on: true, stop: true }], "a renewal sends nothing new");
+    assert.deepEqual(events, [{ type: "typing", chatId: s.chat.id, agentId: s.designer.id, on: true }], "a renewal sends nothing new");
     assert.deepEqual(await s.service("POST", path, { agent: "designer", on: false }), { status: 200, json: { on: false } });
     assert.deepEqual(events.at(-1), { type: "typing", chatId: s.chat.id, agentId: s.designer.id, on: false });
     assert.equal(events.length, 2);
+    // a question ends it: a person goes next. One nobody has to answer doesn't
+    const plan = await s.service("POST", `/api/service/chats/${s.chat.id}/plans`, { agent: "designer", title: "The plan", steps: ["Layout"] });
+    const choices = [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }];
+    const ask = (more: object) => s.service("POST", `/api/service/tasks/${plan.json.tasks[0].id}/comments`, { body: "Is it right?", choices, ...more });
+    await s.service("POST", path, { agent: "designer", on: true });
+    await ask({ optional: true });
+    assert.equal((events as any[]).at(-1).on, true);
+    await ask({});
+    assert.equal((events as any[]).at(-1).on, false);
     h.app.bus.off("event", listen);
     // a person who sees the chat gets it; one who doesn't, nothing (eventfilter.ts, as for a turn's)
     assert.ok(eventFor(events[0], { userId: "u", isAdmin: false, seesChat: (id) => id === s.chat.id }));
@@ -115,7 +124,7 @@ test("on lasts its time from the last renewal: a service that stops renewing nev
   assert.deepEqual(events.map((e) => e.on), [true], "a renewal moves the end");
   await wait(60);
   assert.deepEqual(events, [
-    { type: "typing", chatId: "chat-1", agentId: "agent-1", on: true, stop: true },
+    { type: "typing", chatId: "chat-1", agentId: "agent-1", on: true },
     { type: "typing", chatId: "chat-1", agentId: "agent-1", on: false },
   ]);
   // off after it ended by itself sends nothing more

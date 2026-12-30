@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The clock of an agent's work, counting every second in the browser (../workclock.ts), and the words for an
 // agent nothing is heard from any more.
+import { TURN } from "../workclock.ts";
 import { useEffect, useState } from "react";
 import { clockText, workedFor, type WorkClock as Clock } from "../workclock.ts";
 import { fullTime, hhmm } from "./ui.tsx";
@@ -22,6 +23,9 @@ export function WorkClock({ c }: { c?: Clock }) {
     </span>
   );
 }
+
+/** "Waiting for its turn": its agent is there and works on something else, or on nothing. */
+export const Turn = () => <span className="muted" data-work-turn>{TURN}</span>;
 
 /** "No sign of life since 10:42 AM": the agent's program doesn't answer any more. */
 export function Silent({ at }: { at: number }) {

@@ -192,6 +192,8 @@ export interface TaskComment {
   alone?: boolean;
   /** On a question whose card stays while its change is made; the one it took the place of; and a line above its buttons (questionstays.ts). */
   stays?: true;
+  /** On a question nobody has to answer (questionstays.ts). */
+  optional?: true;
   replaces?: string;
   notice?: string;
   /** On a question with several on one card, and the button of their window (questiongroups.ts): its answer then carries `groups`, and `said`, the answer in one line. */
@@ -366,6 +368,7 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     ...(kept.link ? { link: kept.link } : {}),
     ...(kept.alone === undefined ? {} : { alone: kept.alone }),
     ...(kept.stays ? { stays: kept.stays } : {}),
+    ...(kept.optional ? { optional: kept.optional } : {}),
     ...(kept.replaces ? { replaces: kept.replaces } : {}),
     ...(kept.notice ? { notice: named(kept.notice, now) } : {}),
     ...(kept.groups ? { groups: kept.groups } : {}),
@@ -399,19 +402,21 @@ export function openApprovalsOf(db: DB, taskId: string): number {
   return (
     db
       .prepare(
-        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AND EXISTS (SELECT 1 FROM json_each(q.choices) c WHERE json_extract(c.value, '$.value') = 'approve' AND json_extract(c.value, '$.workRoles') IS NULL)",
+        `SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND ${MUST} AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AND EXISTS (SELECT 1 FROM json_each(q.choices) c WHERE json_extract(c.value, '$.value') = 'approve' AND json_extract(c.value, '$.workRoles') IS NULL)`,
       )
       .get(taskId) as any
   ).n;
 }
 
 /** How many of a task's questions wait for an answer, not deleted and not closed (questionclosed.ts): the task JSON's openQuestions. */
+/** A question somebody has to answer (questionstays.ts `optional`). */
+const MUST = "json_extract(q.choices, '$[0].card.optional') IS NULL";
 export function openQuestionsOf(db: DB, taskId: string): number {
   table(db);
   return (
     db
       .prepare(
-        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id)",
+        `SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND ${MUST} AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id)`,
       )
       .get(taskId) as any
   ).n;
@@ -425,7 +430,7 @@ export function openQuestionsOf(db: DB, taskId: string): number {
 export function openQuestionOf(db: DB, taskId: string): { id: string; title?: string; roles: string[] } | null {
   table(db);
   const q = db
-    .prepare("SELECT id, title, work_roles, own_answer, choices FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
+    .prepare(`SELECT id, title, work_roles, own_answer, choices FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND ${MUST} AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1`)
     .get(taskId) as any;
   if (!q) return null;
   return { id: q.id, ...(q.title ? { title: named(q.title, keptOf(storedChoices(q.choices))) } : {}), roles: shownRoles(workRolesOf(db), rolesToAnswer(db, q.work_roles, storedChoices(q.choices) ?? [], !!q.own_answer)) };
@@ -466,7 +471,7 @@ export function announce(app: App, taskId: string, ...commentIds: string[]): Tas
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; groups?: unknown; groupsButton?: unknown; pictures?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; groups?: unknown; groupsButton?: unknown; pictures?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
@@ -500,7 +505,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
     .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays, ...grouped, pictures })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
-  if (choices && !holdForQuestion(app, taskId) && task.planId) app.svc.refreshPlanCard(task.planId);
+  if (choices && (stays.optional || !holdForQuestion(app, taskId)) && task.planId) app.svc.refreshPlanCard(task.planId);
   if (choices) takePlace(app, task, cid, stays.replaces, at);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
@@ -794,7 +799,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice"), groups: fieldOf(b, "groups"), groupsButton: fieldOf(b, "groupsButton"), pictures: fieldOf(b, "pictures") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice"), optional: fieldOf(b, "optional"), groups: fieldOf(b, "groups"), groupsButton: fieldOf(b, "groupsButton"), pictures: fieldOf(b, "pictures") };
       // asked again after a restart: the question that's there (questionstays.ts)
       const there = replacedBy(db, t.id, card.replaces);
       if (there) return c.json({ comment: seen(asAsked(db, commentById(db, there))) });

@@ -14,7 +14,7 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
-import { Silent, WorkClock } from "../ui/workclock.tsx";
+import { Silent, Turn, WorkClock } from "../ui/workclock.tsx";
 import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, cardPlan, filterCount, groupOfTask, planMenu, readQuery, readTask, shownColumns, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
 import { workOrder } from "../boardorder.ts";
 import { ArchivedTasksButton } from "../ui/archivedtasks.tsx";
@@ -375,7 +375,7 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
       {t.status === "working" && <AnsweredLine t={t} agentName={a?.name} className="board-answered" />}
       {(line || (t.work && !asked)) && (
         <div className="board-progress">
-          {line && <WithTimes text={line} />} <WorkClock c={t.work} /> {t.work?.silent && <Silent at={t.work.silent} />}
+          {line && <WithTimes text={line} />} <WorkClock c={t.work} /> {t.work?.silent && <Silent at={t.work.silent} />} {t.work?.turn && !line && <Turn />}
         </div>
       )}
       <dl className="board-who">
