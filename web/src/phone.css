@@ -12,11 +12,24 @@
 .card-f { flex-wrap: wrap; }
 .group .it > .grow { min-width: 0; overflow-wrap: anywhere; }
 .group .it:has(> .stylepick) { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)) !important; }
-.todo .who.small { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo .who.small { min-width: 0; flex: 0 1 auto; }
+.todo .who-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the buttons over the list of chats go on in a second line when they don't fit */
 .list .filters { flex-wrap: wrap; }
 /* the board's four columns fit side by side from 1024px on */
 @media (min-width: 1024px) and (max-width: 1240px) { .board-cols:not(.board-one) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* people and agents, memory, settings: what a thumb presses is 44px high */
+@media (max-width: 1023px) {
+  .input.sm, .btn.xs, .app-tile .btn.xs, .eng-card .btn.xs { min-height: 44px; }
+  .swatch, .tone { width: 44px !important; height: 44px !important; }
+  .toggle { height: 44px; border-block: 9px solid transparent; background-clip: padding-box; }
+  .toggle::after { top: 3px; }
+  .linkbtn { display: inline-flex; align-items: center; min-height: 44px; margin-block: -13px; }
+  .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg span { min-height: 44px; display: inline-flex; align-items: center; }
+  .stylepick { min-height: 44px; }
+  .eng-grid { grid-template-columns: minmax(0, 1fr); }
+}
 /* a question's answers: each explanation under its answer, over the card's width */
 @media (max-width: 1023px) {
   .q-options tr { display: grid; }

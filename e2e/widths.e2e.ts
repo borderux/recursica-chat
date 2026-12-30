@@ -82,6 +82,15 @@ const at = async (width: number) => {
   const phone = width < 1000;
   await page.setViewport({ width, height: phone ? 844 : 768, isMobile: phone, hasTouch: phone, deviceScaleFactor: 1 });
 };
+/** What a person presses, lower than 44 pixels. A field counts with the box around it, as in a search. */
+const tooLow = () =>
+  page.$$eval("#root button, #root a.btn, #root select, #root input, #root .rail a, #root .seg span, #root .stylepick, #root .row-chat", (l) =>
+    l.filter((e) => {
+      const box = e.matches("input") ? (e.closest(".search, label, .bigsearch") ?? e) : e;
+      const h = e.getClientRects().length && getComputedStyle(e).visibility !== "hidden" ? Math.max(box.getBoundingClientRect().height, e.matches("input") ? e.parentElement!.getBoundingClientRect().height * +!e.matches(".input") : 0) : 99;
+      return h < 43.5;
+    }).map((e) => `too low: ${e.className} "${e.getAttribute("aria-label") ?? (e as HTMLElement).innerText}" ${Math.round(e.getBoundingClientRect().height)}`).slice(0, 12),
+  );
 async function check(screens: [string, string][]) {
   const wrong: string[] = [];
   for (const width of WIDTHS) {
@@ -89,7 +98,7 @@ async function check(screens: [string, string][]) {
     for (const [name, path] of screens) {
       await page.goto(h.url + path, { waitUntil: "networkidle0" });
       await new Promise((r) => setTimeout(r, 150));
-      for (const x of await tooWide()) wrong.push(`${name} at ${width}: ${x}`);
+      for (const x of [...(await tooWide()), ...(width < 1000 ? await tooLow() : [])]) wrong.push(`${name} at ${width}: ${x}`);
       if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name.replace(/\W+/g, "-")}-${width}.png`) as `${string}.png` });
     }
   }
@@ -120,7 +129,7 @@ test("every other screen", async () => {
     ["memory of a chat", `/memory?f=chat&id=${ids.chat}`],
     ["metrics", "/metrics"],
     ["settings", "/settings"],
-    ...["server", "engines", "models", "apps", "mcp", "triggers", "log"].map((s): [string, string] => [`settings ${s}`, `/settings/${s}`]),
+    ...["server", "engines", "models", "slack", "apps", "mcp", "triggers", "log"].map((s): [string, string] => [`settings ${s}`, `/settings/${s}`]),
   ]);
 });
 

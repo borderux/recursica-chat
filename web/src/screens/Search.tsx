@@ -159,7 +159,7 @@ export function SearchScreen({ q: initial }: { q: string }) {
                     <li key={t.id} style={{ padding: "8px 0", borderTop: i ? "1px solid var(--line)" : undefined, cursor: "pointer" }} onClick={() => go(boardOf(t.chatId, t.id))}>
                       <TaskBox t={t} />
                       <span className={t.status === "done" ? "done-t" : ""}>{hl(t.title, q)}</span>
-                      <span className="who small muted">{c ? chatTitle(c, agent) : ""}</span>
+                      <span className="who small muted"><span className="who-in">{c ? chatTitle(c, agent) : ""}</span></span>
                     </li>
                   );
                 })}

@@ -66,6 +66,7 @@ export function YourProfile({ onSignOut }: { onSignOut: () => void }) {
     <button
       key={label}
       type="button"
+      className="tone"
       title={label}
       aria-label={`Avatar color: ${label}`}
       aria-pressed={(tone ?? null) === t}
