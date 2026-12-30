@@ -5,5 +5,6 @@
     "allowImportingTsExtensions": true, "noEmit": true, "verbatimModuleSyntax": false,
     "types": ["node"], "erasableSyntaxOnly": false
   },
-  "include": ["src/**/*.ts", "../tools/**/*.ts", "../test/**/*.ts"]
+  "include": ["src/**/*.ts", "../tools/**/*.ts", "../test/**/*.ts"],
+  "exclude": ["../test/off", "node_modules"]
 }

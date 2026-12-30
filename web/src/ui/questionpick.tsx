@@ -6,6 +6,8 @@
 //   screen reader work as they do anywhere. The arrows move in it, Escape closes it;
 // - a choice that can't be picked is in the list with its reason. It takes focus, so the reason is read;
 // - "Use this" is off until something is picked. Nothing is picked beforehand;
+// - the question may give that button its own words, and up to three choices of its own buttons beside it,
+//   such as "Use no project": one click answers with that one;
 // - "Change", where the answer can be changed: the same list, starting from the answer that counts now.
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, ApiError, type TaskComment } from "../api.ts";
@@ -14,7 +16,7 @@ import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer } from "../workroles.ts";
 import { withTrains } from "../trainingchoice.ts";
 import { questionLine } from "../answersentence.ts";
-import { afterClick, canUse, dropdownWords } from "../questionpick.ts";
+import { afterClick, besides, canUse, dropdownWords, listed } from "../questionpick.ts";
 import "../questionpick.css";
 
 interface FormProps {
@@ -31,12 +33,12 @@ export function PickForm({ q, trains = true, onClose, onAnswered, reload }: Form
   const { fail } = useStore();
   const id = useId();
   const [open, setOpen] = useState(!!onClose);
-  const [picked, setPicked] = useState<string[]>(q.answer?.choices ?? []);
+  const [picked, setPicked] = useState<string[]>((q.answer?.choices ?? []).filter((v) => !q.pick?.beside?.includes(v)));
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
   const opener = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const choices = q.choices ?? [];
+  const choices = listed(q);
   const asked = questionLine(q);
   const words = dropdownWords(q, picked);
   useEffect(() => {
@@ -46,10 +48,12 @@ export function PickForm({ q, trains = true, onClose, onAnswered, reload }: Form
   }, []);
   const send = (e: FormEvent) => {
     e.preventDefault();
-    if (busy || !canUse(q, picked)) return;
+    if (canUse(q, picked)) answer(choices.filter((c) => picked.includes(c.value)).map((c) => c.value));
+  };
+  const answer = (sent: string[]) => {
+    if (busy) return;
     setBusy(true);
     setRefused("");
-    const sent = choices.filter((c) => picked.includes(c.value)).map((c) => c.value);
     const keeps = q.answer ? (q.answer.trains ?? null) : trains;
     api
       .post<{ comment: TaskComment }>(`/api/tasks/${q.taskId}/comments/${q.id}/answer`, keeps === null ? { choices: sent } : withTrains({ choices: sent }, q, keeps))
@@ -128,8 +132,13 @@ export function PickForm({ q, trains = true, onClose, onAnswered, reload }: Form
       )}
       <div className="q-pick-f">
         <button className="btn sm primary" disabled={busy || !canUse(q, picked)}>
-          Use this
+          {q.pick?.button ?? "Use this"}
         </button>
+        {besides(q).map((c) => (
+          <button key={c.value} type="button" className="btn sm" data-choice={c.value} disabled={busy || !canUse(q, [c.value])} onClick={() => answer([c.value])}>
+            {c.label}
+          </button>
+        ))}
         {onClose && (
           <button type="button" className="btn sm" onClick={onClose}>
             Keep it as it is

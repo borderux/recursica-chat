@@ -77,8 +77,8 @@ test("approve a risky action from the chat", async () => {
 test("Needs you, Watch, Memory, Integrations, Settings all render", async () => {
   const pip = (await api.get("/api/agents")).json.agents.find((a: any) => a.handle === "pip");
   for (const [path, re] of [
-    ["/needs", /Needs you/],
-    [`/agents/${pip.id}/watch`, /pip got: hello from the browser|reading message/],
+    ["/needs", /Needs input/], // the board
+    [`/agents/${pip.id}/watch`, /pip got: hello from the browser|Thinking, \d+ characters/],
     ["/memory", /Launch is at 00:01 PT/],
     ["/settings/apps", /Apps/],
     ["/settings/log", /Tool log|Chain verified|verified/i],

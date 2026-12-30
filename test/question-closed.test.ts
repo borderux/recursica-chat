@@ -10,7 +10,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { commentsOf, taskCommentTools } from "../server/src/taskcomments.ts";
 import { CLOSED_TEXT } from "../server/src/questionclosed.ts";
 import { postOpenQuestions } from "../server/src/questionsinchat.ts";
-import { closedLead, closedWords } from "../web/src/questionclosed.ts";
+import { closedLead, closedLine, closedWords } from "../web/src/questionclosed.ts";
 import { needsYouBox, openQuestion } from "../web/src/needsyou.ts";
 import { shownInPlace } from "../web/src/questionseries.ts";
 
@@ -171,16 +171,31 @@ test("the words: what was taken, that nobody answered, and never a person's name
     const q = await s.read(taken);
     assert.equal(closedWords(q), "Nobody answered in time, so this was taken. To change it, write it in the chat.");
     assert.equal(closedLead(q), "The order is saved in a toast. Nobody answered in time, so this was taken");
+    assert.equal(closedLine(q), "The order is saved in a toast. Nobody answered in time, so this was taken. To change it, write it in the chat.");
     assert.equal(openQuestion([q]), undefined);
     assert.deepEqual(needsYouBox([q]), { question: q }, "the card shows it as it ended, not an Answer box");
     const left = await s.ask();
     await s.close(left, { choice: "open", leftOpen: true });
     assert.equal(closedWords(await s.read(left)), "Nobody answered in time, so this is still open.");
     assert.equal(closedLead(await s.read(left)), "Save the order how? Leave it open. Nobody answered in time");
+    assert.equal(closedLine(await s.read(left)), "Save the order how? Leave it open. Nobody answered in time.");
     const bare = await s.ask();
     await s.close(bare);
     assert.equal(closedWords(await s.read(bare)), "Nobody answered in time, so this question is closed.");
     assert.equal(closedLead(await s.read(bare)), "Save the order how? Nobody answered in time");
     const open = await s.ask();
     assert.equal(closedWords(await s.read(open)), "");
+  }));
+
+test("a choice that asks for a pick or a name can't be taken without a person", () =>
+  withApp(async (s) => {
+    const more = { label: "Project", button: "Add it", empty: "Pick a project" };
+    const choices = [
+      { value: "add", label: "Add to a project", list: { ...more, items: [{ value: "p1", label: "Example project" }] }, said: "Added to {answer}" },
+      { value: "new", label: "Start a project", field: more, said: "Started {answer}" },
+      { value: "none", label: "Use no project" },
+    ];
+    const id = await s.ask({ choices });
+    for (const choice of ["add", "new"]) assert.equal((await s.close(id, { choice })).status, 400, choice);
+    assert.equal((await s.close(id, { choice: "none" })).status, 200);
   }));

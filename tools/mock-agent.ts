@@ -7,6 +7,8 @@
 //   !crash                  exit with code 1 mid-turn
 //   !usage <cents>          report a usage_update with that cost
 //   !say <text>             reply with exactly <text>
+//   !note <text>            say <text> at once, before the next directive
+//   !work <title>           report a tool call of the engine itself, with that title
 //   !silent                 end the turn without a reply
 // Anything else: "<name> got: <message>".
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -45,11 +47,24 @@ async function callTool(sessionId: string, name: string, args: any): Promise<str
   const transport = new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers } });
   await client.connect(transport);
   const tcid = randomUUID();
-  update(sessionId, { sessionUpdate: "tool_call", toolCallId: tcid, title: `${name}`, kind: "other", status: "in_progress" });
+  const q = name === "chat_search" && args?.query ? String(args.query).slice(0, 80) : "";
+  const callTitle = q
+    ? `chat_search "${q}"`
+    : name === "browser_open" && args?.url
+      ? `browser_open ${String(args.url).slice(0, 80)}`
+      : `${name}`;
+  const kind = name === "chat_search" ? "search" : name.startsWith("browser_") ? "fetch" : "other";
+  update(sessionId, { sessionUpdate: "tool_call", toolCallId: tcid, title: callTitle, kind, status: "in_progress" });
   try {
     const r: any = await client.callTool({ name, arguments: args });
     const text = (r.content ?? []).map((c: any) => c.text ?? "").join("");
-    update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tcid, status: r.isError ? "failed" : "completed" });
+    let doneTitle: string | undefined;
+    if (name === "chat_search" && !r.isError) {
+      const m = /^Found (\d+) messages?/.exec(text);
+      const n = m ? Number(m[1]) : 0;
+      doneTitle = `chat_search "${q}" · ${n} ${n === 1 ? "hit" : "hits"}`;
+    }
+    update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tcid, ...(doneTitle ? { title: doneTitle } : {}), status: r.isError ? "failed" : "completed" });
     return (r.isError ? "ERROR: " : "") + text;
   } finally {
     await client.close().catch(() => {});
@@ -69,13 +84,18 @@ async function onPrompt(id: number, params: any) {
   const lines = body.split("\n").map((l) => l.trim());
   const out: string[] = [];
   let silent = false;
-  update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: `reading message (turn ${s.turns})` } });
+  update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: `reading message${".".repeat(s.turns)}` } }); // a thought is kept by its length, so the length says which turn it is
   for (const line of lines) {
     if (s.cancelled) break;
     if (line.startsWith("!crash")) process.exit(1);
     if (line.startsWith("!silent")) silent = true;
     else if (line.startsWith("!say ")) out.push(line.slice(5));
-    else if (line.startsWith("!slow")) {
+    else if (line.startsWith("!note ")) say(sessionId, line.slice(6));
+    else if (line.startsWith("!work ")) {
+      const toolCallId = randomUUID();
+      update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: line.slice(6), kind: "other", status: "in_progress" });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+    } else if (line.startsWith("!slow")) {
       const ms = Number(line.split(/\s+/)[1] || 500);
       for (let t = 0; t < ms && !s.cancelled; t += 100) {
         update(sessionId, { sessionUpdate: "plan", entries: [{ content: "thinking slowly", priority: "medium", status: "in_progress" }] });

@@ -26,6 +26,7 @@ import { writeProgress } from "./taskprogress.ts";
 import { questionLine } from "./answersentence.ts";
 import { waitsOnPerson } from "./taskwaiting.ts";
 import { stoppedOf } from "./taskstopped.ts";
+import { keptIn, named } from "./questioncards.ts";
 
 export interface Answered {
   by: { type: "user"; id: string; name: string };
@@ -98,12 +99,14 @@ export function answeredOf(db: DB, row: { id: string; status: string }): Answere
   if (newer) return null;
   const own = r.choice === "own";
   const decided = own ? undefined : choicesOf(r.qchoices).find((c) => c.value === r.choice)?.decided;
+  // names as they are now (questioncards.ts); the person's own words as they wrote them
+  const kept = keptIn(r.qchoices);
   return {
     by: { type: "user", id: r.author_id, name: r.name },
-    label: r.body,
+    label: own ? r.body : named(r.body, kept),
     at: r.created_at,
-    question: questionLine({ title: r.qtitle ?? undefined, body: r.qbody ?? "" }),
-    ...(typeof decided === "string" && decided ? { decided } : {}),
+    question: named(questionLine({ title: r.qtitle ?? undefined, body: r.qbody ?? "" }), kept),
+    ...(typeof decided === "string" && decided ? { decided: named(decided, kept) } : {}),
     ...(own ? { own: true as const } : {}),
   };
 }

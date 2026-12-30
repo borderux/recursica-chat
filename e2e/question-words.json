@@ -1,0 +1,14 @@
+{
+  "agent": { "name": "Designer", "handle": "designer" },
+  "question": {
+    "title": "What should I do with site-visit-notes.txt?",
+    "body": "What should I do with site-visit-notes.txt?",
+    "alone": true,
+    "choices": [
+      { "value": "look", "label": "Just read it" },
+      { "value": "add", "label": "Add to a project", "said": "Added to the project {answer}", "list": { "label": "Project", "button": "Add", "empty": "Choose a project first", "items": [{ "value": "p1", "label": "Library website" }, { "value": "p2", "label": "Park signs" }, { "value": "p3", "label": "Bus timetable" }] } },
+      { "value": "new", "label": "Start a new project", "said": "Started the project {answer}", "field": { "label": "Name of the new project", "button": "Start", "empty": "Enter a name first", "max": 80 } }
+    ]
+  },
+  "name": "Market stalls"
+}

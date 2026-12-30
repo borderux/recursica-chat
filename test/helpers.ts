@@ -7,7 +7,12 @@ import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { App, newMasterKey } from "../server/src/app.ts";
+import type { MailClientFactory } from "../server/src/bridges/mailbox.ts";
 import { createHttpServer } from "../server/src/server.ts";
+import type { BuiltinSearch, SearchProviderId } from "../server/src/websearch.ts";
+import type { WatchDeps } from "../server/src/watch.ts";
+import type { BrowserBackend } from "../server/src/browser/types.ts";
+import type { EngineContext, LaunchSpec } from "../server/src/agents/engines.ts";
 
 export interface Harness {
   app: App;
@@ -16,30 +21,119 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startApp(opts: { idleSleepMs?: number; approvalTtlMs?: number; turnTimeoutMs?: number; baseDir?: string; trustProxy?: boolean } = {}): Promise<Harness> {
+export async function startApp(
+  opts: {
+    idleSleepMs?: number;
+    approvalTtlMs?: number;
+    approvalPatienceMs?: number;
+    turnTimeoutMs?: number;
+    sessionOpenTimeoutMs?: number;
+    engineLaunchOverride?: (engineId: string, ctx: EngineContext) => LaunchSpec | undefined;
+    baseDir?: string;
+    trustProxy?: boolean;
+    maxUploadMb?: number;
+    telegramPollTimeoutSec?: number;
+    telegramBackoffBaseMs?: number;
+    slackApiUrl?: string;
+    slackReconnectMs?: number;
+    mailPollIntervalMs?: number;
+    mailOAuthRefreshWindowMs?: number;
+    mailClientFactory?: MailClientFactory;
+    egressMode?: "open" | "none" | "allowlist";
+    egressAllow?: string[];
+    browserBackend?: BrowserBackend;
+    browserIdleMs?: number;
+    browserSlotWaitMs?: number;
+    browserControlIdleMs?: number;
+    browserAskTimeoutMs?: number;
+    browserBuildDelayMs?: number;
+    browserBuildRetryBaseMs?: number;
+    browserBuildWaitMs?: number;
+    composioBaseUrl?: string;
+    composioManagedUrl?: string;
+    composioManagedToken?: string;
+    composioMetaRefreshIntervalMs?: number;
+    composioLogoHost?: string;
+    composioFetch?: typeof fetch;
+    skillsFetch?: typeof fetch;
+    composioRetryBaseMs?: number;
+    composioEnvKey?: () => string;
+    webDistDir?: string;
+    searchBuiltin?: BuiltinSearch | null;
+    searchProviderBase?: Partial<Record<SearchProviderId, string>>;
+    searchAllowLoopback?: boolean;
+    searchWatchDeps?: WatchDeps;
+    eventBatchMs?: number;
+    eventPollMs?: number;
+    eventTickMs?: number;
+  } = {},
+): Promise<Harness> {
   if (opts.baseDir) mkdirSync(opts.baseDir, { recursive: true });
   const dir = mkdtempSync(join(opts.baseDir ?? tmpdir(), "cc-test-"));
-  const app = new App({ dataDir: dir, masterKey: newMasterKey(), idleSleepMs: opts.idleSleepMs ?? 0, approvalTtlMs: opts.approvalTtlMs ?? 60_000, turnTimeoutMs: opts.turnTimeoutMs ?? 30_000, trustProxy: opts.trustProxy });
-  const server = createHttpServer(app);
+  const app = new App({
+    dataDir: dir,
+    masterKey: newMasterKey(),
+    idleSleepMs: opts.idleSleepMs ?? 0,
+    approvalTtlMs: opts.approvalTtlMs ?? 60_000,
+    approvalPatienceMs: opts.approvalPatienceMs,
+    turnTimeoutMs: opts.turnTimeoutMs ?? 30_000,
+    sessionOpenTimeoutMs: opts.sessionOpenTimeoutMs,
+    engineLaunchOverride: opts.engineLaunchOverride,
+    trustProxy: opts.trustProxy,
+    maxUploadMb: opts.maxUploadMb,
+    telegramPollTimeoutSec: opts.telegramPollTimeoutSec ?? 1,
+    telegramBackoffBaseMs: opts.telegramBackoffBaseMs ?? 50,
+    slackApiUrl: opts.slackApiUrl,
+    slackReconnectMs: opts.slackReconnectMs,
+    mailPollIntervalMs: opts.mailPollIntervalMs ?? 60_000,
+    mailOAuthRefreshWindowMs: opts.mailOAuthRefreshWindowMs,
+    mailClientFactory: opts.mailClientFactory,
+    egressMode: opts.egressMode,
+    egressAllow: opts.egressAllow,
+    browserBackend: opts.browserBackend,
+    browserIdleMs: opts.browserIdleMs,
+    browserSlotWaitMs: opts.browserSlotWaitMs,
+    browserControlIdleMs: opts.browserControlIdleMs,
+    browserAskTimeoutMs: opts.browserAskTimeoutMs,
+    browserBuildDelayMs: opts.browserBuildDelayMs,
+    browserBuildRetryBaseMs: opts.browserBuildRetryBaseMs,
+    browserBuildWaitMs: opts.browserBuildWaitMs,
+    composioBaseUrl: opts.composioBaseUrl,
+    composioManagedUrl: opts.composioManagedUrl ?? "",
+    composioManagedToken: opts.composioManagedToken ?? "",
+    composioMetaRefreshIntervalMs: opts.composioMetaRefreshIntervalMs,
+    composioLogoHost: opts.composioLogoHost,
+    composioFetch: opts.composioFetch,
+    skillsFetch: opts.skillsFetch,
+    composioRetryBaseMs: opts.composioRetryBaseMs ?? 20,
+    composioEnvKey: opts.composioEnvKey ?? (() => ""),
+    searchBuiltin: opts.searchBuiltin ?? null, // never real Docker in tests
+    searchProviderBase: opts.searchProviderBase,
+    searchAllowLoopback: opts.searchAllowLoopback,
+    searchWatchDeps: opts.searchWatchDeps,
+    eventBatchMs: opts.eventBatchMs ?? 50,
+    eventPollMs: opts.eventPollMs,
+    eventTickMs: opts.eventTickMs,
+  });
+  const server = createHttpServer(app, { webDistDir: opts.webDistDir });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as AddressInfo).port;
   app.gateway.publicUrl = `http://127.0.0.1:${port}`;
   app.start();
+  let closing: Promise<void> | null = null;
   return {
     app,
     url: `http://127.0.0.1:${port}`,
     dir,
-    async close() {
-      await app.runtime.shutdown();
-      await app.gateway.closeAll();
-      for (const b of app.bridges.values()) b.stop();
-      app.triggers.stop();
-      await new Promise<void>((r) => server.close(() => r()));
-      server.closeAllConnections?.();
-      try {
-        app.db.close();
-      } catch {}
-      rmSync(dir, { recursive: true, force: true });
+    close() {
+      if (closing) return closing;
+      closing = (async () => {
+        server.closeAllConnections?.();
+        await new Promise<void>((r) => server.close(() => r()));
+        await app.stop();
+        rmSync(dir, { recursive: true, force: true });
+      })();
+      return closing;
     },
   };
 }
@@ -89,7 +183,7 @@ export async function waitFor<T>(fn: () => T | Promise<T>, what: string, timeout
 }
 
 /** A tiny fake HTTP upstream that records requests and answers from a handler. */
-export async function fakeServer(handler: (req: { method: string; url: string; headers: any; body: any }) => { status?: number; body?: any }): Promise<{ url: string; calls: any[]; close(): Promise<void>; server: Server }> {
+export async function fakeServer(handler: (req: { method: string; url: string; headers: any; body: any }) => { status?: number; body?: any; headers?: Record<string, string> }): Promise<{ url: string; calls: any[]; close(): Promise<void>; server: Server }> {
   const calls: any[] = [];
   const server = createServer((req, res) => {
     let raw = "";
@@ -102,7 +196,7 @@ export async function fakeServer(handler: (req: { method: string; url: string; h
       const call = { method: req.method!, url: req.url!, headers: req.headers, body };
       calls.push(call);
       const out = handler(call);
-      res.writeHead(out.status ?? 200, { "content-type": "application/json" }).end(JSON.stringify(out.body ?? {}));
+      res.writeHead(out.status ?? 200, { "content-type": "application/json", ...out.headers }).end(JSON.stringify(out.body ?? {}));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

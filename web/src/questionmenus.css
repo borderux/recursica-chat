@@ -17,9 +17,6 @@
 .q-menu-off { cursor: not-allowed; }
 .q-menu-off .q-menu-label { color: var(--ink-3); font-weight: 400; }
 .q-menus .q-quick { margin-top: 4px; }
-.q-menu-own { margin-top: 4px; }
-.q-menu-own > label { justify-self: start; }
-.q-menu-own > textarea { width: 100%; }
 @media (max-width: 600px) {
   .q-menu-open, .q-menu-row { min-height: 44px; }
 }

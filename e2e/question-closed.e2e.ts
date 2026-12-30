@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A question nobody answered in time (server/src/questionclosed.ts), closed while its page is open: its card
-// in the chat and in the task's window keeps its choices, marks the one taken, says that nobody answered, and
-// has no button and no text box left. Generic names only.
+// in the chat becomes one line that says what was taken and that nobody answered. A question's own window keeps
+// the choices and marks the one taken. No button and no text box is left. Generic names only.
 // Run: npm run build && node --test e2e/question-closed.e2e.ts
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -53,17 +53,15 @@ after(async () => {
   await h?.close();
 });
 
-test("closed under an open page: the choices stay, one is marked, and there is nothing left to answer with", async () => {
+test("closed under an open page: one line in the chat, and nothing left to answer with", async () => {
   assert.equal(await page.$$eval("[data-open-question] [data-choice]", (l) => l.length), 2, "open at first");
   await shot("before");
   await service(`/api/service/tasks/${task}/comments/${asked}/close`, { choice: "toast" });
-  await page.waitForSelector("[data-closed-question]");
+  await page.waitForSelector("p[data-closed-question]");
   assert.equal(await page.$$eval("[data-open-question] :is([data-choice], textarea, input, form)", (l) => l.length), 0, "no button and no text box");
   const text = await card();
-  assert.match(text, /Show a toast\s+Taken/);
-  assert.match(text, /Open a page/);
-  assert.match(text, /Nobody answered in time, so this was taken\. To change it, write it in the chat\./);
-  assert.doesNotMatch(text, /Person A|Chosen by|needs you/);
+  assert.equal(text.trim(), "How should saving an order show? Show a toast. Nobody answered in time, so this was taken. To change it, write it in the chat.");
+  assert.doesNotMatch(text, /Person A|Chosen by|needs (you|input)/);
   await shot("after");
 });
 
@@ -74,4 +72,17 @@ test("the task's window says the same in its record of questions, and the task n
   assert.match(said, /How should saving an order show\? Show a toast\. Nobody answered in time, so this was taken, /);
   assert.equal(await page.$("[data-open-question]"), null, "no question waits");
   await shot("window");
+});
+
+test("a question with a window of its own: the choices stay to read, and the one taken is marked", async () => {
+  const t = h.app.svc.createTask({ chatId: chat, title: ASKED, assigneeType: "agent", assigneeId: h.app.svc.task(task)!.assigneeId, createdBy: h.app.svc.task(task)!.assigneeId }).id;
+  const choices = [{ value: "toast", label: "Show a toast", description: "People stay on the page." }, { value: "page", label: "Open a page", description: "People see the whole order." }];
+  const q = (await service(`/api/service/tasks/${t}/comments`, { body: ASKED, title: ASKED, choices, alone: true })).comment.id;
+  await service(`/api/service/tasks/${t}/comments/${q}/close`, { choice: "toast" });
+  await page.goto(`${h.url}/board?task=${t}`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-question-window] ~ [data-open-question] table[data-closed-question]");
+  assert.match(await card(), /Show a toast\s+Taken[\s\S]*Open a page[\s\S]*Nobody answered in time, so this was taken\./);
+  assert.equal(await page.$$eval("[data-open-question] [data-choice]", (l) => l.length), 0);
+  assert.match(await page.$eval("[data-question-window]", (e) => (e as HTMLElement).innerText), /Closed/i);
+  await shot("own-window");
 });

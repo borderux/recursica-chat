@@ -98,7 +98,7 @@ test("the web app: the progress line shows while a task runs, and the Working ma
   assert.equal(showsWorking({ status: "working" }), true);
   for (const status of ["needs_you", "checking", "done", "cancelled"]) assert.equal(showsWorking({ status }), false, status);
 
-  for (const file of ["../web/src/screens/Chats.tsx", "../web/src/screens/Tasks.tsx"]) {
+  for (const file of ["../web/src/ui/plancard.tsx", "../web/src/screens/Tasks.tsx"]) {
     const src = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.match(src, /<WorkingMark a=\{agent\(t\.assigneeId\)\} chatId=\{[^}]+\} done=\{!showsWorking\(t\)\} \/>/, file);
     assert.match(src, /\{progressLine\(t\) && <span className="task-progress"><WithTimes text=\{progressLine\(t\)\} \/><\/span>\}/, `${file}: its times in the reader's zone (localtime.ts)`);

@@ -27,5 +27,8 @@ export function closedLead(q: Closing): string {
   return `${decidedSentence({ question: questionLine(q), label: choiceText(c), decided: c.decided })} ${q.closed?.leftOpen ? "Nobody answered in time" : `${NOBODY} was taken`}`;
 }
 
+/** The whole of it as one line, for the chat. */
+export const closedLine = (q: Closing): string => `${closedLead(q)}.${takenOf(q) && !q.closed?.leftOpen ? " To change it, write it in the chat." : ""}`;
+
 /** The most choices the closed card shows as rows; with more, only the one taken, and the rest folded away. */
 export const CLOSED_ROWS = 6;

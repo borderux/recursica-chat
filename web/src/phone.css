@@ -1,0 +1,230 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Phones and tablets, for every screen. From upstream's web app (its "tablets" and "phones" parts), with
+   this app's screens: styles.css stays as it is. Loaded last, so it wins over the screens' own files. */
+
+.phone-bar, .board-tabs { display: none; }
+
+/* ================= tablets: no forced 1000px ================= */
+@media (max-width: 1023px) {
+  .app, .app-root { min-width: 0; }
+}
+/* words, links and looks stay inside their card, at every width */
+.card-f { flex-wrap: wrap; }
+.group .it > .grow { min-width: 0; overflow-wrap: anywhere; }
+.group .it:has(> .stylepick) { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)) !important; }
+.todo .who.small { min-width: 0; flex: 0 1 auto; }
+.todo .who-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the buttons over the list of chats go on in a second line when they don't fit */
+.list .filters { flex-wrap: wrap; }
+@media (max-width: 1023px) { .filters, .row:has(> .filters) { flex-wrap: wrap; } }
+/* the board's four columns fit side by side from 1024px on */
+@media (min-width: 1024px) and (max-width: 1240px) { .board-cols:not(.board-one) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* people and agents, memory, settings: what a thumb presses is 44px high */
+@media (max-width: 1023px) {
+  .input.sm, .btn.xs, .app-tile .btn.xs, .eng-card .btn.xs { min-height: 44px; }
+  .swatch, .tone { width: 44px !important; height: 44px !important; }
+  .toggle { height: 44px; border-block: 9px solid transparent; background-clip: padding-box; }
+  .toggle::after { top: 3px; }
+  .linkbtn { display: inline-flex; align-items: center; min-height: 44px; margin-block: -13px; }
+  .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg span { min-height: 44px; display: inline-flex; align-items: center; }
+  .stylepick { min-height: 44px; }
+  .eng-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* the tool log on a small laptop: long words go on in the next line, so all seven columns fit */
+@media (min-width: 1024px) and (max-width: 1500px) {
+  .logt:not(.metrics-table) td, .logt:not(.metrics-table) .status { white-space: normal; }
+  .logt:not(.metrics-table) :is(td:nth-child(3), td:nth-child(4)) { overflow-wrap: anywhere; }
+  .logt:not(.metrics-table) .args { display: inline; white-space: normal; }
+}
+/* a table (metrics, the tool log): each row is a card, with each value beside its name */
+@media (max-width: 1023px) {
+  .logt, .logt tbody, .logt caption { display: block; }
+  .logt thead { display: none; } /* each value says its name */
+  .logt tr { display: block; margin-bottom: 10px; padding: 6px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+  .logt td, .logt td:nth-child(3), .metrics .metrics-table .num { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 0; white-space: normal; text-align: right; }
+  .logt td::before { content: attr(data-name); flex: none; max-width: 55%; text-align: left; color: var(--ink-3); }
+  .logt td > * { min-width: 0; overflow-wrap: anywhere; }
+  .logt .args { display: inline; white-space: normal; }
+  .metrics .metrics-table-wrap { overflow: visible; }
+  .metrics .metrics-agent select { min-height: 44px; }
+}
+/* a question's answers: each explanation under its answer, over the card's width */
+@media (max-width: 1023px) {
+  .q-options tr { display: grid; }
+  .q-options th { width: auto; }
+  .q-options td { border-top: 0; padding-top: 0; }
+  .q-rec { min-height: 44px; }
+  .meta .linkbtn, .voice-ctl .linkbtn { min-height: 44px; margin-block: -14px; padding-inline: 4px; }
+  /* an agent's session: what it does, and under that its process */
+  .term-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .term-wrap .drawer-p { border-left: 0; border-top: 1px solid var(--line); }
+  .term-wrap .drawer-p > * { flex: none; }
+  /* the picture beside the sign-in form: styles.css hides it here, but its own style said otherwise */
+  .center-card > .side { display: none !important; }
+}
+/* "Story" and "Watch" as icons, so that the chat's name has room */
+@media (max-width: 1023px) {
+  .convo-head .right > :is(.story-btn, .watch-btn) { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; background: transparent; }
+  .convo-head .right > .story-btn.on { background: var(--accent-soft); }
+  .convo-head .right > :is(.story-btn, .watch-btn) .i { width: 20px; height: 20px; }
+  /* a new agent: its form over the whole width, the look is in the form too */
+  .convo.add-agent { grid-template-columns: minmax(0, 1fr) !important; }
+  .convo.add-agent > :last-child:not(:first-child) { display: none !important; }
+}
+@media (min-width: 761px) and (max-width: 1023px) {
+  .btn, .btn.sm { min-height: 44px; }
+  .btn.icon, .btn.icon.sm { min-width: 44px; }
+  .composer .round { width: 44px; height: 44px; }
+  .filters span { min-height: 44px; display: inline-flex; align-items: center; }
+  .search { min-height: 44px; padding: 0 12px; }
+  .search input { min-height: 44px; }
+  .main { grid-template-columns: 260px minmax(0, 1fr); }
+  .main.solo { grid-template-columns: minmax(0, 1fr); }
+  /* a side panel takes the place of the chat beside the list */
+  .main.drawer, .main:has(> .story-p) { grid-template-columns: 260px minmax(0, 1fr); }
+  .main.drawer > .convo, .main:has(> .story-p) > .convo { display: none; }
+}
+
+/* ================= phones: one pane at a time ================= */
+@media (max-width: 760px) {
+  .app-root { flex-direction: column-reverse; height: var(--seen, 100dvh); width: 100%; overflow: hidden; }
+  /* the rail is a bar at the bottom */
+  .app-root > .rail-fixed {
+    width: auto; height: auto; flex-direction: row; justify-content: space-around; gap: 0; border-right: 0; border-top: 1px solid var(--line);
+    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .rail a, .rail .rail-more { width: 56px; height: 48px; border-radius: 14px; }
+  .rail a .badge { right: 8px; }
+  .rail-more { display: grid; place-items: center; color: var(--ink-3); }
+  .rail-more.on { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1); }
+  /* the rest is under "More" (ui/phonenav.tsx) */
+  .rail > :is(.rail-wordmark, .app-links, .bottom, [href="/memory"], [href="/metrics"]) { display: none; }
+  .app-root.has-detail > .rail-fixed { display: none; }
+  /* the back bar: the last child, so it stands on top */
+  .app-root.has-detail > .phone-bar { display: flex; flex: none; padding: calc(4px + env(safe-area-inset-top)) 8px 0; background: var(--surface); }
+  .phone-bar .btn { gap: 4px; font-weight: 600; }
+  .phone-more-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(23, 24, 31, .28); display: flex; align-items: flex-end; justify-content: center; padding: 12px 12px calc(72px + env(safe-area-inset-bottom)); }
+  .phone-more-sheet { width: 100%; max-width: 360px; background: var(--surface); border-radius: 20px; padding: 8px; box-shadow: var(--sh-2); display: grid; gap: 4px; }
+  .rail .phone-more-item { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; height: auto; min-height: 48px; padding: 8px 12px; border-radius: 14px; font-size: 15px; font-weight: 500; color: var(--ink); text-align: left; }
+  .phone-more-item.on { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+  .phone-more-ic { width: 34px; height: 34px; border-radius: 10px; background: var(--bg); color: var(--ink-2); display: grid; place-items: center; flex: none; }
+
+  /* one column: the list, or what was picked from it, or the panel beside that */
+  .main, .main.solo, .main.drawer, .main:has(> .story-p) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: auto; flex: 1; min-height: 0; }
+  .main > * { min-height: 0; }
+  .app-root.has-detail > .main:not(.solo) > .list { display: none; }
+  .app-root:not(.has-detail) > .main:not(.solo):has(> .list) > :not(.list) { display: none; }
+  .main.drawer > .convo, .main:has(> .story-p) > .convo { display: none; }
+  /* the story has its own close, and that leads back to the chat */
+  .app-root:has(.story-p) > .phone-bar { display: none !important; }
+  .story-head { padding-top: calc(12px + env(safe-area-inset-top)); }
+  /* the chat's info: "Back" is its close */
+  .main.drawer > .drawer-p > :first-child:has(> [aria-label="Close"]:only-child) { visibility: hidden; height: 12px; padding: 0 !important; }
+  .drawer-p .group .it { flex-wrap: nowrap; }
+  .list { border-right: 0; }
+  .list-top { padding: calc(16px + env(safe-area-inset-top)) 16px 6px; }
+
+  /* thumbs, and no zoom when a field gets the focus (iOS zooms under 16px) */
+  input, select, textarea, .composer textarea, .search input { font-size: 16px; }
+  .btn, .btn.sm { min-height: 44px; }
+  .btn.icon, .btn.icon.sm { min-width: 44px; }
+  .filters { gap: 5px; padding: 6px 16px 10px; overflow-x: auto; scrollbar-width: none; }
+  .filters span { min-height: 44px; padding: 0 11px; font-size: 13.5px; display: inline-flex; align-items: center; flex: none; }
+  .search { min-height: 44px; padding: 0 12px; }
+  .search input { min-height: 44px; }
+  .search kbd { display: none; }
+
+  /* a chat */
+  .convo-head { padding: 4px 8px 8px 16px; min-height: 56px; gap: 10px; }
+  .convo-head > div:not(.right):not(.cluster):not(.av) { min-width: 0; flex: 1; }
+  .convo-head h3, .convo-head .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .convo-head .right { flex: none; gap: 0; }
+  /* both are rows of the chat's Info, one tap away */
+  .convo-head .right > [aria-label="Board"], .convo-head .right > [aria-label="Memory"] { display: none; }
+  .now { padding: 8px 12px; overflow-x: auto; scrollbar-width: none; }
+  .now-pill { min-height: 44px; flex: none; }
+  .thread { padding: 12px 12px 8px; }
+  .m { max-width: 94%; }
+  .bub { max-width: 100%; min-width: 0; }
+  .composer { margin: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
+  .composer .round, .composer .round.plus { width: 44px; height: 44px; }
+  .start-idea { min-height: 44px; }
+  .suggest { padding: 4px 12px 0; }
+  .todo .who:not(.small) { flex: none; }
+  .main.solo > .convo > .convo-head { flex-wrap: wrap; }
+  .main.solo > .convo > .convo-head > .right { width: 100%; margin-left: 0; flex-wrap: wrap; gap: 8px; }
+  .group .it { flex-wrap: wrap; }
+  .group .it > .grow { flex: 1 1 160px; }
+  .group .it > .right { flex-wrap: wrap; max-width: 100%; }
+  .convo.add-agent > .col { padding: 20px 16px !important; }
+  .found-agents { grid-template-columns: minmax(0, 1fr) !important; }
+  .convo.add-agent .row:has(> h2) { flex-wrap: wrap; }
+  .convo.add-agent :has(> .stylepick) { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)) !important; }
+
+  /* the sign-in page */
+  .center-card { grid-template-columns: minmax(0, 1fr); min-height: 100dvh; }
+  .center-card > :first-child { padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom)) !important; min-height: 100dvh !important; }
+  .center-card h1 { font-size: 36px !important; }
+
+  /* windows: over the whole width, and a sheet stays above the keyboard */
+  .overlay { padding: 10px; bottom: auto; height: var(--seen, 100dvh); }
+  .modal { width: 100% !important; max-height: calc(var(--seen, 100dvh) - 20px); }
+  .modal-h { padding: 12px 8px 12px 16px; }
+  .modal-b { padding: 14px 16px; }
+  .modal-f { padding: 10px 16px; flex-wrap: wrap; }
+  .toast { max-width: calc(100vw - 32px); }
+
+  .board-screen { height: auto; min-height: 0; }
+  .board-top { padding: calc(12px + env(safe-area-inset-top)) 16px 8px; }
+  .overlay:has(.board-sheet) { padding: 0; place-items: end stretch; }
+  .overlay:has(.board-sheet) .modal { border-radius: 18px 18px 0 0; max-height: calc(var(--seen, 100dvh) * .88); }
+
+  /* an open card: the whole screen */
+  .overlay:has(> .modal > .modal-b > .bt) { padding: 0; place-items: stretch; }
+  .overlay:has(> .modal > .modal-b > .bt) > .modal { height: 100%; max-height: none; border-radius: 0; }
+  .overlay:has(> .modal > .modal-b > .bt) > .modal > .modal-h { padding-top: calc(8px + env(safe-area-inset-top)); }
+  .overlay:has(> .modal > .modal-b > .bt) > .modal > .modal-b { flex: 1; }
+  .overlay:has(.board-sheet) .modal-f, .overlay:has(> .modal > .modal-b > .bt) > .modal > .modal-f { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .bt { font-size: 15px; }
+  .bt select.bt-select { height: 44px; }
+  .bt-facts dd, .bt-facts dd > * { overflow-wrap: anywhere; }
+}
+
+/* ================= the board on a phone and a tablet: tabs, and one column over the full width ================= */
+@media (max-width: 1023px) {
+  .board-top { padding: 14px 20px 8px; border-bottom: 0; gap: 8px; flex-wrap: nowrap; }
+  .board-top h2 { margin-right: auto; }
+  .board-filter-btn, .board-all { margin-left: 0; }
+  .board-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 0 12px 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .board-tabs button { min-width: 0; min-height: 52px; border-radius: 12px; display: grid; place-content: center; justify-items: center; gap: 1px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+  .board-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .board-tab-n { font-size: 16px; font-weight: 700; }
+  .board-tabs [data-tab="needs_you"] .board-tab-n { color: var(--waiting); }
+  .board-cols { display: flex; gap: 0; padding: 0; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .board-cols .board-col { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; background: var(--bg); border-radius: 0; }
+  .board-col-h { min-height: 0; padding: 0 12px; }
+  .board-col-h > :is(.board-dot, b, .board-count) { display: none; }
+  .board-col-h > button { margin: 8px 0 0 auto; }
+  .board-col-h .board-window { height: 44px; padding: 0 12px; font-size: 14px; }
+  .board-col-h .board-add { width: 44px; height: 44px; }
+  /* two side by side on a tablet, one on a phone */
+  .board-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 8px; padding: 10px 12px 20px; }
+  .board-none { grid-column: 1 / -1; }
+  /* a short card: its title, its state, and one line with the agent and the chat */
+  .board-card { gap: 6px; padding: 10px 12px; font-size: 15px; }
+  .board-card > :is(.board-who, .board-foot, .board-answered) { display: none; }
+  .board-card .board-progress { padding: 2px 8px; }
+  .board-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--ink-3); }
+  .board-line > .board-name { flex: 0 1 auto; color: var(--ink-2); }
+  .board-line-chat { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .board-line > .board-name + .board-line-chat::before { content: "\00b7"; margin-right: 6px; }
+  .board-line > :last-child:not(.board-line-chat, .board-name) { margin-left: auto; flex: none; }
+}
+@media (max-width: 760px) {
+  /* "Show everything" as its x, beside the filters and the archived tasks */
+  .board-all { width: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+}
+@media (max-width: 760px) { .board-cards { grid-template-columns: minmax(0, 1fr); } }
+/* the archived tasks stand beside the title, so they never get a row of their own */
+@media (min-width: 1024px) { .board-top > .board-filters { order: 1; } }

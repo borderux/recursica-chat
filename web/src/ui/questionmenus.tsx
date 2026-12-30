@@ -6,36 +6,28 @@
 //   picked is listed with its reason, and takes focus, so the reason is read;
 // - the choices are buttons, not radio buttons: with those, moving through a list with the arrows would
 //   pick, and so answer. Here the arrows move, Enter or Space picks, and Escape closes;
-// - then the choices outside the menus as buttons, and the person's own words where the question takes them.
-// Answered, the choice taken with its menu's name, and who took it.
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+// - then the choices outside the menus as buttons. The text field and the answered line are the card's
+//   (ui/questioncard.tsx).
+import { useId, useState, type KeyboardEvent } from "react";
 import type { TaskComment } from "../api.ts";
-import { choiceText, menusOf, type Choice } from "../questionmenus.ts";
+import { menusOf, type Choice } from "../questionmenus.ts";
+import { buttonChoices } from "../answerfield.ts";
 import "../questionmenus.css";
 
 interface Props {
   q: TaskComment;
   live: boolean;
   busy: boolean;
-  /** Who answered, and when. */
-  by?: ReactNode;
+  /** The choice the card's text field stands for now, after a click on its button. */
+  turned: string;
   onChoose: (choice: string) => void;
-  onOwn: (text: string) => void;
 }
 
-export function QuestionMenus({ q, live, busy, by, onChoose, onOwn }: Props) {
+export function QuestionMenus({ q, live, busy, turned, onChoose }: Props) {
   const id = useId();
   const [open, setOpen] = useState("");
-  const [own, setOwn] = useState("");
-  const { menus, buttons } = menusOf(q);
-  if (q.answer) {
-    const taken = q.choices?.find((c) => c.value === q.answer!.choice);
-    return (
-      <div className="q-taken" data-option={q.answer.choice}>
-        {q.answer.choice === "own" ? <p className="q-own-text">{q.answer.text}</p> : <b>{taken ? choiceText(taken) : q.answer.choice}</b>} {by}
-      </div>
-    );
-  }
+  const { menus, buttons: all } = menusOf(q);
+  const buttons = all.filter((c) => buttonChoices(q).includes(c));
   const pick = (c: Choice, opener: Element | null) => {
     if (c.unavailable || busy) return;
     setOpen("");
@@ -108,29 +100,11 @@ export function QuestionMenus({ q, live, busy, by, onChoose, onOwn }: Props) {
       {live && buttons.length > 0 && (
         <div className="q-quick" role="group" aria-label="Your answer">
           {buttons.map((c) => (
-            <button key={c.value} type="button" className={c.ends ? "btn sm q-way-out" : c.small ? "btn sm" : "btn"} data-choice={c.value} disabled={busy} title={c.description} onClick={() => onChoose(c.value)}>
+            <button key={c.value} type="button" className={c.ends ? "btn sm q-way-out" : c.small ? "btn sm" : "btn"} data-choice={c.value} disabled={busy} aria-pressed={c.note ? turned === c.value : undefined} title={c.description} onClick={() => onChoose(c.value)}>
               {c.label}
             </button>
           ))}
         </div>
-      )}
-      {live && q.ownAnswer && (
-        <form
-          className="q-own q-menu-own"
-          data-option="own"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (own.trim()) onOwn(own.trim());
-          }}
-        >
-          <label className="small" htmlFor={`${id}-own`}>
-            Or say it in your own words
-          </label>
-          <textarea id={`${id}-own`} className="input" rows={2} value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.currentTarget.form?.requestSubmit()} />
-          <button className="btn sm" disabled={!own.trim() || busy}>
-            Answer
-          </button>
-        </form>
       )}
     </div>
   );

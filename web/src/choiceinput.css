@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The list or the text field a choice opens on its question's card (ui/choiceinput.tsx). */
+.q-more { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.q-more > .input, .q-more-list { width: 100%; }
+/* about six items, and half of the next one, so that it shows there are more */
+.q-more-list { max-height: 270px; }
+.q-more-list:empty, .q-more [role="status"]:empty { display: none; }
+.q-more .wr-refused { margin: 0; }
+.q-more .input[aria-invalid="true"], .q-more-list[aria-invalid="true"] { border-color: var(--blocked); }
+@media (max-width: 600px) {
+  .q-more .input, .q-more .btn { min-height: 44px; }
+  .q-more .btn { font-size: 15px; }
+}

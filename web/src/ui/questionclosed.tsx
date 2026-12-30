@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A question nobody answered in time (../questionclosed.ts), on its card and in the chat: its choices, to
 // read and not to pick, the one its agent took marked, and one line that says nobody answered. The same for
-// every kind of question: a table of options, a row of buttons, a dropdown or small menus.
+// every kind of question: a table of options, a row of buttons, a dropdown or small menus. `short`, in the
+// chat: only one line, as for an answered question.
 import type { TaskComment } from "../api.ts";
-import { CLOSED_ROWS, closedWords } from "../questionclosed.ts";
+import { CLOSED_ROWS, closedLine, closedWords } from "../questionclosed.ts";
 import { choiceText } from "../questionmenus.ts";
 
-export function ClosedQuestion({ q }: { q: TaskComment }) {
+export function ClosedQuestion({ q, short = false }: { q: TaskComment; short?: boolean }) {
+  if (short)
+    return (
+      <p className="q-said" role="status" data-closed-question={q.id} data-closed-words>
+        {closedLine(q)}
+      </p>
+    );
   const all = q.choices ?? [];
   const taken = q.closed?.choice;
   const long = all.length > CLOSED_ROWS;

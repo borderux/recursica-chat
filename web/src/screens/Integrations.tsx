@@ -1347,21 +1347,25 @@ export function ToolLog() {
               const a = agent(c.agentId);
               return (
                 <tr key={c.id} className="click" onClick={() => setOpen(c)}>
-                  <td className="num">
+                  <td className="num" data-name="Time">
                     {dayLabel(c.ts)}
                   </td>
-                  <td>
-                    <AgentAv a={a} size={28} dot={false} /> {a?.name ?? "agent"}
+                  <td data-name="Agent">
+                    <span>
+                      <AgentAv a={a} size={28} dot={false} /> {a?.name ?? "agent"}
+                    </span>
                   </td>
-                  <td>
-                    <code className="tool">{c.tool}</code> <span className="args">{argsSummary(c.args)}</span>
+                  <td data-name="Tool">
+                    <span>
+                      <code className="tool">{c.tool}</code> <span className="args">{argsSummary(c.args)}</span>
+                    </span>
                   </td>
-                  <td>{c.asIdentity || <span className="muted">-</span>}</td>
-                  <td>{approvalCell(c)}</td>
-                  <td>
+                  <td data-name="As">{c.asIdentity || <span className="muted">-</span>}</td>
+                  <td data-name="Approval">{approvalCell(c)}</td>
+                  <td data-name="Result">
                     <span className={`status ${statusCls(c.status)}`}>{c.status === "ok" ? "OK" : cap(c.status)}</span>
                   </td>
-                  <td className="num">{c.costMicros ? dollars(c.costMicros) : "-"}</td>
+                  <td className="num" data-name="Cost">{c.costMicros ? dollars(c.costMicros) : "-"}</td>
                 </tr>
               );
             })}

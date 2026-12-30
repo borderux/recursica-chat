@@ -99,12 +99,54 @@ after(async () => {
   await h?.close();
 });
 
+const badge = () => page.evaluate(() => document.querySelector('.rail a[aria-label="Board"] .badge')?.textContent ?? "");
+
+test("the rail: the Board icon carries the number of cards in Needs input, live; Needs input and Tasks have no icon", async () => {
+  await waitFor(async () => (await badge()) === "2" || null, "two cards wait", 10_000, 100);
+  assert.equal(await page.$('.rail a[aria-label="Needs input"], .rail a[aria-label="Tasks"]'), null);
+  assert.match((await page.$eval('.rail a[aria-label="Board"]', (a) => a.getAttribute("title"))) ?? "", /^Board: 2 waiting under Needs input$/);
+  h.app.svc.updateTask(ids.budget, { status: "working" });
+  await waitFor(async () => (await badge()) === "1" || null, "one left the column", 10_000, 100);
+  h.app.svc.updateTask(ids.budget, { status: "needs_you" });
+  await waitFor(async () => (await badge()) === "2" || null, "and back", 10_000, 100);
+});
+
+test("old addresses lead on: /needs and /tasks to the whole board, a chat's tasks to its part, a task to its card", async () => {
+  const at = async (from: string, to: string) => {
+    await page.goto(`${h.url}${from}`, { waitUntil: "networkidle0" });
+    await waitFor(() => page.url() === `${h.url}${to}`, `${from} leads to ${to}`);
+    await page.waitForSelector("[data-col]");
+    assert.equal(await page.evaluate(() => document.querySelector(".rail a.on")?.getAttribute("aria-label")), "Board", from);
+  };
+  await at("/needs", "/board");
+  await at("/needs/ap_missing", "/board");
+  await at("/tasks", "/board");
+  assert.equal(await page.$$eval("[data-col]", (l) => l.length), 4, "no filter: every column");
+  await at(`/tasks/${ids.launch}`, `/board?chat=${ids.launch}`);
+  await waitFor(async () => (await columnOf(page, ids.hero)) !== "" && (await columnOf(page, ids.summary)) === "", "that chat's cards alone");
+  await at(`/tasks/${ids.hero}`, `/board?task=${ids.hero}`);
+  await page.waitForSelector("[role=dialog]");
+  // from a chat: the button in its head, then Back is the chat again
+  await page.goto(`${h.url}/chats/${ids.launch}`, { waitUntil: "networkidle0" });
+  await (await page.waitForSelector('.main button[aria-label="Board"]'))!.click();
+  await waitFor(() => page.url() === `${h.url}/board?chat=${ids.launch}`, "the chat's part of the board");
+  await page.goBack({ waitUntil: "networkidle0" });
+  await waitFor(() => page.url().startsWith(`${h.url}/chats/${ids.launch}`), "back in the chat");
+  // a task found by the search opens its card
+  await page.goto(`${h.url}/search?q=hero`, { waitUntil: "networkidle0" });
+  const [row] = await page.$$("xpath/.//li[contains(., 'Pick the hero image')]");
+  assert.ok(row, "the search finds the task");
+  await row.click();
+  await waitFor(() => page.url() === `${h.url}/board?chat=${ids.launch}&task=${ids.hero}`, "its card, over its chat's part of the board");
+  await page.goto(`${h.url}/chats`, { waitUntil: "networkidle0" });
+});
+
 test("the board shows every chat's tasks in four columns, from the rail", async () => {
   await page.click('a[aria-label="Board"]');
   await page.waitForSelector("[data-col=done] [data-task]");
   await waitText(page, /Launch plan[\s\S]*Release notes|Release notes[\s\S]*Launch plan/, "plan titles on the cards");
   const t = await text(page);
-  for (const label of ["To do", "Needs you", "In progress", "Done"]) assert.ok(t.includes(label), label);
+  for (const label of ["To do", "Needs input", "In progress", "Done"]) assert.ok(t.includes(label), label);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-col]")].map((c) => c.getAttribute("data-col"))), ["todo", "needs_you", "progress", "done"], "Needs you between To do and In progress");
   assert.equal(await columnOf(page, ids.hero), "needs_you");
   assert.equal(await columnOf(page, ids.publish), "todo");
@@ -234,7 +276,7 @@ test("clicking a card opens its task over the board, not its chat (more in board
   await closeWindow();
 });
 
-test("phone: the columns scroll sideways, and the filters sit in a sheet", async () => {
+test("phone: one column under tabs, short cards, and the filters in a sheet", async () => {
   // put the board back as it was seeded, for the screenshots
   h.app.svc.updateTask(ids.hero, { status: "needs_you" });
   h.app.db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(Date.now() - 63 * 60_000, ids.hero);
@@ -246,7 +288,21 @@ test("phone: the columns scroll sideways, and the filters sit in a sheet", async
     return { page: document.documentElement.scrollWidth, view: window.innerWidth, inner: cols.scrollWidth, box: cols.clientWidth };
   });
   assert.ok(m.page <= m.view, `no sideways page scroll (${m.page} > ${m.view})`);
-  assert.ok(m.inner > m.box, "the board scrolls sideways itself");
+  assert.ok(m.inner > m.box, "the columns stand side by side, to swipe");
+  const tab = () => page.$eval('.board-tabs [aria-pressed="true"]', (e) => e.getAttribute("data-tab"));
+  const seen = () => page.evaluate(() => [...document.querySelectorAll("[data-col]")].filter((e) => Math.abs(e.getBoundingClientRect().left) < 2 && Math.abs(e.getBoundingClientRect().width - window.innerWidth) < 2).map((e) => e.getAttribute("data-col")));
+  assert.equal(await tab(), "needs_you", "a card waits, so it opens there");
+  assert.deepEqual(await seen(), ["needs_you"], "one column, over the full width");
+  assert.equal(await page.$eval('.board-tabs [data-tab="needs_you"] .board-tab-n', (e) => e.textContent), String(await page.$$eval("[data-col=needs_you] [data-task]", (l) => l.length)), "its count");
+  const words = await page.$eval(`[data-task="${ids.hero}"]`, (e) => (e as HTMLElement).innerText);
+  assert.match(words, /Designer/);
+  assert.doesNotMatch(words, /Task list|Goal|Assignee|Updated/, "those stand in the open card");
+  await page.tap('.board-tabs [data-tab="progress"]');
+  await waitFor(async () => (await seen())[0] === "progress" && (await tab()) === "progress", "a tap goes to it", 5000, 100);
+  await page.$eval(".board-cols", (e) => e.scrollTo({ left: e.scrollLeft + window.innerWidth, behavior: "instant" }));
+  await waitFor(async () => (await tab()) === "done", "swiping moves the tab", 5000, 100);
+  const low = await page.$$eval(".board-top button, .board-tabs button, .rail a, .rail button, .board-col button", (l) => l.filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 44).map((e) => (e as HTMLElement).innerText || e.getAttribute("aria-label")));
+  assert.deepEqual(low, [], "big enough for a thumb");
   await shot("phone");
   const btn = await page.waitForSelector(".board-filter-btn", { visible: true });
   await btn!.click();
@@ -257,4 +313,20 @@ test("phone: the columns scroll sideways, and the filters sit in a sheet", async
   const [done] = await page.$$("xpath/.//div[contains(@class,'modal-f')]//button[contains(., 'Done')]");
   await done.click();
   await waitText(page, /Filters \(1\)/, "the button counts the filter");
+});
+
+test("tablet: the same tabs, with the cards two side by side; from 1024 pixels on, four columns", async () => {
+  await page.setViewport({ width: 768, height: 1024, isMobile: true, hasTouch: true });
+  await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
+  await page.waitForSelector('.board-tabs [data-tab="todo"]');
+  await page.tap('.board-tabs [data-tab="todo"]');
+  await waitFor(() => page.$eval('.board-tabs [data-tab="todo"]', (e) => e.getAttribute("aria-pressed") === "true"), "To do", 5000, 100);
+  const tops = await page.$$eval("[data-col=todo] [data-task]", (l) => l.map((e) => Math.round(e.getBoundingClientRect().top)));
+  assert.ok(tops.length > 1 && tops[0] === tops[1], `two side by side: ${tops}`);
+  await page.setViewport({ width: 1024, height: 768 });
+  await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-col=done] [data-task]");
+  assert.equal(await page.$(".board-tabs"), null);
+  const rights = await page.$$eval("[data-col]", (l) => l.map((e) => e.getBoundingClientRect().right));
+  assert.ok(rights.length === 4 && rights.every((r) => r <= 1024), `all four fit: ${rights}`);
 });

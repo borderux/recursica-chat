@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx tsc -p server --noEmit
       - run: npm test
       - run: npm run build
@@ -46,12 +46,36 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx tsc -p web --noEmit
       - run: npm run build
-      - run: node --test --test-concurrency=1 e2e/question-once.e2e.ts e2e/question-menus.e2e.ts e2e/question-closed.e2e.ts
+      - run: node --test --test-concurrency=1 e2e/question-once.e2e.ts e2e/question-menus.e2e.ts e2e/question-closed.e2e.ts e2e/question-one-card.e2e.ts e2e/answered-once.e2e.ts e2e/design-files.e2e.ts
         env:
           CHROME_PATH: /usr/bin/google-chrome
+          QUESTION_CARD_PNG: ${{ runner.temp }}/question-card.png
+      # a question in the chat before and after its answer, with made-up data, to look at
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: question-card
+          path: ${{ runner.temp }}/question-card.png
+          if-no-files-found: warn
+          retention-days: 7
+      - run: node --test --test-concurrency=1 e2e/message-buttons.e2e.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - run: node --test --test-concurrency=1 e2e/choice-inputs.e2e.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          CHOICE_INPUTS_PNG: ${{ runner.temp }}/choice-inputs.png
+      # a card's list and its text field, with made-up words, to look at
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: choice-inputs
+          path: ${{ runner.temp }}/choice-inputs.png
+          if-no-files-found: warn
+          retention-days: 7
 
   browser:
     runs-on: ubuntu-latest
@@ -64,6 +88,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: node --test --test-concurrency=1 e2e/added-agent.e2e.ts e2e/agent-page.e2e.ts e2e/board-task.e2e.ts e2e/board.e2e.ts e2e/task-comments.e2e.ts e2e/task-questions.e2e.ts
+      - run: node --test --test-concurrency=1 e2e/added-agent.e2e.ts e2e/agent-page.e2e.ts e2e/board-task.e2e.ts e2e/board.e2e.ts e2e/task-comments.e2e.ts e2e/task-questions.e2e.ts e2e/widths.e2e.ts

@@ -338,7 +338,7 @@ export const dollars = (micros: number) => `$${(micros / 1e6).toFixed(micros > 0
 export const AUTONOMY: [Agent["autonomy"], string][] = [
   ["ask", "Asks first"],
   ["act", "Does it, then tells me"],
-  ["auto", "Fully on its own"],
+  // "auto", fully on its own, is off: the server refuses it (off.ts)
 ];
 export const ENGINE_TONE: Record<string, { bg: string; fg: string; l: string }> = {
   hermes: { bg: "#EDE6FF", fg: "#5B3FC4", l: "H" },

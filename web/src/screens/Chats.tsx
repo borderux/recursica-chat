@@ -9,27 +9,30 @@ import { CardInChat, useCardLinks } from "../ui/cardinchat.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
 import { plainTimes } from "../localtime.ts";
 import { CallPreview, previewOf } from "../ui/toolpreview.tsx";
-import { progressLine, showsWorking } from "../taskprogress.ts";
 import { WithTimes } from "../ui/localtime.tsx";
-import { agentRunNote, personMoves } from "../taskrules.ts";
 import { allFilled, fillStarter, mentionsAttachment, placeholdersIn, previewParts, startersFor } from "../agentstarters.ts";
 import { addFiles, leftOutNotice } from "../attachlimit.ts";
 import { draftKey, useDraft } from "../keptdrafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
+import { MessageButtons } from "../ui/messagebuttons.tsx";
 import { answered } from "../agentvoice.ts";
 import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
-import { askedLater } from "../questionsaid.ts";
+import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
+import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
+import { isPhone, usePhone } from "../phone.ts";
+import { PlanCard } from "../ui/plancard.tsx";
+import { askedLater, questionLists } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
 import { MentionedAgents } from "../ui/mention.tsx";
 import { NotInChatNote } from "../ui/notinchat.tsx";
 import { AddAgent, useAddsInChat } from "../ui/addagent.tsx";
-import { PLAN_WORD, planWord } from "../planword.ts";
+import { PLAN_WORD } from "../planword.ts";
 import {
   AgentAv,
   Cluster,
@@ -47,7 +50,6 @@ import {
   statusLabel,
   tintVars,
   vis,
-  WorkingMark,
   withMentions,
 } from "../ui/ui.tsx";
 
@@ -179,9 +181,10 @@ export function ChatList({ active }: { active?: string }) {
 export function ChatsScreen({ chatId, info, task }: { chatId?: string; info?: boolean; task?: string }) {
   const { chats, go } = useStore();
   const cardLinks = useCardLinks(chatId); // a card opens over the chat (ui/cardinchat.tsx)
+  const phone = usePhone(); // a phone shows the list first
   useEffect(() => {
-    if (!chatId && chats.length) go(`/chats/${chats[0].id}`, true);
-  }, [chatId, chats, go]);
+    if (!chatId && chats.length && !phone) go(`/chats/${chats[0].id}`, true);
+  }, [chatId, chats, go, phone]);
   return (
     <div className={"main" + (info && chatId ? " drawer" : "")} onClickCapture={cardLinks}>
       <ChatList active={chatId} />
@@ -513,7 +516,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
               }}
             />
             <WatchButton chatId={chat.id} agents={agentsHere} />
-            <button className="btn icon ghost" aria-label="Tasks" title="Tasks" onClick={() => go(`/tasks/${chatId}`)}>
+            <button className="btn icon ghost" aria-label="Board" title="This chat's tasks on the board" onClick={() => go(boardOf(chatId))}>
               <Icon n="board" />
             </button>
             <button className="btn icon ghost" aria-label="Memory" title="Memory" onClick={() => go(`/memory?f=chat&id=${chatId}`)}>
@@ -525,7 +528,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
           </div>
         </div>
         {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} chatId={chat.id} />}
-        {dmAgent && ["working", "waiting", "blocked"].includes(vis(dmAgent.status)) && <NowStrip agents={[dmAgent]} chatId={chat.id} />}
+        {dmAgent && <NowStrip agents={[dmAgent]} chatId={chat.id} onlyNews />}
         <div className="thread" ref={threadRef} onScroll={onScroll}>
           {more && (
             <button className="btn sm ghost" style={{ alignSelf: "center" }} onClick={loadEarlier}>
@@ -586,23 +589,30 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   );
 }
 
-function NowStrip({ agents: raw, chatId }: { agents: Agent[]; chatId: string }) {
+/** `onlyNews`: nothing for an agent that is just ready, as in a direct chat, whose head says that. */
+function NowStrip({ agents: raw, chatId, onlyNews }: { agents: Agent[]; chatId: string; onlyNews?: boolean }) {
   const { go, pending } = useStore();
+  const waiting = useAgentsWaiting(chatId);
+  // an agent that is free but has a card in Needs you waits for an answer: it isn't "ready" (waitingforyou.ts)
+  const waits = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) ? waiting.get(a.id) : undefined);
   // a gateway approval doesn't change the agent's state, so look at what's pending too
   const agents = raw.map((a) =>
     pending.some((p) => p.agentId === a.id) && a.status.state !== "waiting_approval" ? { ...a, status: { ...a.status, state: "waiting_approval" as const } } : a,
   );
   const order = { working: 0, waiting: 1, blocked: 2, idle: 3, sleeping: 4 };
-  const list = [...agents].sort((a, b) => order[vis(a.status)] - order[vis(b.status)]);
+  const rank = (a: Agent) => (waits(a) ? order.waiting : order[vis(a.status)]);
+  const list = [...agents].sort((a, b) => rank(a) - rank(b)).filter((a) => !onlyNews || rank(a) <= order.blocked);
+  if (!list.length) return null;
   return (
     <div className="now">
       <span className="muted">Now</span>
       {list.map((a) => {
-        const v = vis(a.status);
-        const detail =
+        const w = waits(a);
+        const v = w ? "waiting" : vis(a.status);
+        const detail = w ? w.says :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
         return (
-          <span key={a.id} className="now-pill" onClick={() => go(v === "waiting" ? "/needs" : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
+          <span key={a.id} className="now-pill" onClick={() => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
             <AgentAv a={a} size={30} dot={false} />
             <b title={jobTip(a)}>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
@@ -622,12 +632,13 @@ const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "ser
 function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approvals: Record<string, Approval> }) {
   const { me } = useStore();
   const later = askedLater(msgs);
+  const lists = questionLists(msgs); // the plans that are only a question: its card is in the chat already
   const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
   const adds = useAddsInChat(chat.id, msgs); // the agent a stopped task needs, and the button that adds it (ui/addagent.tsx)
   const out: ReactNode[] = [];
   // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
   const divided = (i: number) => !msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString();
-  const voices = msgs.map((m) => voice(m));
+  const voices = msgs.map((m) => (lists.has(m.id) ? null : voice(m)));
   const runs = bubbleRuns(
     msgs.map((m, i) => ({
       shown: voices[i] === null ? "hidden" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
@@ -690,6 +701,7 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
         {showName && <span className="name">{name}</span>}
         {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} bubble={content} rows={<AnswerRows m={m} />} /> : content}
         {!q && a && m.authorType === "agent" && <AnswerRows m={m} />}
+        {!q && a && <MessageButtons m={m} />}
         <FileChips files={m.meta?.files} />
         <RemovedFiles files={m.meta?.removedFiles} />
         {mine && <NotInChatNote m={m} />}
@@ -776,63 +788,6 @@ export function TaskBox({ t, onToggle }: { t: Pick<Task, "status">; onToggle?: (
       {t.status === "done" && <Icon n="check" />}
       {t.status === "cancelled" && <Icon n="x" />}
     </span>
-  );
-}
-
-function PlanCard({ m }: { m: Message }) {
-  const { agent, user, fail, go } = useStore();
-  const steps: Task[] = m.meta.steps ?? [];
-  const done = steps.filter((s) => s.status === "done").length;
-  const toggle = (t: Task) => api.patch(`/api/tasks/${t.id}`, { status: t.status === "done" ? "todo" : "done" }).catch(fail);
-  const planId: string = m.meta.planId ?? "";
-  const archived = steps.length > 0 && steps.every((s) => s.archivedAt);
-  const archive = (restore: boolean) => api.post(`/api/plans/${planId}/${restore ? "restore" : "archive"}`, {}).catch(fail);
-  return (
-    <div className="card">
-      <div className="card-h">
-        {m.body || PLAN_WORD}
-        <span className="muted">
-          {done} of {steps.length} done
-        </span>
-      </div>
-      <div className="card-b">
-        <ul className="todo">
-          {steps.map((t) => (
-            <li key={t.id}>
-              {personMoves(t) ? (
-                <TaskBox t={t} onToggle={() => toggle(t)} />
-              ) : (
-                <span title={agentRunNote(agent(t.assigneeId)?.name ?? "An agent")} aria-disabled="true">
-                  <TaskBox t={t} />
-                </span>
-              )}
-              <span className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>
-                {t.title}
-                {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>}
-              </span>
-              <span className="who">
-                {t.status === "needs_you" && <Icon n="lock" size="sm" className="muted" />}
-                {t.assigneeType === "agent" && <WorkingMark a={agent(t.assigneeId)} chatId={m.chatId} done={!showsWorking(t)} />}
-                {t.assigneeType === "agent" && <AgentAv a={agent(t.assigneeId)} size={28} dot={false} />}
-                {t.assigneeType === "user" && <UserAv u={user(t.assigneeId)} size={28} />}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="card-f">
-        <button className="btn sm ghost" onClick={() => go(`/tasks/${m.chatId}`)}>
-          Open tasks
-          <Icon n="right" size="sm" />
-        </button>
-        {planId && (
-          <button className="btn sm ghost" onClick={() => archive(archived)} title={archived ? `Bring the ${planWord}'s tasks back to the lists` : `Put the ${planWord}'s tasks away: they stay, under Archived`}>
-            <Icon n={archived ? "refresh" : "box"} size="sm" />
-            {archived ? `Restore ${planWord}` : `Archive ${planWord}`}
-          </button>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -946,7 +901,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
     api.post(`/api/chats/${chat.id}/warm`).catch(() => undefined);
   }, [chat.id]);
   useEffect(() => {
-    ta.current?.focus();
+    if (!isPhone()) ta.current?.focus(); // a phone would bring up its keyboard
     warmedAt.current = 0;
     warm();
   }, [chat.id, warm]);
@@ -1345,7 +1300,7 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
         </div>
         <div className="sect">In this chat</div>
         <div className="group">
-          <div className="it" style={{ cursor: "pointer" }} onClick={() => go(`/tasks/${chat.id}`)}>
+          <div className="it" style={{ cursor: "pointer" }} onClick={() => go(boardOf(chat.id))}>
             <span className="ic">
               <Icon n="board" />
             </span>

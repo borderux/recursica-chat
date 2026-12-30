@@ -224,6 +224,8 @@ export function ProfileScreen({ id }: { id: string }) {
     </button>
   );
   const engineDirty = draft.engine !== a.engine || draft.model !== a.model || draft.sandbox !== a.sandbox;
+  // "auto" from before is off (off.ts): the server treats such an agent as "act"
+  const autonomy = a.autonomy === "ask" ? "ask" : "act";
   // a managed agent's job, instructions, model, autonomy, sandbox and budget come from the repository: shown
   // as plain text, with one line that says so, never as controls that refuse a change. Its name is an
   // admin's to change, like any agent's, and the mention follows it (server/src/agentnames.ts)
@@ -354,14 +356,14 @@ export function ProfileScreen({ id }: { id: string }) {
           {locked ? (
             <div className="group">
               <div className="it" data-from-repo>
-                <b style={{ fontWeight: 600 }}>{AUTONOMY.find(([v]) => v === a.autonomy)?.[1] ?? a.autonomy}</b>
+                <b style={{ fontWeight: 600 }}>{AUTONOMY.find(([v]) => v === autonomy)?.[1]}</b>
               </div>
             </div>
           ) : (
-            <Seg full value={a.autonomy} options={AUTONOMY} onChange={(v) => canSet && patch({ autonomy: v }, "Updated")} />
+            <Seg full value={autonomy} options={AUTONOMY} onChange={(v) => canSet && patch({ autonomy: v }, "Updated")} />
           )}
           <div className="hint">
-            {a.autonomy === "ask" ? "Asks you before anything outside its own sandbox." : a.autonomy === "act" ? "Works inside its sandbox freely, asks before risky actions." : "Never asks inside its sandbox. Connected apps still follow their own rules."}
+            {autonomy === "ask" ? "Asks you before anything outside its own sandbox." : "Works inside its sandbox freely, asks before risky actions."}
           </div>
 
           <div className="sect">Engine and session</div>
@@ -581,7 +583,7 @@ function toLines(entries: ActivityEntry[]): Line[] {
   const toolIdx = new Map<string, number>();
   entries.forEach((e, i) => {
     const prev = out[out.length - 1];
-    if ((e.kind === "message" || e.kind === "thought") && prev && prev.kind === e.kind && e.ts - prev.ts < 15_000) {
+    if (e.kind === "message" && prev && prev.kind === e.kind && e.ts - prev.ts < 15_000) {
       prev.text += e.text;
       return;
     }
@@ -1052,7 +1054,7 @@ export function AddAgentScreen() {
   const groups = chats.filter((c) => c.kind === "group");
   return (
     <div className="main solo">
-      <div className="convo pane" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 400px" }}>
+      <div className="convo pane add-agent" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 400px" }}>
         <div style={{ padding: "34px 48px", maxWidth: 720 }} className="col">
           <div className="row">
             <h2 className="h2">Add an agent</h2>

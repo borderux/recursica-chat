@@ -8,6 +8,7 @@
 // A person is named by their name; their username only when they have none. The web app says the same
 // in web/src/answersentence.ts, and a test holds the two to one wording.
 import type { TaskComment } from "./taskcomments.ts";
+import { saidLine } from "./choiceinputs.ts";
 import { choiceText } from "./questionmenus.ts";
 import { joined } from "./questionpick.ts";
 
@@ -18,6 +19,8 @@ export interface AnswerParts {
   decided?: string;
   own?: boolean;
   text?: string;
+  /** Why it came out otherwise than chosen, once the agent said so (choiceinputs.ts). */
+  why?: string;
 }
 
 /** A question's line: its title, else the first line of its body without ** markers. */
@@ -51,6 +54,8 @@ export function answerParts(q: Pick<TaskComment, "title" | "body" | "choices" | 
   // picked from a dropdown, one or more: every label (questionpick.ts)
   if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);
+  // with what came from the card's list or field, the line says it (choiceinputs.ts)
+  if (c?.said && a.given) return { question: questionLine(q), label: saidLine(c.said, a.given), ...(c.why ? { why: c.why } : {}) };
   return { question: questionLine(q), label: c ? choiceText(c) : a.choice, decided: c?.decided };
 }
 
@@ -59,5 +64,5 @@ export function answeredLine(q: Pick<TaskComment, "title" | "body" | "choices" |
   const p = answerParts(q);
   if (!p) return "";
   const files = q.answer?.files?.length ? ` (${q.answer.files.map((f) => f.name).join(", ")})` : "";
-  return `${answeredLead(p, name)}${files}, ${when}.`;
+  return `${answeredLead(p, name)}${files}, ${when}.${p.why ? ` ${ended(p.why)}` : ""}`;
 }

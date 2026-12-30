@@ -5,6 +5,7 @@ import { api, type Agent, type Chat, type Task } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, Empty, Filters, Icon, UserAv, shortWhen } from "../ui/ui.tsx";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
+import { boardOf } from "../board.ts";
 
 interface Results {
   agents: Agent[];
@@ -85,7 +86,7 @@ export function SearchScreen({ q: initial }: { q: string }) {
           {r && show("agents") && r.agents.length > 0 && (
             <>
               <div className="sect">Agents</div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+              <div className="found-agents" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
                 {r.agents.map((a) => (
                   <div key={a.id} className="group row" style={{ padding: "12px 14px", gap: 10, cursor: "pointer" }} onClick={() => go(`/agents/${a.id}`)}>
                     <AgentAv a={agent(a.id) ?? a} size={40} />
@@ -155,10 +156,10 @@ export function SearchScreen({ q: initial }: { q: string }) {
                 {r.tasks.map((t, i) => {
                   const c = chat(t.chatId);
                   return (
-                    <li key={t.id} style={{ padding: "8px 0", borderTop: i ? "1px solid var(--line)" : undefined, cursor: "pointer" }} onClick={() => go(`/tasks/${t.chatId}`)}>
+                    <li key={t.id} style={{ padding: "8px 0", borderTop: i ? "1px solid var(--line)" : undefined, cursor: "pointer" }} onClick={() => go(boardOf(t.chatId, t.id))}>
                       <TaskBox t={t} />
                       <span className={t.status === "done" ? "done-t" : ""}>{hl(t.title, q)}</span>
-                      <span className="who small muted">{c ? chatTitle(c, agent) : ""}</span>
+                      <span className="who small muted"><span className="who-in">{c ? chatTitle(c, agent) : ""}</span></span>
                     </li>
                   );
                 })}

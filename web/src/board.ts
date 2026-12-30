@@ -17,12 +17,12 @@ export interface Column {
 }
 
 /**
- * 2.0's task states, in four columns: checking sits with working, cancelled with done. Needs you sits
+ * 2.0's task states, in four columns: checking sits with working, cancelled with done. Needs input sits
  * between To do and In progress, where a task waiting on a person stands in its work.
  */
 export const COLUMNS: Column[] = [
   { key: "todo", label: "To do", statuses: ["todo"], target: "todo" },
-  { key: "needs_you", label: "Needs you", statuses: ["needs_you"], target: "needs_you" },
+  { key: "needs_you", label: "Needs input", statuses: ["needs_you"], target: "needs_you" },
   { key: "progress", label: "In progress", statuses: ["working", "checking"], target: "working" },
   { key: "done", label: "Done", statuses: ["done", "cancelled"], target: "done" },
 ];
@@ -32,7 +32,7 @@ export const STATUS_LABELS: [Status, string][] = [
   ["todo", "To do"],
   ["working", "In progress"],
   ["checking", "Checking"],
-  ["needs_you", "Needs you"],
+  ["needs_you", "Needs input"],
   ["done", "Done"],
   ["cancelled", "Canceled"],
 ];
@@ -52,7 +52,7 @@ export interface BoardQuery {
   plan: string;
   /** a plan group's id: the tasks of its plans */
   group: string;
-  /** one column only, or "" for all four (the rail's Needs you icon opens the board at "needs_you") */
+  /** one column only, or "" for all four */
   column: ColumnKey | "";
   /** every done and cancelled task, not only the last 14 days */
   allDone: boolean;
@@ -74,8 +74,17 @@ export function readQuery(search: string): BoardQuery {
 /** The columns the board shows for these filters: all four, or the one chosen. */
 export const shownColumns = (q: Pick<BoardQuery, "column">) => (q.column ? COLUMNS.filter((c) => c.key === q.column) : COLUMNS);
 
-/** The board at Needs you only, every other filter off: where the rail's Needs you icon goes. */
-export const NEEDS_YOU_BOARD = boardUrl({ ...NO_FILTERS, column: "needs_you", allDone: false });
+/** The whole board, or one chat's part of it, with a card open (`task`) or none. */
+export const boardOf = (chat = "", task = "") => boardUrl({ ...NO_FILTERS, chat, allDone: false }, task);
+
+/**
+ * Where an address of the Tasks screen leads now that the board has its work: /tasks to the board,
+ * /tasks/<chat> to that chat's part, and a task's id, there or in ?task=, to its card.
+ */
+export function boardForTasks(id = "", task = ""): string {
+  if (id.startsWith("t_")) return boardOf("", id);
+  return boardOf(id, task);
+}
 
 /** The address part for these filters: empty ones and the default Done window stay out of it. */
 export function writeQuery(q: BoardQuery): string {
@@ -189,10 +198,10 @@ export const groupOfPlan = (groups: PlanGroupInfo[], planId: string) => (planId 
 export const groupOfTask = (groups: PlanGroupInfo[], t: Pick<Task, "planId" | "planGroupId">) =>
   groupOfPlan(groups, t.planId) ?? (t.planGroupId ? groups.find((g) => g.id === t.planGroupId) : undefined);
 
-/** What a card says its task is part of: its plan group, else its plan, else nothing (null). */
-export function cardPlan(t: Pick<Task, "planId" | "planGroupId">, groups: PlanGroupInfo[], plans: Record<string, string>): { label: string; name: string } | null {
+/** What a card says its task is part of: its plan group, else its plan, else nothing (null). A task that is only a question has no plan to name: it would say the question again. */
+export function cardPlan(t: Pick<Task, "planId" | "planGroupId" | "asks">, groups: PlanGroupInfo[], plans: Record<string, string>): { label: string; name: string } | null {
   const g = groupOfTask(groups, t);
   if (g?.name) return { label: PLAN_GROUP_WORD, name: g.name };
-  const plan = plans[t.planId];
+  const plan = t.asks ? "" : plans[t.planId];
   return plan ? { label: PLAN_WORD, name: plan } : null;
 }

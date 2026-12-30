@@ -16,12 +16,16 @@ import { AgentAv, Empty, Icon, Modal, WorkingMark, ago, dayLabel } from "../ui/u
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { COLUMNS, NO_FILTERS, PLAN_MENU_TEXT, boardUrl, cardAgent, cardPlan, filterCount, groupOfTask, planMenu, readQuery, readTask, shownColumns, writeQuery, type BoardQuery, type PlanGroupInfo, type PlanInfo, type Status } from "../board.ts";
 import { workOrder } from "../boardorder.ts";
-import { PlanMenu } from "../ui/planmenu.tsx";
+import { ArchivedTasksButton } from "../ui/archivedtasks.tsx";
+import { BoardTabs } from "../ui/boardtabs.tsx";
+import { useNarrow } from "../phone.ts";
+import { PlanMenu, PlanSelect } from "../ui/planmenu.tsx";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { CommentCount } from "../ui/taskcomments.tsx";
 import { AnsweredLine, QuestionMark, questionNeed } from "../ui/taskquestions.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
 import { StoppedMark, WaitingMark } from "../ui/stoppedbox.tsx";
+import { WhoAnswers } from "../ui/whoanswers.tsx";
 import { Assignee, TaskModal, Who } from "./BoardTask.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { WithTimes } from "../ui/localtime.tsx";
@@ -41,7 +45,10 @@ interface BoardData {
 
 export function BoardScreen({ search }: { search: string }) {
   const { go, fail } = useStore();
-  const q = readQuery(search);
+  // a phone and a tablet have the columns as tabs, so an address's column only says which one opens
+  const narrow = useNarrow();
+  const asked = readQuery(search);
+  const q = narrow ? { ...asked, column: "" as const } : asked;
   const qs = writeQuery(q);
   const taskId = readTask(search);
   const [data, setData] = useState<BoardData | null>(null);
@@ -133,6 +140,7 @@ export function BoardScreen({ search }: { search: string }) {
 
   const tasks = (data?.tasks ?? []).map((t) => (moving[t.id] ? { ...t, status: moving[t.id] } : t));
   const n = filterCount(q);
+  const cols = useRef<HTMLDivElement>(null);
   const opened = tasks.find((t) => t.id === taskId);
 
   return (
@@ -158,6 +166,7 @@ export function BoardScreen({ search }: { search: string }) {
           <Icon n="filter" size="sm" />
           Filters{n ? ` (${n})` : ""}
         </button>
+        <ArchivedTasksButton chatId={q.chat} />
       </div>
       {data && !data.tasks.length && !n && !data.doneHidden ? (
         <div className="big-empty board-empty">
@@ -168,7 +177,9 @@ export function BoardScreen({ search }: { search: string }) {
           </button>
         </div>
       ) : (
-        <div className={"board-cols" + (q.column ? " board-one" : "")} role="list" aria-label="Task board">
+        <>
+        <BoardTabs cols={cols} first={asked.column} ready={!!data} tabs={shownColumns(q).map((c) => ({ key: c.key, label: c.label, count: tasks.filter((t) => c.statuses.includes(t.status)).length }))} />
+        <div ref={cols} className={"board-cols" + (q.column ? " board-one" : "")} role="list" aria-label="Task board">
           {shownColumns(q).map((col) => {
             const list = workOrder(tasks.filter((t) => col.statuses.includes(t.status)), data?.planGroups ?? [], data?.planInfo ?? {});
             return (
@@ -194,12 +205,13 @@ export function BoardScreen({ search }: { search: string }) {
                   {list.map((t) => (
                     <Card key={t.id} t={t} part={cardPlan(t, data?.planGroups ?? [], data?.plans ?? {})} showChat={!q.chat} onOpen={() => openTask(t.id)} />
                   ))}
-                  {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : col.key === "needs_you" && q.column ? "Nothing needs you right now" : "Nothing here"}</div>}
+                  {!list.length && <div className="board-none small muted">{col.key === "done" && !q.allDone ? "Nothing done in the last 14 days" : col.key === "needs_you" && q.column ? "Nothing needs input right now" : "Nothing here"}</div>}
                 </div>
               </section>
             );
           })}
         </div>
+        </>
       )}
       {taskId && (
         <TaskModal
@@ -257,7 +269,7 @@ export function BoardScreen({ search }: { search: string }) {
 
 type FilterKey = "agent" | "chat" | "person" | "column";
 
-/** The filter menus: inline on a wide screen, stacked in the sheet on a phone. The last is the plan menu (ui/planmenu.tsx). */
+/** The filter menus: inline on a wide screen, stacked in the sheet on a phone and a tablet, without the columns, which are tabs there. The last is the plan menu (ui/planmenu.tsx). */
 function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: BoardData | null; onChange: (p: Partial<BoardQuery>) => void; labelled?: boolean }) {
   const { agent, chat, who } = useStore();
   const o = data?.options ?? { agents: [], chats: [], people: [], plans: [] };
@@ -276,7 +288,7 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
   const plans = planMenu(data?.planGroups ?? [], o.plans, data?.plans ?? {}, data?.planInfo ?? {}, (id) => agent(id)?.name ?? "An agent", dayLabel);
   return (
     <>
-      {menus.map(([k, label, all, opts]) => {
+      {menus.filter(([k]) => !labelled || k !== "column").map(([k, label, all, opts]) => {
         const v = q[k];
         // a value from an old link that no longer matches anything still shows, so it can be cleared
         const list: [string, string][] = v && !opts.some(([id]) => id === v) ? [...opts, [v, "Not on the board"]] : opts;
@@ -300,10 +312,10 @@ function FilterMenus({ q, data, onChange, labelled }: { q: BoardQuery; data: Boa
         );
       })}
       {labelled ? (
-        <div className="board-field">
+        <label className="board-field">
           <span>{PLAN_MENU_TEXT.label}</span>
-          <PlanMenu q={q} menu={plans} onChange={onChange} inline />
-        </div>
+          <PlanSelect q={q} menu={plans} onChange={onChange} />
+        </label>
       ) : (
         <PlanMenu q={q} menu={plans} onChange={onChange} />
       )}
@@ -323,8 +335,11 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
   // approval") would only say it again
   const need = questionNeed(t);
   const line = need || t.stopped ? "" : progressLine(t);
+  const asked = t.status === "needs_you" && !t.stopped ? t.openQuestion : null;
   // a question waiting on it: its title heads the card, so two cards that need people read apart
   const title = (t.status === "needs_you" && t.openQuestion?.title) || t.title;
+  // a question that was answered isn't canceled work, whatever its agent closed it with
+  const canceled = t.status === "cancelled" && !(t.asks && (t.finished?.how === "answered" || t.finished?.how === "approved"));
   return (
     <article
       className="board-card"
@@ -346,12 +361,12 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
         </span>
         <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{title}</b>
       </div>
-      {(t.status === "checking" || t.status === "cancelled" || (a && showsWorking(t)) || need || t.retrying?.waiting) && (
+      {(t.status === "checking" || canceled || (a && showsWorking(t)) || need || t.retrying?.waiting) && (
         <div className="board-marks">
           <WaitingMark t={t} name={a?.name ?? "the agent"} />
           <QuestionMark t={t} />
           {t.status === "checking" && <span className="status working">Checking</span>}
-          {t.status === "cancelled" && <span className="status off">Canceled</span>}
+          {canceled && <span className="status off">Canceled</span>}
           {t.assigneeType === "agent" && <WorkingMark a={a} chatId={t.chatId} done={!showsWorking(t)} />}
         </div>
       )}
@@ -396,13 +411,17 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
           </dd>
         ) : (
           <>
-            <dt>Assignee</dt>
-            <dd>
-              <Assignee t={t} />
-            </dd>
+            <dt>{asked ? "Who can answer" : "Assignee"}</dt>
+            <dd>{asked ? <WhoAnswers roles={asked.roles} /> : <Assignee t={t} />}</dd>
           </>
         )}
       </dl>
+      {/* a phone and a tablet: one line in place of the rows and the foot (phone.css) */}
+      <div className="board-line">
+        {a && <Who av={<AgentAv a={a} size={20} dot={false} />} name={a.name} />}
+        {props.showChat && <span className="board-line-chat">{c ? chatTitle(c, agent) : "A chat"}</span>}
+        <CommentCount t={t} />
+      </div>
       <div className="board-foot">
         <span className="small muted" title={`Updated ${friendlyTime(t.updatedAt, "time").title}`}>
           Updated {Date.now() - t.updatedAt < 60_000 ? "just now" : ago(t.updatedAt)}
