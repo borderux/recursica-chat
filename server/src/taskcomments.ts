@@ -96,7 +96,7 @@ import { sharedTaskComments } from "./sharedtables.ts";
 import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
-import { givenWith, parseChoiceInput, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
+import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
 import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
@@ -561,6 +561,38 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
 }
 
 /**
+ * Another line in the place of an answered card's first one, once the agent has done what it says
+ * (choiceinputs.ts). The caller has checked that the question's agent is the service's. Sends
+ * task_comment for the question alone, then task: nobody answered anything.
+ */
+function sayLater(app: App, taskId: string, questionId: string, raw: unknown): TaskComment {
+  const db = app.db;
+  const later = parseSaidLater(raw);
+  const q = db.prepare("SELECT choices FROM task_comments WHERE id = ?").get(questionId) as any;
+  const a = answerRowOf(db, questionId);
+  const given = storedGiven(a?.given);
+  const choices = storedChoices(q?.choices);
+  const c = choices?.find((x) => x.value === a?.choice);
+  if (!a || !given || !c?.said) throw new CommentRefusal(409, "This question has no answer from a list or a field");
+  if (c.said === later.said && c.why === later.why) return commentById(db, questionId);
+  c.said = later.said;
+  if (later.why) c.why = later.why;
+  else delete c.why;
+  const line = saidLine(later.said, given);
+  // the question's line and the answer's own are one: both or neither
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("UPDATE task_comments SET choices = ? WHERE id = ?").run(JSON.stringify(choices), questionId);
+    db.prepare("UPDATE task_comments SET body = ?, mentions = ? WHERE id = ?").run(line, commentMentions(db, mentions(line)), a.id);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return announce(app, taskId, questionId);
+}
+
+/**
  * The answer a person's comment (`commentId`) is the note for, or undefined: the task's latest question
  * is answered with a note choice, no question waits, and this is the first comment a person wrote after
  * that answer.
@@ -699,6 +731,19 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const choices = fieldOf(b, "choices");
       const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone") };
       return c.json({ comment: seen(asAsked(db, addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card))) }, 201);
+    });
+  });
+  // an answered card's line, once what it says is done, or isn't (choiceinputs.ts)
+  api.patch("/api/service/tasks/:id/comments/:cid", async (c) => {
+    const b = await jsonBody(c);
+    return answer(c, () => {
+      const s = me(c);
+      const t = serviceTask(s, c.req.param("id"));
+      table(db);
+      const q = db.prepare("SELECT id, author_type, author_id FROM task_comments WHERE id = ? AND task_id = ? AND deleted_at IS NULL").get(c.req.param("cid"), t.id) as any;
+      if (!q) throw new CommentRefusal(404, "no such comment");
+      if (q.author_type !== "agent" || !drivenAgents(db, s.id).some((x) => x.id === q.author_id)) throw new CommentRefusal(403, `${s.name} may change the line only on a question its own agents asked`);
+      return c.json({ comment: seen(asAsked(db, sayLater(app, t.id, q.id, b))) });
     });
   });
 }

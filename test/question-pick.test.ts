@@ -10,7 +10,7 @@ import { taskCommentTools } from "../server/src/taskcomments.ts";
 import * as server from "../server/src/questionpick.ts";
 import { answerParts, answeredLead } from "../web/src/answersentence.ts";
 import { answeredLine } from "../server/src/answersentence.ts";
-import { afterClick, canUse, dropdownWords, earlierAnswers, joined, pickedLabels } from "../web/src/questionpick.ts";
+import { afterClick, besides, canUse, dropdownWords, earlierAnswers, joined, listed, pickedLabels } from "../web/src/questionpick.ts";
 import { needsYouBox } from "../web/src/needsyou.ts";
 
 const CHOICES = [
@@ -201,3 +201,34 @@ test("what the dropdown picks and says", () => {
   for (const l of [[], ["A"], ["A", "B"], ["A", "B", "C"]]) assert.equal(joined(l), server.joined(l), "the server's words");
   assert.equal(joined(["A", "B", "C"]), "A, B and C");
 });
+
+test("the button's own words, and choices that stand beside the list: one click, alone", () =>
+  withApp(async (s) => {
+    assert.equal((await s.service("GET", "/api/service/features")).json.pickButtons, true);
+    const pick = { many: true, again: true, button: "Use it", beside: ["none"] };
+    const bad: [Record<string, unknown>, RegExp][] = [
+      [{ button: "" }, /pick\.button must be one line/],
+      [{ button: "x".repeat(81) }, /pick\.button must be one line/],
+      [{ beside: [] }, /pick\.beside must be/],
+      [{ beside: ["none", "none"] }, /each once/],
+      [{ beside: "none" }, /pick\.beside must be/],
+      [{ beside: ["s9"] }, /isn't one of the choices/],
+      [{ beside: ["s3"] }, /can't be unavailable/],
+      [{ beside: ["s1", "s2", "none"] }, /the list has no choice/],
+    ];
+    for (const [extra, why] of bad) {
+      const r = await s.ask({ pick: { ...pick, ...extra } });
+      assert.equal(r.status, 400, JSON.stringify(extra));
+      assert.match(r.json.error, why);
+    }
+    const q = (await s.ask({ pick })).json.comment;
+    assert.deepEqual(q.pick, pick);
+    assert.deepEqual(listed(q).map((c) => c.value), ["s1", "s2", "s3"]);
+    assert.deepEqual(besides(q).map((c) => c.value), ["none"]);
+    assert.deepEqual(besides({ ...q, pick: PICK } as any), [], "without it, every choice is in the list, as before");
+    const both = await s.answer(q.id, { choices: ["s1", "none"] });
+    assert.equal(both.status, 400);
+    assert.match(both.json.error, /"None" goes with no other choice/);
+    assert.equal((await s.answer(q.id, { choices: ["none"] })).status, 201);
+    assert.equal((await s.answer(q.id, { choices: ["s1", "s2"] })).status, 201, "and changed later, from the list");
+  }));

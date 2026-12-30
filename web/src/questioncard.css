@@ -30,6 +30,7 @@
 .cq .q-answered { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .cq .q-answered > .q-pick, .cq .q-answered > .q-title, .cq .q-answered > .q-body { flex: 1 1 100%; }
 .q-closed { margin: 0; }
+.q-why { display: block; margin-top: 2px; }
 .q-said-note { white-space: pre-wrap; }
 .q-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* the badge: its reason only in a tooltip, on hover, on focus or on a tap */

@@ -22,9 +22,9 @@ All notable changes to CircleChat are listed here. The format follows [Keep a Ch
 - **A task list in the chat** shows its open tasks first and the finished ones as one line, such as "2 done", that opens them. **Archive** is in the menu with the three dots.
 - **A task's window** has one way to close it, names its agent once, and shows a question with its answer once. **Archive** puts one task away, and **Archived tasks** at the top of the board brings it back.
 - **The rail has one place for work: the Board.** Its icon carries the number of cards under Needs input. The icons for Needs input and Tasks are gone, and their old addresses and links lead to the board, to one chat's part of it, or to the card.
-- **A list or a name right on the question's card.** A choice that needs one more thing, such as which project, opens a list or a short field under the buttons, and the line afterwards says it: "Added to Week plan, chosen by Person A". A question without words beside its buttons shows them in one row.
+- **A list or a name right on the question's card.** A choice that needs one more thing, such as which project, opens a list or a short field under the buttons, and the line afterwards says it: "Added to Week plan, chosen by Person A". A question without words beside its buttons shows them in one row. Once the agent has done it, or couldn't, it can put the true line there, with the reason.
 - **Buttons under an agent's message.** An agent can offer one or two things to do with its answer, such as "Save it", without asking a question. After a press, one line says what was chosen and by whom.
-- **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept.
+- **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept. The list's button can say what it does, and a choice such as "Use no project" can stand beside it.
 
 - **Leave a group:** in the group's details.
 - **You, in Settings:** change your own name, and sign out all your other devices.

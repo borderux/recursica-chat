@@ -4,7 +4,7 @@
 // and answers, and on the task's card and window once the answer moves it on.
 import type { AnswerFile, TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { answerParts, answeredLead, chosenLine, shortLead } from "../answersentence.ts";
+import { answerParts, answeredLead, chosenLine, ended, shortLead } from "../answersentence.ts";
 import { friendlyTime } from "../localtime.ts";
 import { LocalTime } from "./localtime.tsx";
 
@@ -28,7 +28,7 @@ export function AnswerSentence({ q, files = false, short = false }: { q: TaskCom
   return (
     <>
       {(short ? shortLead : answeredLead)(p, nameOf(a.by))}
-      {files && a.files?.length ? <FileLinks files={a.files} /> : null}, <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />.
+      {files && a.files?.length ? <FileLinks files={a.files} /> : null}, <LocalTime ms={a.at} iso={new Date(a.at).toISOString()} kind="time" />.{p.why ? ` ${ended(p.why)}` : ""}
     </>
   );
 }
@@ -39,9 +39,12 @@ export function ChosenLine({ q, href }: { q: TaskComment; href: string }) {
   const p = answerParts(q);
   if (!q.answer || !p) return null;
   return (
-    <a className="q-chosen" href={href} title={`Answered ${friendlyTime(q.answer.at, "time").title}`}>
-      {chosenLine(p, nameOf(q.answer.by))}
-    </a>
+    <>
+      <a className="q-chosen" href={href} title={`Answered ${friendlyTime(q.answer.at, "time").title}`}>
+        {chosenLine(p, nameOf(q.answer.by))}
+      </a>
+      {p.why && <span className="q-why">{ended(p.why)}</span>}
+    </>
   );
 }
 

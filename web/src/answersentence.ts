@@ -17,12 +17,14 @@ export interface AnswerParts {
   decided?: string;
   own?: boolean;
   text?: string;
+  /** Why it came out otherwise than chosen, once the agent said so (choiceinputs.ts). */
+  why?: string;
 }
 
 /** A question's line: its title, else the first line of its body without ** markers. */
 export const questionLine = (q: { title?: string; body: string }) => (q.title || q.body.split("\n")[0].replace(/\*\*/g, "")).trim();
 
-const ended = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+export const ended = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 const bare = (s: string) => s.replace(/[\s.:;,]+$/, "");
 
 /** The decision, one sentence that stands alone: the choice's decided, else the question and the label. */
@@ -56,7 +58,7 @@ export function chosenLine(p: AnswerParts, name: string): string {
 }
 
 /** A question's parts for its answered line; null while it has no answer. */
-export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string; said?: string }[] | null; answer?: { choice: string; choices?: string[]; given?: { label: string }; text?: string } | null }): AnswerParts | null {
+export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string; said?: string; why?: string }[] | null; answer?: { choice: string; choices?: string[]; given?: { label: string }; text?: string } | null }): AnswerParts | null {
   const a = q.answer;
   if (!a) return null;
   if (a.choice === "own") return { question: questionLine(q), label: "", own: true, text: a.text };
@@ -64,6 +66,6 @@ export function answerParts(q: { title?: string; body: string; choices?: { value
   if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);
   // with what came from the card's list or field, the line says it (choiceinputs.ts)
-  if (c?.said && a.given) return { question: questionLine(q), label: saidLine(c.said, a.given) };
+  if (c?.said && a.given) return { question: questionLine(q), label: saidLine(c.said, a.given), ...(c.why ? { why: c.why } : {}) };
   return { question: questionLine(q), label: c ? choiceText(c) : a.choice, decided: c?.decided };
 }
