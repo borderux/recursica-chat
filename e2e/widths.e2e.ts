@@ -56,26 +56,29 @@ after(async () => {
   await h?.close();
 });
 
-/** The elements that stick out of the window, or out of the card they're in. */
+/** The elements that stick out of the window, or out of the card they're in. The width is the one set, not
+    window.innerWidth: a phone's browser makes its window as wide as a page that is too wide. */
+let set = 0;
 const tooWide = () =>
-  page.evaluate((scrolls) => {
+  page.evaluate((scrolls, set) => {
     const out: string[] = [];
     const name = (e: Element) => `${e.tagName.toLowerCase()}${typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\s+/).join(".") : ""} "${((e as HTMLElement).innerText ?? "").replace(/\s+/g, " ").slice(0, 40)}"`;
-    if (document.documentElement.scrollWidth > window.innerWidth) out.push(`the page itself: ${document.documentElement.scrollWidth}`);
+    if (Math.max(document.documentElement.scrollWidth, window.innerWidth) > set) out.push(`the page itself: ${Math.max(document.documentElement.scrollWidth, window.innerWidth)}`);
     for (const e of document.querySelectorAll<HTMLElement>("#root *")) {
       const r = e.getBoundingClientRect();
       const css = getComputedStyle(e);
       if (!r.width || !r.height || css.visibility === "hidden" || e.closest("svg")) continue;
       const box = e.closest(".board-card, .card, .modal, .group");
       if (box && box !== e && !e.closest(".q-tip") && r.right > box.getBoundingClientRect().right + 1 && !e.parentElement?.closest(scrolls)?.closest(".board-card, .card, .modal, .group")) out.push(`out of its card: ${name(e)}`);
-      else if (r.right > window.innerWidth + 1 && !e.parentElement?.closest(scrolls)) out.push(`${Math.round(r.right)}: ${name(e)}`);
+      else if (r.right > set + 1 && !e.parentElement?.closest(scrolls)) out.push(`${Math.round(r.right)}: ${name(e)}`);
       // words cut off with nothing to say so
       if (e.matches("button, a.btn, .filters span") && css.overflow !== "visible" && e.scrollWidth > e.clientWidth + 1 && css.textOverflow !== "ellipsis") out.push(`cut off: ${name(e)}`);
     }
     return out.slice(0, 8);
-  }, SCROLLS);
+  }, SCROLLS, set);
 
 const at = async (width: number) => {
+  set = width;
   const phone = width < 1000;
   await page.setViewport({ width, height: phone ? 844 : 768, isMobile: phone, hasTouch: phone, deviceScaleFactor: 1 });
 };
@@ -141,6 +144,8 @@ test("a chat on a phone: the task list's open tasks first, the done ones as one 
   const low = await page.$$eval("#root button, #root a.btn, #root select, #root textarea", (l) => l.filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < (e.tagName === "TEXTAREA" ? 30 : 44)).map((e) => `${e.className} ${e.getAttribute("aria-label") ?? (e as HTMLElement).innerText}`));
   assert.deepEqual(low, [], "big enough for a thumb");
   assert.equal(await page.$(".rail-fixed a[aria-label=Board]").then((e) => e?.isVisible() ?? false), false, "the bar makes room for the chat");
+  const answer = await page.$eval(".q-options td", (e) => e.getBoundingClientRect().width / e.closest(".q-options")!.getBoundingClientRect().width);
+  assert.ok(answer > 0.9, "an answer's explanation has the card's width");
   const names = await page.$$eval(".convo-head button", (l) => l.filter((e) => e.getClientRects().length).map((e) => e.getAttribute("aria-label") || (e as HTMLElement).textContent?.trim()));
   assert.ok(names.length && names.every(Boolean), `every icon has a name: ${names}`);
   await page.tap(".phone-bar button");
@@ -182,4 +187,12 @@ test("an iPhone's keyboard, which covers the page: the field stays above it, in 
     await keyboard(null);
     assert.ok((await bottom()) > 500, "and back");
   }
+});
+
+test("an agent's session on a phone: its text has the whole width, with the process under it", async () => {
+  await at(390);
+  await page.goto(`${h.url}/agents/${ids.agent}/watch`, { waitUntil: "networkidle0" });
+  const [term, process] = await page.$$eval(".term-wrap > *", (l) => l.map((e) => ({ w: e.getBoundingClientRect().width, top: e.getBoundingClientRect().top, h: e.getBoundingClientRect().height })));
+  assert.equal(term.w, 390);
+  assert.ok(term.h > 200 && process.h > 120 && process.top >= term.top + term.h - 1, JSON.stringify([term, process]));
 });
