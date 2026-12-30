@@ -90,7 +90,7 @@
 //   wholeStop: true gets `stop` { by, byId, at }, by the person's handle and id, in its status body, and the
 //   service hears { type: "status_stop", messageId, chatId, by, byId, at } on its socket; no task or row
 //   changes. Any other message: its agent has no stop for the whole work, so the person's own message tells it
-//   (STOP_WORDS); it goes to that agent, without an @mention. It says "Stop sent" until the agent says
+//   (STOP_WORDS); it goes to that agent, which reads its @handle before it. It says "Stop sent" until the agent says
 //   something (heardAfterStop), and what came of it is the agent's to say. Body { end: true }: ended for good, from the menu of work that waits; it goes along in `stop`.
 //   409 when it's done. A second press changes nothing.
 //
@@ -701,7 +701,7 @@ export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesCh
       const goal = several && m.meta.planId ? groupOfPlan(db, m.meta.planId)?.name.replace(/[@"]/g, "").trim() : "";
       const words = end === true ? STOP_WORDS.end : goal ? STOP_WORDS.pauseOne(goal) : STOP_WORDS.pause;
       writeStatus(app, m.id, { stopSent: { byId: u.id, at: now(), ...(end === true ? { end: true } : {}) } });
-      svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body: words, toAgent: agent.id, meta: { stops: m.id } });
+      svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body: words, agentText: `@${agent.handle} ${words}`, toAgent: agent.id, meta: { stops: m.id } });
       return c.json(statusBody(app, m.id));
     }),
   );

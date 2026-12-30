@@ -311,6 +311,13 @@ test("one stop for the whole work: told to a service that takes it, else said to
     await s.owner.post(`/api/status/${again}/stop`, {});
     const sent = svc.messages(s.chat).at(-1) as any;
     assert.match(sent.body, /^Please stop /);
+    // the agent reads who is meant, also when it reads the request again: with more people here it may be for nobody
+    const asked = (await s.service("GET", "/api/service/requests")).json.requests;
+    assert.equal(asked.find((r: any) => r.messageId === sent.id)?.text, `@designer ${sent.body}`);
+    const stops = asked.filter((r: any) => / stop$/.test(r.text)).map((r: any) => r.text);
+    assert.deepEqual(stops, ["@designer stop"]);
+    const one = asked.find((r: any) => r.messageId === sent.id);
+    assert.equal((await s.service("GET", `/api/service/requests/${one.id}`)).json.request.text, one.text);
     assert.deepEqual(h.app.db.prepare("SELECT agent_id FROM service_requests WHERE message_id = ?").all(sent.id).map((r: any) => r.agent_id), [svc.message(again)!.authorId]);
     await s.service("PATCH", `/api/service/status/${again}`, { done: true });
     // only the end is "stop" alone, for that ends work for good
