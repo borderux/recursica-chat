@@ -4,7 +4,7 @@
 // built as screens/Chats.tsx builds them, with agent voice on. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answered, plansShownAsStatus, voiceOf } from "../web/src/agentvoice.ts";
+import { plansShownAsStatus, voiceOf } from "../web/src/agentvoice.ts";
 import { authorKey, bubbleAgent, bubbleRuns, RUN_GAP_MS, type ThreadRow } from "../web/src/bubblegroups.ts";
 
 type Msg = { id: string; kind: string; authorType: "user" | "agent" | "system"; authorId: string; body: string; meta: Record<string, any>; ts: number };
@@ -24,11 +24,10 @@ function rowsOf(msgs: Msg[], dividers: number[] = []): ThreadRow[] {
   return msgs.map((m, i) => {
     const v = voiceOf(m, plans, true);
     return {
-      shown: v?.as === "hidden" ? "hidden" : v || CENTRED.has(m.kind) ? "own" : "bubble",
+      shown: v?.as === "hidden" ? "hidden" : v?.as === "status" ? "bubble" : v || CENTRED.has(m.kind) ? "own" : "bubble",
       author: authorKey(m),
       ts: m.ts,
       divider: i === 0 || dividers.includes(i),
-      answer: answered(m),
     };
   });
 }
@@ -85,13 +84,13 @@ test("one agent twice: one run, the name line on the first bubble and the avatar
     { id: msgs[1].id, name: false, avatar: false, color: "designer" },
     { id: msgs[2].id, name: false, avatar: true, color: "designer" },
   ]);
-  // an answer by the same agent starts its own run, and the message after it can join it
+  // an answer by the same agent is one of its bubbles too
   const more = [agentMsg("designer", 0), agentMsg("designer", 1, "text", { done: true, answer: true }), agentMsg("designer", 2)];
   assert.deepEqual(
     bubbles(more).map((b) => [b.name, b.avatar]),
     [
-      [true, true],
       [true, false],
+      [false, false],
       [false, true],
     ],
   );
@@ -118,14 +117,15 @@ test("a run is keyed on the author's id, never only its type", () => {
   assert.equal(bubbleAgent(personMsg("u_a", 0)), undefined);
 });
 
-test("a status message, a time divider or a long pause ends a run", () => {
+test("an agent's work is one of its bubbles; a time divider ends a run, and a person's long pause", () => {
   const status = agentMsg("designer", 1, "status", { line: "Drafting", helpers: [], done: false });
   const msgs = [agentMsg("designer", 0), status, agentMsg("designer", 2)];
   assert.deepEqual(
     bubbles(msgs).map((b) => [b.name, b.avatar]),
     [
-      [true, true],
-      [true, true],
+      [true, false],
+      [false, false],
+      [false, true],
     ],
   );
   // a day divider a minute after the last bubble: the bubble after it has its name line
@@ -140,9 +140,7 @@ test("a status message, a time divider or a long pause ends a run", () => {
     bubbles(hiddenDivider, [1]).map((b) => b.name),
     [true, true],
   );
-  const pause = [agentMsg("designer", 0), { ...agentMsg("designer", 0), ts: at(0) + RUN_GAP_MS }];
-  assert.deepEqual(
-    bubbles(pause).map((b) => b.name),
-    [true, true],
-  );
+  const names = (l: Msg[]) => bubbles(l).map((x) => x.name);
+  assert.deepEqual(names([personMsg("u_person", 0), { ...personMsg("u_person", 0), ts: at(0) + RUN_GAP_MS }]), [true, true]);
+  assert.deepEqual(names([agentMsg("designer", 0), agentMsg("designer", 25)]), [true, false], "an agent's name once, however long it worked");
 });

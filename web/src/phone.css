@@ -143,7 +143,10 @@
   /* both are rows of the chat's Info, one tap away */
   .convo-head .right > [aria-label="Board"], .convo-head .right > [aria-label="Memory"] { display: none; }
   .now { padding: 8px 12px; overflow-x: auto; scrollbar-width: none; }
-  .now-pill { min-height: 44px; flex: none; }
+  .now > .muted { display: none; }
+  .now-pill { min-height: 44px; flex: none; max-width: 100%; box-sizing: border-box; }
+  .now-pill b, .now-pill .work-clock { flex: none; }
+  .now-pill .detail { flex: 1; min-width: 0; max-width: none; }
   .thread { padding: 12px 12px 8px; }
   .m { max-width: 94%; }
   .bub { max-width: 100%; min-width: 0; }

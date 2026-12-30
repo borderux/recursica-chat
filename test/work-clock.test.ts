@@ -13,7 +13,7 @@ import { inOrder, withMessage } from "../web/src/worklast.ts";
 import { agentNow } from "../web/src/agentsnow.ts";
 import { chatQuestionView, staysFor } from "../web/src/chatquestion.ts";
 import { postOpenQuestions } from "../server/src/questionsinchat.ts";
-import { GOES_ON, helperStateLabel, setAgentVoice, statusView } from "../web/src/agentvoice.ts";
+import { GOES_ON, helperStateLabel, setAgentVoice, statusView, stopPlace } from "../web/src/agentvoice.ts";
 
 const MIN = 60_000;
 
@@ -364,6 +364,47 @@ test("after a person's answer nothing says any more that it waits for one: its s
     assert.deepEqual(states(), ["working", "next"]);
     await s.service("PATCH", `/api/service/status/${id}`, { line: "I'm designing the pages." });
     assert.equal(view().line, "I'm designing the pages.");
+  } finally {
+    await h.close();
+  }
+});
+
+test("where Stop is: a button while it runs, the menu while it waits, nothing once it ended; an old page never stops another step", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    setAgentVoice(true);
+    const [a, b] = [s.task("Wireframe layout"), s.task("Design pages")];
+    svc.updateTask(a, { status: "working" });
+    const rows = (x: string, y: string) => [{ id: "a", name: "Wireframe layout", line: "", state: x, taskId: a }, { id: "b", name: "Design pages", line: "", state: y, taskId: b }];
+    const post = async (more: object) => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Working.", helpers: rows("running", "waiting"), ...more })).json.messageId as string;
+    const [whole, each] = [await post({ wholeStop: true }), await post({})];
+    const place = (id: string) => stopPlace(svc.message(id)!.meta);
+    assert.deepEqual(place(whole), { at: "button", whole: true, label: "Stop" });
+    assert.deepEqual(place(each), { at: "button", whole: false, label: "Stop", steps: ["a"] });
+    // the question alone takes the button away, before the agent says that it waits
+    const q = (await s.service("POST", `/api/service/tasks/${a}/comments`, { body: "Is it right?", title: "Is it right?", choices: [{ value: "approve", label: "Yes" }, { value: "no", label: "No" }] })).json.comment.id;
+    assert.deepEqual(place(whole), { at: "menu", whole: true, label: "End this work" });
+    assert.deepEqual(place(each), { at: "menu", whole: false, label: "Stop Wireframe layout", steps: ["a"] });
+    // and the answer brings it back
+    await s.owner.post(`/api/tasks/${a}/comments/${q}/answer`, { choice: "approve" });
+    assert.equal((place(whole) as any).at, "button");
+    assert.equal((place(each) as any).at, "button");
+    // a page that still shows the first step, when the second one runs
+    await s.service("PATCH", `/api/service/tasks/${a}`, { status: "done" });
+    await s.service("PATCH", `/api/service/tasks/${b}`, { status: "working" });
+    await s.service("PATCH", `/api/service/status/${each}`, { helpers: rows("done", "running") });
+    const late = await s.owner.post(`/api/status/${each}/stop`, { steps: ["a"] });
+    assert.equal(late.status, 409);
+    assert.match(late.json.error, /Nothing is running/, "and it says so");
+    assert.equal(svc.task(b).status, "working");
+    // while it waits, its menu's entry reaches the agent as the button does
+    await s.service("PATCH", `/api/service/status/${whole}`, { waiting: true });
+    assert.equal((await s.owner.post(`/api/status/${whole}/stop`, {})).status, 200);
+    assert.deepEqual(place(whole), { at: "asked" });
+    await s.service("PATCH", `/api/service/status/${whole}`, { done: true });
+    assert.equal(place(whole), null);
   } finally {
     await h.close();
   }

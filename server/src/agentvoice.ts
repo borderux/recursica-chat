@@ -636,7 +636,9 @@ export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesCh
       }
       const open = ((m.meta.helpers ?? []) as Helper[]).filter((h) => !helperFinished(h.state) && h.request !== "stop");
       const running = open.filter((h) => h.state === "running");
-      const list = running.length ? running : open.slice(0, 1);
+      // the steps the person saw, so a press on an old page never stops another one
+      const { steps } = (await c.req.json().catch(() => ({}))) as { steps?: unknown };
+      const list = Array.isArray(steps) ? open.filter((h) => steps.includes(h.id)) : running.length ? running : open.slice(0, 1);
       if (!list.length) throw new Refusal(409, "Nothing is running that can be stopped here.");
       const headers = new Headers({ "content-type": "application/json" });
       for (const n of ["cookie", "authorization", "origin"]) {

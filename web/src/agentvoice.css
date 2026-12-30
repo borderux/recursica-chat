@@ -1,15 +1,19 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Agent voice in a chat's thread (ui/agentvoice.tsx): a status message and an agent's note. */
-.voice-status .bub { min-width: 240px; }
+/* the bubble keeps its width whatever its text says */
+.voice-status .stackm { flex: 0 1 440px; align-items: stretch; }
+.voice-status .bub { box-sizing: border-box; }
 .voice-line { font-size: 15px; }
 .voice-line.voice-going::after { content: "…"; color: var(--ink-3); }
-.voice-helpers { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
-.voice-helpers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+/* the states, the names and the times each in a column of their own */
+.voice-helpers { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: minmax(66px, max-content) minmax(0, 1fr) max-content; gap: 6px 8px; font-size: 13.5px; }
+.voice-helpers li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; row-gap: 2px; }
+.voice-name { min-width: 0; overflow-wrap: anywhere; }
 .voice-helpers b { font-weight: 600; }
 .voice-out { color: var(--ink-3); text-decoration: none; font-size: 12.5px; }
 .voice-out:hover { color: var(--ink); }
-.voice-hline { color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
-.voice-state { font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--sleep-soft); color: var(--ink-3); }
+.voice-hline { grid-column: 2; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.voice-state { text-align: center; font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--sleep-soft); color: var(--ink-3); }
 .voice-state.running { background: var(--working-soft); color: var(--working); }
 .voice-state.done { background: var(--done-soft); color: var(--done); }
 .voice-state.failed { background: var(--blocked-soft); color: var(--blocked); }
@@ -20,11 +24,20 @@
 .voice-note .bub { font-size: 13.5px; padding: 6px 12px; color: var(--ink-2); }
 .voice-answer-rows { margin: 6px 0 0 6px; }
 /* a piece of work: its line, its clock and one Stop; ended, one line that opens its steps */
-.voice-one { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.voice-stop { margin-left: auto; }
-.voice-fold { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.voice-one { display: flex; align-items: flex-start; gap: 4px 10px; } /* the line wraps, so Stop stays beside it, at the top */
+.voice-one > .voice-line, .voice-fold { flex: 1; min-width: 0; padding-top: 4px; }
+.voice-one > .work-clock { padding-top: 6px; }
+.voice-fold .voice-line { min-width: 0; overflow-wrap: anywhere; }
+.voice-stop { margin-left: auto; flex: none; }
+.voice-stop > .plan-more { display: block; margin: -2px -8px -2px 0; }
+.voice-helpers .work-clock, .voice-fold .work-clock { text-align: right; }
+.voice-fold .work-clock { margin-left: auto; }
+.voice-fold { display: flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .voice-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 .voice-silent { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; }
 .voice-answer { margin: 4px 0 0 12px; font-size: 13px; color: var(--ink-2); }
 .voice-answer .voice-line { font-size: 13px; }
-@media (max-width: 600px) { .voice-stop.btn, .voice-fold { min-height: 44px; } }
+@media (max-width: 600px) {
+  .voice-stop.btn, .voice-fold { min-height: 44px; }
+  .voice-one:has(> .voice-stop) > .voice-line { padding-top: 11px; }
+}

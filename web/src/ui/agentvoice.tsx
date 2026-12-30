@@ -2,11 +2,12 @@
 // Agent voice in a chat's thread (web/src/agentvoice.ts, server/src/agentvoice.ts): a status message as
 // the agent's own, with its helpers, their links and their Stop, and a service's note as the agent.
 // Their text shows each time marker in the reader's zone, as everywhere else (localtime.ts).
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode, useEffect } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
-import { AgentAv, hhmm, Icon, tintVars } from "./ui.tsx";
-import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, pausedRow, plansShownAsStatus, shownLine, stopOf, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
+import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
+import { MoreMenu } from "./moremenu.tsx";
+import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
@@ -99,13 +100,15 @@ function Rows({ rows, className = "" }: { rows: StatusHelper[]; className?: stri
       {rows.map((h) => (
         <li key={h.id}>
           <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : helperStateLabel(h)}</span>
-          <HelperName h={h} />
+          <span className="voice-name">
+            <HelperName h={h} />
+          </span>
+          <WorkClock c={h.clock} />
           {h.line && (
             <span className="voice-hline">
               <VoiceText text={h.line} />
             </span>
           )}
-          <WorkClock c={h.clock} />
         </li>
       ))}
     </ul>
@@ -127,8 +130,8 @@ function Folded({ line, clock, rows, more, className = "" }: { line: ReactNode; 
       <div className="voice-one">
         <button type="button" className="voice-fold" aria-expanded={open} onClick={() => setOpen((x) => !x)} data-steps>
           <span className="voice-line">{line}</span>
-          <WorkClock c={clock} />
           <Icon n={open ? "down" : "right"} size="sm" />
+          <WorkClock c={clock} />
         </button>
         {more}
       </div>
@@ -148,20 +151,47 @@ export function AnswerRows({ m }: { m: Message }) {
   );
 }
 
-/** One Stop for the whole work, or that it was asked for. */
+/** One Stop for the whole work while it runs; while it waits, the same in its menu, which asks once before it ends all of it; or that it was asked for. */
 export function StopWork({ m }: { m: Message }) {
   const { fail } = useStore();
   const [busy, setBusy] = useState(false);
-  const state = stopOf(m.meta);
-  if (!state) return null;
-  if (state === "stopping") return <span className="small muted voice-stop">Stopping</span>;
+  const [asks, setAsks] = useState(false);
+  const place = stopPlace(m.meta);
+  useEffect(() => setAsks(false), [place?.at]);
+  if (!place) return null;
+  if (place.at === "asked") return <span className="small muted voice-stop">Stopping</span>;
   const stop = () => {
     setBusy(true);
+    setAsks(false);
     api
-      .post(`/api/status/${m.id}/stop`, {})
+      .post(`/api/status/${m.id}/stop`, place.steps ? { steps: place.steps } : {})
       .catch(fail)
       .finally(() => setBusy(false));
   };
+  if (place.at === "menu")
+    return (
+      <span className="voice-stop" data-stop-menu>
+        <MoreMenu label={place.label} icon="x" onPick={() => (place.whole ? setAsks(true) : stop())} />
+        {asks && (
+          <Modal
+            title="End this work?"
+            onClose={() => setAsks(false)}
+            footer={
+              <>
+                <button type="button" className="btn" onClick={() => setAsks(false)}>
+                  Keep it
+                </button>
+                <button type="button" className="btn primary" disabled={busy} onClick={stop} data-end-work>
+                  End this work
+                </button>
+              </>
+            }
+          >
+            Its open question closes, and nothing goes on after it. What's finished stays.
+          </Modal>
+        )}
+      </span>
+    );
   return (
     <button type="button" className="btn sm voice-stop" disabled={busy} onClick={stop} data-stop-work>
       Stop
@@ -170,13 +200,13 @@ export function StopWork({ m }: { m: Message }) {
 }
 
 /** `open`: with its steps, as in the Story panel. */
-function StatusMessage({ m, open = false }: { m: Message; open?: boolean }) {
+export function StatusMessage({ m, open = false, first = true, last = true }: { m: Message; open?: boolean; first?: boolean; last?: boolean }) {
   const { agent, go } = useStore();
   const a = agent(m.authorId)!;
   const view = statusView(m.meta);
   const shown = shownLine(view.line, view.done);
   const clock = m.meta?.clock as Clock | undefined;
-  const stopper = stopOf(m.meta) ? <StopWork m={m} /> : null;
+  const stopper = <StopWork m={m} />;
   const line = <WithTimes text={shown.text} />;
   const runs = !!clock?.since;
   const silent = clock?.silent && !runs ? clock.silent : 0;
@@ -185,10 +215,10 @@ function StatusMessage({ m, open = false }: { m: Message; open?: boolean }) {
   // one clock at a time: the running step's, else the whole work's
   const ticking = view.rows.some((h) => h.clock?.since);
   return (
-    <div className="m gap voice-status" style={tintVars(a)} data-mid={m.id} data-work={view.done || m.meta?.parked ? "ended" : silent ? "silent" : runs ? "runs" : "waits"}>
-      <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} />
+    <div className={"m voice-status" + (first ? " gap" : "")} style={tintVars(a)} data-mid={m.id} data-work={view.done || m.meta?.parked ? "ended" : silent ? "silent" : runs ? "runs" : "waits"}>
+      {last ? <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} /> : <span className="spacer" />}
       <div className="stackm">
-        <span className="name">{nameLine(a)}</span>
+        {first && <span className="name">{nameLine(a)}</span>}
         <div className="bub agent">
           {whole ? (
             <>
@@ -209,9 +239,11 @@ function StatusMessage({ m, open = false }: { m: Message; open?: boolean }) {
             </div>
           )}
         </div>
-        <span className="meta">
-          <time>{hhmm(m.ts)}</time>
-        </span>
+        {last && (
+          <span className="meta">
+            <time>{hhmm(m.ts)}</time>
+          </span>
+        )}
       </div>
     </div>
   );

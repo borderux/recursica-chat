@@ -114,6 +114,26 @@ export function stopOf(meta: Record<string, any>): "stop" | "stopping" | "" {
   return meta.wholeStop === true || can.length ? "stop" : "";
 }
 
+/**
+ * Where a work's stop is: a button while it runs, an entry in its menu while it waits for a person or its agent
+ * is silent, else none. `steps`: what the press means, for an agent that can't end the whole work at once
+ * (server/src/agentvoice.ts): the steps that ran when it was shown, or the first one still open.
+ */
+export function stopPlace(meta: Record<string, any>): { at: "button" | "menu"; whole: boolean; label: string; steps?: string[] } | { at: "asked" } | null {
+  const state = stopOf(meta);
+  if (!state) return null;
+  if (state === "stopping") return { at: "asked" };
+  const whole = meta.wholeStop === true;
+  // a server without clocks says nothing about waiting: the button, as before
+  const runs = !meta.clock || !!meta.clock.since;
+  const open = statusView(meta).rows.filter((h) => helperControls(h, false));
+  const running = open.filter((h) => h.state === "running");
+  const steps = running.length ? running : open.slice(0, 1);
+  const of = whole ? {} : { steps: steps.map((h) => h.id) };
+  if (runs) return { at: "button", whole, label: "Stop", ...of };
+  return { at: "menu", whole, label: whole ? "End this work" : steps.length === 1 ? `Stop ${steps[0].name}` : "Stop these steps", ...of };
+}
+
 /** A step that began and doesn't run now, such as while its agent waits for an answer. */
 export const pausedRow = (h: Pick<StatusHelper, "state" | "clock">): boolean => h.state === "running" && !!h.clock && h.clock.since === null;
 /** In place of the line of an agent that waited, from a person's answer until its next line (server/src/agentvoice.ts answeredIn). */

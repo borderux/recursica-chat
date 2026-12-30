@@ -14,7 +14,37 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PNGS = process.env.WORK_PNGS;
-const STEPS = ["Create mock data", "Map user flows", "Wireframe layout", "Wordsmith labels", "Design pages"];
+const STEPS = ["Map user flows", "Wireframe layout", "Wordsmith labels", "Create mock data", "Design pages"];
+const LAYOUT = 1;
+/** A small layout drawn by the browser: a header, a list of filters and three columns, or the filters on top. */
+const drawing = (onTop: boolean) =>
+  page.evaluate((top) => {
+    const c = Object.assign(document.createElement("canvas"), { width: 900, height: 520 });
+    const g = c.getContext("2d")!;
+    const box = (color: string, x: number, y: number, w: number, h: number) => ((g.fillStyle = color), g.fillRect(x, y, w, h));
+    box("#ffffff", 0, 0, 900, 520);
+    box("#e9ebf0", 0, 0, 900, 70);
+    box("#dfe5ff", 20, 90, top ? 860 : 200, top ? 60 : 410);
+    for (let i = 0; i < 3; i++) box("#cfd3dd", (top ? 20 : 240) + i * (top ? 293 : 220), top ? 170 : 90, top ? 274 : 200, top ? 330 : 410);
+    return c.toDataURL("image/png").split(",")[1];
+  }, onTop);
+const picture = async (onTop = false) => ({ file: (await service("POST", `/api/service/tasks/${tasks[LAYOUT]}/files`, { name: onTop ? "layout-2.png" : "layout.png", data: await drawing(onTop) })).files[0].id, alt: "A sketch of the layout" });
+/** Where the parts of a work bubble stand, at a screen's width: what sticks out, and the edges of names and times. */
+const edges = (p: Page, id: string) =>
+  p.$eval(`[data-mid="${id}"] .bub`, (b) => {
+    const r = (e: Element) => e.getBoundingClientRect();
+    const set = (sel: string, side: "left" | "right") => new Set([...b.querySelectorAll(sel)].map((e) => Math.round(r(e)[side]))).size;
+    const stop = b.querySelector("[data-stop-work]");
+    const line = b.querySelector(".voice-line")!;
+    return {
+      width: Math.round(r(b).width),
+      out: [...b.querySelectorAll("*")].filter((e) => r(e).right > r(b).right + 1).length,
+      names: set(".voice-name", "left"),
+      states: new Set([...b.querySelectorAll(".voice-state")].map((e) => Math.round(r(e).width))).size,
+      times: set(".voice-helpers .work-clock", "right"),
+      stopInFirstRow: !stop || (r(stop).top - r(b).top < 14 && r(stop).left >= r(line).right - 1),
+    };
+  });
 const MIN = 60_000;
 let h: Harness, browser: Browser, page: Page, phone: Page, owner: Client, chat = "", designer = "", me = "", sid = "";
 let tasks: string[] = [];
@@ -104,14 +134,14 @@ test("work runs: its steps with a clock that counts, last in the chat, and the l
   const at = await inner(clock);
   assert.match(at, /^0:\d\d$/);
   await waitFor(async () => (await inner(clock)) !== at, "it counts", 5_000, 100);
-  assert.match(await strip(), /Designer working on Create mock data 0:\d\d/);
+  assert.match(await strip(), /Designer working on Map user flows 0:\d\d/);
   assert.deepEqual(await page.$$eval(`[data-mid="${work}"] .voice-state`, (l) => l.map((e) => (e as HTMLElement).innerText)), ["working", "next", "next", "next", "next"]);
   assert.equal((await page.$$(`[data-mid="${work}"] [data-stop-work]`)).length, 1, "one Stop");
   await shot("1-work-with-the-clock");
 });
 
 test("a new message goes above the work", async () => {
-  await step(1, "I'm mapping how people move through the shop.", 72_000);
+  await older(0, 72_000);
   const id = say("The plants need a filter for shade and sun.");
   await waitFor(async () => (await order()).includes(id) && (await last()) === work, "the work is last", 10_000, 100);
   await shot("2-a-new-message-goes-above");
@@ -119,10 +149,36 @@ test("a new message goes above the work", async () => {
 
 let layoutQ = "";
 test("a question is last, in its agent's color, and the clock stands while it waits", async () => {
-  await step(2, "I'm drawing the layout.", 3 * MIN);
+  await step(LAYOUT, "I'm drawing the layout.", 3 * MIN);
+  // the same at every width, with a short and a long text, and as the time grows past 10 minutes and an hour
+  for (const width of [320, 390, 768, 1280]) {
+    await phone.bringToFront();
+    await phone.setViewport({ width, height: 844, deviceScaleFactor: 2, isMobile: width < 700, hasTouch: true });
+    await phone.reload({ waitUntil: "networkidle0" });
+    await phone.waitForSelector(`[data-mid="${work}"] [data-stop-work]`, { timeout: 15_000 });
+    const wide = new Set<number>();
+    for (const line of ["Drawing.", "I'm drawing the layout for both pages, with the filters where people look for them first."]) {
+      await patch({ line });
+      await waitFor(async () => (await inner(`[data-mid="${work}"] .voice-line`, phone)).startsWith(line.slice(0, 7)), line, 10_000, 100);
+      for (const clock of ["9:59", "59:59", "1:02:40"]) {
+        await phone.$eval(`[data-mid="${work}"] .work-clock.runs`, (e, t) => (e.textContent = t), clock);
+        const { width: w, ...rest } = await edges(phone, work);
+        wide.add(w);
+        assert.deepEqual(rest, { out: 0, names: 1, states: 1, times: 1, stopInFirstRow: true }, `${width} px, ${line}, ${clock}`);
+      }
+    }
+    assert.equal(wide.size, 1, `${width} px: the bubble keeps its width`);
+    const pill = await phone.$eval(".now-pill", (e) => [Math.round(e.getBoundingClientRect().right), innerWidth, (e as HTMLElement).innerText.replace(/\s+/g, " ")] as const);
+    assert.ok(pill[0] <= pill[1], `${width} px: the line at the top fits`);
+    if (width < 700) assert.match(pill[2], /^Designer Wireframe layout [\d:]+$/);
+  }
+  await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.bringToFront();
+  await patch({ line: "I'm drawing the layout." });
   const title = "Is this layout right for both pages?";
-  layoutQ = (await service("POST", `/api/service/tasks/${tasks[2]}/comments`, { title, body: "The filters are on the left, and the plants in three columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, stays: true })).comment.id;
-  const asks = (await service("POST", `/api/service/chats/${chat}/agent-messages`, { agent: "designer", text: title, question: { taskId: tasks[2], commentId: layoutQ } })).messageId;
+  layoutQ = (await service("POST", `/api/service/tasks/${tasks[LAYOUT]}/comments`, { title, body: "The filters are on the left, and the plants in three columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, stays: true, picture: await picture() })).comment.id;
+  await waitFor(async () => (await page.$("[data-stop-work]")) === null, "Stop goes with the question, before the agent says that it waits", 10_000, 50);
+  const asks = (await service("POST", `/api/service/chats/${chat}/agent-messages`, { agent: "designer", text: title, question: { taskId: tasks[LAYOUT], commentId: layoutQ } })).messageId;
   await patch({ line: "The layout is ready for you.", waiting: true });
   await page.waitForSelector(`[data-open-question="${layoutQ}"] button`, { timeout: 10_000 });
   await waitFor(async () => (await order()).slice(-2).join() === [work, asks].join(), "the question is after the work", 10_000, 100);
@@ -131,6 +187,17 @@ test("a question is last, in its agent's color, and the clock stands while it wa
   const [card, bubble] = await page.evaluate(() => [".cq .bt-answer", ".voice-status .bub"].map((s) => getComputedStyle(document.querySelector(s)!).backgroundColor));
   assert.equal(card, bubble, "the card has the color of its agent's bubbles");
   assert.match(await strip(), /Designer (?!ready)/);
+  assert.equal(await page.$("[data-stop-work]"), null, "nothing runs, so nothing to stop");
+  assert.equal(await page.$eval(`[data-mid="${work}"] [data-stop-menu] button`, (e) => e.getAttribute("aria-haspopup")), "menu");
+  assert.equal((await page.$$(".thread .name")).length, 1, "the agent's name once over its two bubbles");
+  assert.equal((await page.$$(".thread .m:not(.me) > .av")).length, 1, "and its picture");
+  // the layout is on the card, and a click makes it big; Escape closes it
+  const pic = `[data-open-question="${layoutQ}"] [data-question-picture]`;
+  assert.ok(await page.$eval(`${pic} img`, (e) => (e as HTMLImageElement).naturalWidth > 0));
+  await page.click(`${pic} a`);
+  await page.waitForSelector(".lightbox img", { timeout: 10_000 });
+  await page.keyboard.press("Escape");
+  await waitFor(async () => (await page.$(".lightbox")) === null, "closed", 5_000, 50);
   await shot("3-a-question");
 });
 const count = (text: string, what: string) => text.split(what).length - 1;
@@ -151,7 +218,7 @@ test("a change: the card stays last, out of use, with the clock and Stop, and th
   await waitFor(async () => (await order()).slice(-2).join() === [id, holder].join(), "a new message goes above the card", 10_000, 100);
   await shot("4-a-change-the-card-stays");
   const title = "Is this layout right for both pages?";
-  layoutQ = (await service("POST", `/api/service/tasks/${tasks[2]}/comments`, { title, body: "The filters are above the plants now, and the plants in four columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, stays: true, replaces: layoutQ })).comment.id;
+  layoutQ = (await service("POST", `/api/service/tasks/${tasks[LAYOUT]}/comments`, { title, body: "The filters are above the plants now, and the plants in four columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, stays: true, replaces: layoutQ, picture: await picture(true) })).comment.id;
   await patch({ line: "The layout is ready for you.", waiting: true });
   await page.waitForSelector(`${card()} button:not(:disabled)`, { timeout: 10_000 });
   assert.equal(await page.$eval(card(), (e) => (e.closest("[data-msg-id]") as HTMLElement).dataset.msgId), holder, "the same place");
@@ -166,12 +233,14 @@ test("the answer is the person's own message, on the right, and the work goes on
   await waitFor(async () => (await last()) === work, "the work is last again", 10_000, 100);
   assert.match(await inner(`[data-mid="${work}"]`), /Going on after the answer/, "nothing says any more that it waits");
   assert.doesNotMatch(await inner(".thread"), /chosen by/);
-  await step(3, "I'm writing the words for both pages.", 20_000);
+  await page.waitForSelector(`[data-mid="${work}"] [data-stop-work]`, { timeout: 5_000 });
+  await step(2, "I'm writing the words for both pages.", 20_000);
   await waitFor(async () => /Wordsmith labels/.test(await strip()), "the line at the top", 10_000, 100);
   await shot("5-a-persons-answer");
 });
 
 test("a page that's ready has its link and Undo while the work goes on; the press, what comes of it, and a reload", async () => {
+  await step(3, "I'm making up the plants.", 11_000);
   await step(4, "I'm designing the second page.", 65_000);
   const text = "The first page is ready: [Plants](https://example.com/acme/plants). I'm going on with the next one.";
   const ready = (await service("POST", `/api/service/chats/${chat}/agent-messages`, { agent: "designer", text, buttons: [{ value: "undo", label: "Undo" }] })).messageId;
@@ -216,6 +285,7 @@ test("done: one line with the whole time, which keeps its place; a click opens t
   await patch({ line: "Both pages are designed.", helpers: STEPS.map((name, i) => ({ id: `step-${i + 1}`, name, line: "", state: "done", taskId: tasks[i] })), done: true });
   const at = `[data-mid="${work}"]`;
   await page.waitForSelector(`${at}[data-work="ended"] [data-steps]`, { timeout: 10_000 });
+  assert.equal(await page.$(`${at} [data-stop-menu]`), null);
   assert.match(await inner(`${at} .bub`), /^Both pages are designed\. (\d+:)?\d+:\d\d$/);
   assert.equal(await page.$(`${at} [data-stop-work]`), null);
   assert.equal(await last(), work);
@@ -245,6 +315,31 @@ test("one Stop for the whole work: it says so at once, and the clock ends", asyn
   await page.waitForSelector(`${at}[data-work="ended"]`, { timeout: 10_000 });
   assert.equal((await page.$$('[data-work-clock="runs"]')).length, 0);
   await shot("9-a-stop");
+});
+
+test("while it waits, the menu ends the whole work, and asks once before", async () => {
+  const [t] = (await service("POST", `/api/service/chats/${chat}/plans`, { agent: "designer", title: "Price list", steps: ["Design pages"] })).tasks;
+  await service("PATCH", `/api/service/tasks/${t.id}`, { status: "working" });
+  const helpers = [{ id: "pages", name: "Design pages", line: "", state: "running", taskId: t.id }];
+  work = (await service("POST", `/api/service/chats/${chat}/status`, { agent: "designer", line: "The page is ready for you.", helpers, wholeStop: true, waiting: true })).messageId;
+  const more = `[data-mid="${work}"] [data-stop-menu] [aria-haspopup="menu"]`;
+  await page.waitForSelector(more, { timeout: 10_000 });
+  const pick = async () => {
+    await page.click(more);
+    await page.click(`[data-mid="${work}"] [role="menuitem"]`);
+    await page.waitForSelector("[data-end-work]", { timeout: 5_000 });
+  };
+  await pick();
+  await page.keyboard.press("Escape");
+  await waitFor(async () => (await page.$("[data-end-work]")) === null, "kept", 5_000, 50);
+  assert.equal(h.app.svc.message(work)!.meta.stop, undefined);
+  await pick();
+  await page.click("[data-end-work]");
+  await waitFor(async () => /Stopping/.test(await inner(`[data-mid="${work}"]`)), "it says so", 10_000, 50);
+  assert.ok(h.app.svc.message(work)!.meta.stop);
+  await service("PATCH", `/api/service/tasks/${t.id}`, { status: "cancelled" });
+  await patch({ line: "Ended, because Person A asked for it.", helpers: [{ ...helpers[0], state: "stopped" }], done: true });
+  await page.waitForSelector(`[data-mid="${work}"][data-work="ended"]`, { timeout: 10_000 });
 });
 
 test("an agent that's really gone: its clock stops at the last sign, and the chat says so", async () => {

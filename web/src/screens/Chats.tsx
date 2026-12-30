@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Chat list, conversation, composer with @mentions, group info drawer, new chat.
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode, cloneElement, isValidElement, type ReactElement } from "react";
 import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { RemovedFiles } from "../ui/removedfiles.tsx";
 import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
@@ -15,7 +15,7 @@ import { addFiles, leftOutNotice } from "../attachlimit.ts";
 import { draftKey, useDraft } from "../keptdrafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
-import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
+import { AnswerRows, StatusMessage, useAgentVoice } from "../ui/agentvoice.tsx";
 import { MessageButtons } from "../ui/messagebuttons.tsx";
 import { answered } from "../agentvoice.ts";
 import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
@@ -614,6 +614,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
 /** `onlyNews`: nothing for an agent that is just ready, as in a direct chat, whose head says that. */
 function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: Agent[]; chatId: string; waiting: Map<string, Waits>; doing: Map<string, Now | undefined>; onlyNews?: boolean }) {
   const { go, pending } = useStore();
+  const small = usePhone(); // only the agent, the step and the time; a tap does what "Watch" does
   // an agent that is free but has a card in Needs you waits for an answer: it isn't "ready" (waitingforyou.ts)
   // and one whose service works for it says so, from the same clock as its work in the chat (agentsnow.ts)
   const now = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) && !(doing.get(a.id)?.kind === "silent" && waiting.has(a.id)) ? doing.get(a.id) : undefined);
@@ -633,17 +634,30 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
         const w = waits(a);
         const d = now(a);
         const v = d ? (d.kind === "working" ? "working" : "blocked") : w ? "waiting" : vis(a.status);
-        const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on ? `working on ${d.on}` : "working") :
+        const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on ? (small ? d.on : `working on ${d.on}`) : "working") :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
+        const open = () => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`);
         return (
-          <span key={a.id} className="now-pill" onClick={() => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
+          <span
+            key={a.id}
+            className="now-pill"
+            role="button"
+            tabIndex={0}
+            aria-label={v === "working" ? `Watch ${a.name}${d?.on ? `, working on ${d.on}` : ""}` : undefined}
+            onClick={open}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              open();
+            }}
+          >
             <AgentAv a={a} size={30} dot={false} />
             <b title={jobTip(a)}>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
               {detail}
             </span>
             {d?.kind === "working" && <WorkClock c={d.clock} />}
-            {v === "working" && <span className="go">Watch</span>}
+            {v === "working" && !small && <span className="go">Watch</span>}
           </span>
         );
       })}
@@ -653,6 +667,9 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
 
 // ---------------------------------------------------------------- thread rendering
 const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "service", "status"]);
+
+/** An agent's work bubble (ui/agentvoice.tsx). */
+const isWork = (n: ReactNode): n is ReactElement<{ first?: boolean; last?: boolean }> => isValidElement(n) && n.type === StatusMessage;
 
 /** `moved`: the messages that stand at the end, away from their time (worklast.ts): no date goes above them. */
 function Thread({ msgs, moved, chat, approvals }: { msgs: Message[]; moved: Set<string>; chat: Chat; approvals: Record<string, Approval> }) {
@@ -670,11 +687,10 @@ function Thread({ msgs, moved, chat, approvals }: { msgs: Message[]; moved: Set<
   const voices = msgs.map((m) => (lists.has(m.id) ? null : voice(m)));
   const runs = bubbleRuns(
     msgs.map((m, i) => ({
-      shown: voices[i] === null ? "hidden" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
+      shown: voices[i] === null ? "hidden" : isWork(voices[i]) ? "bubble" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
       author: authorKey(m, approvals[m.meta?.approvalId]?.agentId),
       ts: m.ts,
       divider: divided(i),
-      answer: answered(m),
     })),
   );
   const addsUnder = (m: Message) => adds(m.id).forEach((a) => out.push(<div key={"add" + a.taskId} className="add-in-chat"><AddAgent taskId={a.taskId} missing={a.missing} /></div>));
@@ -690,7 +706,7 @@ function Thread({ msgs, moved, chat, approvals }: { msgs: Message[]; moved: Set<
       );
     const voiced = voices[i];
     if (voiced !== undefined) {
-      if (voiced) out.push(voiced);
+      if (voiced) out.push(isWork(voiced) ? cloneElement(voiced, { first: runs[i].first, last: runs[i].last }) : voiced);
       continue;
     }
     if (CENTRED.has(m.kind)) {

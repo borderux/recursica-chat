@@ -5,10 +5,10 @@
 // A run is keyed on the author's id, and only bubbles a person sees count:
 // - a message the thread hides (a plan card a status message stands in for, a quiet line) is skipped,
 //   so the bubble after it is judged by the bubble before it;
-// - a message shown on its own, with its own name or none (a status message, an agent's note, a
-//   centered note), ends the run;
+// - a message shown on its own, with its own name or none (an agent's note, a centered note), ends the run;
 // - a time divider ends the run;
-// - a status message that ended as its agent's answer starts a run, so it keeps the name line it had.
+// - an agent's work (a status message) is one of its bubbles: two in a row show its name and picture once,
+//   however far apart they began. A person's bubbles further apart than RUN_GAP_MS start a new run.
 // Each bubble's name and color come from its own author (bubbleAgent), never from its run.
 
 /** How a message shows in the thread: as a bubble, on its own, or not at all. */
@@ -21,11 +21,9 @@ export interface ThreadRow {
   ts: number;
   /** A time divider shows just before it. */
   divider: boolean;
-  /** A status message that ended as its agent's answer (agentvoice.ts answered). */
-  answer: boolean;
 }
 
-/** Bubbles of one author further apart than this start a new run. */
+/** Bubbles of one person further apart than this start a new run. */
 export const RUN_GAP_MS = 5 * 60_000;
 
 type Authored = { kind: string; authorType: string; authorId: string; meta?: Record<string, any> };
@@ -49,7 +47,7 @@ export function bubbleRuns(rows: ThreadRow[]): { first: boolean; last: boolean }
       return;
     }
     const prev = rows[open];
-    if (prev && !cut && !r.answer && prev.author === r.author && r.ts - prev.ts < RUN_GAP_MS) {
+    if (prev && !cut && prev.author === r.author && (r.author.startsWith("agent:") || r.ts - prev.ts < RUN_GAP_MS)) {
       out[i].first = false;
       out[open].last = false;
     }

@@ -249,10 +249,10 @@ test("the line afterwards: another one takes its place on the open page, with th
   await page.waitForSelector(`${card} [role="radiogroup"]`);
   const item = LIST.list.items[0];
   await page.click(`${card} [data-item="${item.value}"]`);
+  const q = await page.$eval(card, (e) => (e as HTMLElement).dataset.openQuestion);
   await page.click(`${card} form button`);
   await answered(card, line(LIST, item.label));
   const task = new URL(windowAt).searchParams.get("task");
-  const q = await page.$eval(card, (e) => (e as HTMLElement).dataset.openQuestion);
   const later = (body: unknown) => service("PATCH", `/api/service/tasks/${task}/comments/${q}`, body);
   await later({ said: "Not kept in {answer}", why: "The folder can't be reached" });
   await waitFor(async () => (await inner(".asked-why").catch(() => "")) === `Not kept in ${item.label}. The folder can't be reached.`, "what came out instead", 10_000, 100);
