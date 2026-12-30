@@ -4,6 +4,7 @@
 // needs one more thing opens it under the row (ui/choiceinput.tsx).
 // Answered, the card says it (ui/questioncard.tsx). A question with files, a recommendation or
 // something to say beside a button keeps the table of options there.
+import type { ReactNode } from "react";
 import type { TaskComment } from "../api.ts";
 import { buttonChoices } from "../answerfield.ts";
 import { asksMore } from "../choiceinputs.ts";
@@ -11,10 +12,10 @@ import { asksMore } from "../choiceinputs.ts";
 /** Whether a question's answers show as a row of buttons. */
 export const quickAnswers = (q: TaskComment): boolean => !q.choices?.some((c) => c.file || c.recommended || (c.description && (!q.series || q.ownAnswer)));
 
-/** `turned`: the choice the card's text field, or its list, stands for now, after a click on its button. */
-export function QuestionButtons({ q, live, busy, turned, onChoose }: { q: TaskComment; live: boolean; busy: boolean; turned: string; onChoose: (choice: string) => void }) {
+/** `children`: one more button in the row. `turned`: the choice the card's text field, or its list, stands for now, after a click on its button. */
+export function QuestionButtons({ q, live, busy, turned, onChoose, children }: { children?: ReactNode; q: TaskComment; live: boolean; busy: boolean; turned: string; onChoose: (choice: string) => void }) {
   const choices = live ? buttonChoices(q) : (q.choices ?? []);
-  if (!choices.length) return null; // each is for others (server/src/choiceroles.ts): the card says for whom
+  if (!choices.length && !children) return null; // each is for others (server/src/choiceroles.ts): the card says for whom
   return (
     <div className="q-quick" role="group" aria-label="Your answer">
       {choices.map((c) =>
@@ -28,6 +29,7 @@ export function QuestionButtons({ q, live, busy, turned, onChoose }: { q: TaskCo
           </span>
         ),
       )}
+      {children}
     </div>
   );
 }

@@ -18,7 +18,7 @@ export function AnswerFieldForm({ field, turned, begin, busy, onSend }: { field:
     if (!begin || !el) return;
     setText((t) => (t.trim() ? `${t.trimEnd()}\n` : "") + begin.text);
     el.focus();
-    el.scrollIntoView({ block: "nearest" });
+    el.form?.scrollIntoView({ block: "nearest" });
   }, [begin]);
   const send = (e: FormEvent) => {
     e.preventDefault();

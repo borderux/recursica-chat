@@ -189,6 +189,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
     card.current?.querySelector<HTMLElement>(`button[data-choice="${turned}"]`)?.focus();
     setTurned("");
   };
+  // its groups in a window: the button stands in the row of the others
+  const editAll = live && q.groupsButton ? <GroupsButton q={q} busy={busy} onSend={answerGroups} /> : null;
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
@@ -219,7 +221,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       ) : hasMenus(q) ? (
         <QuestionMenus q={q} live={live} busy={busy} turned={turned} onChoose={take} />
       ) : quickAnswers(q) ? (
-        <QuestionButtons q={q} live={live} busy={busy} turned={turned} onChoose={take} />
+        <QuestionButtons q={q} live={live} busy={busy} turned={turned} onChoose={take}>{editAll}</QuestionButtons>
       ) : (
         <table className="q-options">
           <tbody>
@@ -263,7 +265,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           </tbody>
         </table>
       )}
-      {live && q.groupsButton && <GroupsButton q={q} busy={busy} onSend={answerGroups} />}
+      {!quickAnswers(q) && editAll}
       {more && <ChoiceInput key={more.value} c={more} busy={busy} onSend={(given) => void answer({ choice: more.value, value: given.value }, undefined, given)} onClose={closeMore} />}
       {field && <AnswerFieldForm field={field} turned={!!turned} begin={begin} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
       {live && choices.some((c) => c.file) && (
