@@ -40,6 +40,9 @@
   /* an agent's session: what it does, and under that its process */
   .term-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
   .term-wrap .drawer-p { border-left: 0; border-top: 1px solid var(--line); }
+  .term-wrap .drawer-p > * { flex: none; }
+  /* the picture beside the sign-in form: styles.css hides it here, but its own style said otherwise */
+  .center-card > .side { display: none !important; }
 }
 /* "Story" and "Watch" as icons, so that the chat's name has room */
 @media (max-width: 1023px) {
