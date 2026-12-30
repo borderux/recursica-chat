@@ -147,3 +147,39 @@ test("a chat on a phone: the task list's open tasks first, the done ones as one 
   await page.waitForSelector(".row-chat", { visible: true });
   assert.ok(page.url().endsWith("/chats"), "Back is the list, and it stays the list");
 });
+
+test("the story on a phone and a tablet: it fits, and its close leads back to the chat", async () => {
+  for (const width of [390, 768]) {
+    await at(width);
+    await page.goto(`${h.url}/chats/${ids.chat}`, { waitUntil: "networkidle0" });
+    await (await page.waitForSelector(".story-btn"))!.tap();
+    await page.waitForSelector(".story-p", { visible: true });
+    assert.deepEqual(await tooWide(), [], `the story at ${width}`);
+    await page.tap('.story-p button[aria-label="Close the story"]');
+    await page.waitForSelector(".composer textarea", { visible: true });
+    assert.ok(page.url().endsWith(`/chats/${ids.chat}`));
+  }
+});
+
+test("an iPhone's keyboard, which covers the page: the field stays above it, in a chat and in a card", async () => {
+  await at(390);
+  const [chat, card] = [[`/chats/${ids.chat}`, ".composer textarea"], [`/board?task=${ids.task}`, ".overlay .modal-f"]];
+  for (const [path, field] of [chat, card]) {
+    await page.goto(h.url + path, { waitUntil: "networkidle0" });
+    await page.waitForSelector(field, { visible: true });
+    // as Safari says it: the window keeps its height, the visible part doesn't
+    const keyboard = (height: number | null) =>
+      page.evaluate((height) => {
+        const v = window.visualViewport!;
+        if (height === null) delete (v as any).height;
+        else Object.defineProperty(v, "height", { value: height, configurable: true });
+        v.dispatchEvent(new Event("resize"));
+      }, height);
+    const bottom = () => page.$eval(field, (e) => e.getBoundingClientRect().bottom);
+    assert.ok((await bottom()) > 500, "at the bottom of the whole screen");
+    await keyboard(500);
+    assert.ok((await bottom()) <= 500, `${field} is above the keyboard: ${await bottom()}`);
+    await keyboard(null);
+    assert.ok((await bottom()) > 500, "and back");
+  }
+});
