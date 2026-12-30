@@ -7,7 +7,7 @@ import type { TaskComment } from "./api.ts";
 export function shownInPlace(q: TaskComment, list: readonly TaskComment[]): TaskComment {
   if (!q.series) return q;
   const mine = list.filter((c) => c.series?.id === q.series!.id && !c.deleted && !!c.choices?.length);
-  return mine.find((c) => !c.answer) ?? mine.reduce((a, c) => (c.series!.at > a.series!.at ? c : a), q);
+  return mine.find((c) => !c.answer && !c.closed) ?? mine.reduce((a, c) => (c.series!.at > a.series!.at ? c : a), q);
 }
 
 /** "2 of 5"; "" for a question alone. */

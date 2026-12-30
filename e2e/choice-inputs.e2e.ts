@@ -241,3 +241,42 @@ test("a card of today, with words beside a button, keeps its table", async () =>
   assert.equal(await page.$$(`${card} .q-options tr`).then((l) => l.length), 2);
   assert.match(await inner(card), /Best by day\./);
 });
+
+test("the line afterwards: another one takes its place on the open page, with the reason under it when it came out otherwise", async () => {
+  const card = await asked();
+  await page.click(button(card, LIST));
+  await page.waitForSelector(`${card} [role="radiogroup"]`);
+  const item = LIST.list.items[0];
+  await page.click(`${card} [data-item="${item.value}"]`);
+  await page.click(`${card} form button`);
+  await answered(card, line(LIST, item.label));
+  const task = new URL(windowAt).searchParams.get("task");
+  const q = await page.$eval(card, (e) => (e as HTMLElement).dataset.openQuestion);
+  const later = (body: unknown) => service("PATCH", `/api/service/tasks/${task}/comments/${q}`, body);
+  await later({ said: "Not kept in {answer}", why: "The folder can't be reached" });
+  await answered(card, `Not kept in ${item.label}, chosen by ${WHO} The folder can't be reached.`);
+  await later({ said: "Kept in {answer}" });
+  await answered(card, `Kept in ${item.label}, chosen by ${WHO}`);
+  await page.goto(windowAt, { waitUntil: "networkidle0" });
+  await waitFor(async () => flat(await page.$eval("body", (e) => (e as HTMLElement).innerText)).includes(`Kept in ${item.label}`), "in the task's window", 10_000, 100);
+});
+
+test("a list to pick several from: its button says what it does, and a choice beside it answers with one click", async () => {
+  const several = { title: "Which projects should this use?", body: "Which projects should this use?", choices: [...LIST.list.items.slice(0, 2), { value: "without", label: "Use no project" }], pick: { many: true, button: "Use them", beside: ["without"] } };
+  const open = async () => {
+    const card = await asked(several);
+    await page.click(`${card} .q-pick-open`);
+    await page.waitForSelector(`${card} .q-pick-list`);
+    return card;
+  };
+  let card = await open();
+  assert.equal((await page.$$(`${card} .q-pick-row`)).length, 2, "not in the list");
+  assert.deepEqual(await page.$$eval(`${card} .q-pick-f button`, (l) => l.map((b) => [(b as HTMLElement).innerText.trim(), (b as HTMLButtonElement).disabled])), [["Use them", true], ["Use no project", false]]);
+  assert.deepEqual(await spills(card), []);
+  await page.click(button(card, { value: "without" }));
+  await answered(card, `Use no project, chosen by ${WHO}`);
+  card = await open();
+  for (const x of several.choices.slice(0, 2)) await page.click(`${card} .q-pick-row[data-choice="${x.value}"]`);
+  await page.click(`${card} .q-pick-f .primary`);
+  await answered(card, `${several.choices[0].label} and ${several.choices[1].label}, chosen by ${WHO}`);
+});

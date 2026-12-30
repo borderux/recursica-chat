@@ -13,6 +13,10 @@ const labels = (choices: TaskComment["choices"], picked: readonly string[]) => j
 /** The answer's labels in one line; "" while there's no answer. */
 export const pickedLabels = (q: Pick<TaskComment, "choices" | "answer">): string => (q.answer ? labels(q.choices, q.answer.choices ?? [q.answer.choice]) : "");
 
+/** The choices in the list, and those that stand as buttons next to the list's own. */
+export const listed = (q: Pick<TaskComment, "choices" | "pick">): Choice[] => (q.choices ?? []).filter((c) => !q.pick?.beside?.includes(c.value));
+export const besides = (q: Pick<TaskComment, "choices" | "pick">): Choice[] => (q.choices ?? []).filter((c) => q.pick?.beside?.includes(c.value));
+
 /** What the closed dropdown says: the labels picked so far, else what to do. */
 export const dropdownWords = (q: Pick<TaskComment, "choices" | "pick">, picked: readonly string[]): string => labels(q.choices, picked) || (q.pick?.many ? "Choose one or more" : "Choose one");
 

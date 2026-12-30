@@ -19,6 +19,7 @@
 //                         and the agent voice routes answer 404 (see agentvoice.ts)
 //   CIRCLECHAT_TRAINING_CHOICE  off (default) | on: on, a question may ask whether its answer trains the agent
 //                         (see trainingchoice.ts)
+//   CIRCLECHAT_GROUP_VERSIONS  "on": a goal has versions people can save (default: off; see groupversions.ts)
 //   CIRCLECHAT_GATEWAY_PORT  port of a separate listener for the model gateway's routes; unset, none (see gatewayroute.ts)
 //   CIRCLECHAT_GATEWAY_HOST  its bind address (default 127.0.0.1)
 //   CIRCLECHAT_GATEWAY_KEY_FILE  file holding the key that listener requires
@@ -46,6 +47,7 @@ import { startGatewayRoute } from "./gatewayroute.ts";
 import { agentDirectMessages } from "./agentdms.ts";
 import { agentVoice } from "./agentvoice.ts";
 import { trainingChoice } from "./trainingchoice.ts";
+import { groupVersions } from "./groupversions.ts";
 import { appTicketsOf } from "./apptickets.ts";
 import { holdWaitingTasks } from "./taskwaiting.ts";
 import { holdStoppedTasks } from "./taskstopped.ts";
@@ -59,6 +61,7 @@ if (!agentDirectMessages()) console.log("Direct messages to agents: off. People 
 if (!agentVoice()) console.log("Agent voice: off. A service's agents show as notes and plan cards (CIRCLECHAT_AGENT_VOICE=off).");
 // and on a training choice setting it doesn't know
 if (trainingChoice()) console.log("Training choice: on. A question may ask whether its answer trains the agent (CIRCLECHAT_TRAINING_CHOICE=on).");
+if (groupVersions()) console.log("Goal versions: on. People can save the open version of a goal (CIRCLECHAT_GROUP_VERSIONS=on).");
 // and on a tool default it doesn't know
 if (toolDefault() === "block") console.log("Tools: a connected app's tool with no rule is blocked (CIRCLECHAT_TOOL_DEFAULT=block).");
 // fails here too, on an address it can't read

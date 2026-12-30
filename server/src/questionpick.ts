@@ -6,6 +6,9 @@
 //   MAX_PICK_CHOICES of `{ value, label, description?, unavailable? }`. `unavailable` is why a choice
 //   can't be picked, one line: it's listed with that reason. At least one choice can be picked.
 //   `many`: more than one may be picked. `none`: the value of the choice that goes with no other.
+//   `button`: what the button under the list says, "Use this" without it. `beside`: 1 to MAX_BESIDE values
+//   of choices that stand as buttons next to it and not in the list, such as "Use no project". One click
+//   answers with that choice alone. A service sends these two only where features has pickButtons.
 // - The answer: POST /api/tasks/:id/comments/:cid/answer { choices: ["s1", "s2"] }. The question's
 //   `answer` carries `choices`, every value in the question's order, and `choice`, the first of them,
 //   for a reader that knows one. The answer comment's body is every label, "A, B and C".
@@ -22,11 +25,15 @@ import { CommentRefusal, type Choice } from "./taskcomments.ts";
 
 export const MAX_PICK_CHOICES = 100;
 export const MAX_UNAVAILABLE = 200;
+export const MAX_PICK_BUTTON = 80;
+export const MAX_BESIDE = 3;
 
 export interface Pick {
   many?: true;
   none?: string;
   again?: true;
+  button?: string;
+  beside?: string[];
 }
 
 const refuse = (why: string): never => {
@@ -41,11 +48,14 @@ const flag = (v: unknown, name: string): boolean => {
 export function parsePick(raw: unknown, isQuestion: boolean): Pick | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!isQuestion) refuse("pick is for a question, with choices");
-  if (typeof raw !== "object" || Array.isArray(raw)) refuse("pick must be { many, none, again }");
-  const { many, none, again, ...rest } = raw as Record<string, unknown>;
-  if (Object.keys(rest).length) refuse("pick takes many, none and again only");
+  if (typeof raw !== "object" || Array.isArray(raw)) refuse("pick must be { many, none, again, button, beside }");
+  const { many, none, again, button, beside, ...rest } = raw as Record<string, unknown>;
+  if (Object.keys(rest).length) refuse("pick takes many, none, again, button and beside only");
   if (none !== undefined && typeof none !== "string") refuse("pick.none must be a choice's value");
-  return { ...(flag(many, "many") ? { many: true as const } : {}), ...(none !== undefined ? { none: none as string } : {}), ...(flag(again, "again") ? { again: true as const } : {}) };
+  const says = typeof button === "string" ? button.trim() : "";
+  if (button !== undefined && (!says || /[\r\n]/.test(says) || says.length > MAX_PICK_BUTTON)) refuse(`pick.button must be one line of 1 to ${MAX_PICK_BUTTON} characters`);
+  if (beside !== undefined && (!Array.isArray(beside) || !beside.length || beside.length > MAX_BESIDE || beside.some((v) => typeof v !== "string") || new Set(beside).size !== beside.length)) refuse(`pick.beside must be 1 to ${MAX_BESIDE} choices' values, each once`);
+  return { ...(flag(many, "many") ? { many: true as const } : {}), ...(none !== undefined ? { none: none as string } : {}), ...(flag(again, "again") ? { again: true as const } : {}), ...(says ? { button: says } : {}), ...(beside === undefined ? {} : { beside: beside as string[] }) };
 }
 
 const TAKES = ["value", "label", "description", "unavailable"];
@@ -68,6 +78,12 @@ export function parseUnavailable(raw: unknown, n: number): string | undefined {
 /** The pick and its choices fit each other. Throws a 400. */
 export function checkPick(pick: Pick, choices: readonly Choice[]): void {
   if (!choices.some((c) => !c.unavailable)) refuse("no choice can be picked: leave at least one without unavailable");
+  for (const v of pick.beside ?? []) {
+    const c = choices.find((x) => x.value === v);
+    if (!c) refuse(`pick.beside, ${v}, isn't one of the choices`);
+    if (c!.unavailable) refuse("a choice pick.beside names can't be unavailable");
+  }
+  if (!choices.some((c) => !c.unavailable && !pick.beside?.includes(c.value))) refuse("the list has no choice that can be picked: leave at least one that isn't in pick.beside");
   if (pick.none === undefined) return;
   const none = choices.find((c) => c.value === pick.none);
   if (!none) refuse(`pick.none, ${pick.none}, isn't one of the choices`);
@@ -97,6 +113,8 @@ export function pickedChoices(raw: unknown, pick: Pick, choices: readonly Choice
   }
   if (values.length > 1 && !pick.many) refuse("This question takes one choice");
   if (values.length > 1 && pick.none !== undefined && values.includes(pick.none)) refuse(`"${choices.find((c) => c.value === pick.none)!.label}" goes with no other choice`);
+  const alone = values.length > 1 ? choices.find((c) => values.includes(c.value) && pick.beside?.includes(c.value)) : undefined;
+  if (alone) refuse(`"${alone.label}" goes with no other choice`);
   return choices.filter((c) => values.includes(c.value));
 }
 

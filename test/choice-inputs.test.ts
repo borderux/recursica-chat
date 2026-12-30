@@ -138,3 +138,54 @@ test("an answer with a name: trimmed, never empty or too long; a plain choice ca
     await h.close();
   }
 });
+
+test("the line afterwards: the question's own agent puts the true one in its place, and who chose what stays", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    assert.equal((await s.service("GET", "/api/service/features")).json.saidLater, true);
+    const a = await s.ask();
+    const later = (body: unknown, q = a.q) => s.service("PATCH", `/api/service/tasks/${a.task}/comments/${q}`, body);
+    assert.equal((await later({ said: "Added to {answer}" })).status, 409, "nobody answered yet");
+    assert.equal((await a.answer({ choice: "add", value: "p2" })).status, 201);
+    const before = (await a.read()).find((c) => c.id === a.q).answer;
+    for (const body of [undefined, {}, { said: "Added" }, { said: "Added to {answer}", choice: "new" }, { said: "Added to {answer}", why: "" }, { said: "Added to {answer}", why: "x".repeat(201) }]) assert.equal((await later(body)).status, 400, JSON.stringify(body));
+
+    const heard: any[] = [];
+    const off = h.app.svc.bus.onEvent((e: any) => void (e.type === "task_comment" && heard.push(e.comment)));
+    const failed = await later({ said: "Not added to {answer}", why: "The folder can't be reached" });
+    assert.equal(failed.status, 200, JSON.stringify(failed.json));
+    const line = web.answerParts(failed.json.comment)!;
+    assert.equal(web.chosenLine(line, "Person A"), "Not added to Park signs, chosen by Person A");
+    assert.equal(line.why, "The folder can't be reached");
+    assert.match(server.answeredLine(failed.json.comment, "Person A", "today"), /Not added to Park signs\. Person A chose this, today\. The folder can't be reached\.$/);
+
+    assert.equal((await later({ said: "Really added to {answer}" })).status, 200);
+    assert.equal((await later({ said: "Really added to {answer}" })).status, 200, "the same again changes nothing");
+    assert.deepEqual(heard.map((c) => c.id), [a.q, a.q], "no event for the answer: nobody answered again");
+    if (typeof off === "function") off();
+    const list = await a.read();
+    const q = list.find((c) => c.id === a.q);
+    assert.deepEqual(q.answer, before, "who, what and when");
+    assert.equal("why" in q.choices.find((c: any) => c.value === "add"), false);
+    assert.equal(list.find((c) => c.answerTo === a.q).body, "Really added to Park signs");
+    const tasks = (await s.owner.get("/api/tasks")).json.tasks as any[];
+    assert.equal(tasks.find((t) => t.id === a.task).answered.label, "Really added to Park signs", "on the Board too");
+
+    // another service, whose agent didn't ask, can't
+    const helper = await mockAgent(s.owner, "helper");
+    serviceCommand(h.app.db, "service-create", ["other-service"]);
+    serviceCommand(h.app.db, "service-drive", ["other-service", "helper"]);
+    const other = serviceCommand(h.app.db, "service-token", ["other-service"]).stdout ?? "";
+    const chat = h.app.svc.task(a.task)!.chatId;
+    assert.ok((await s.owner.post(`/api/chats/${chat}/members`, { type: "agent", id: helper.id })).status < 300);
+    const r = await fetch(`${h.url}/api/service/tasks/${a.task}/comments/${a.q}`, { method: "PATCH", headers: { authorization: `Bearer ${other}`, "content-type": "application/json" }, body: JSON.stringify({ said: "Lost {answer}" }) });
+    assert.equal(r.status, 403, await r.text());
+    // a plain choice has no such line
+    const b = await s.ask();
+    await b.answer({ choice: "look" });
+    assert.equal((await s.service("PATCH", `/api/service/tasks/${b.task}/comments/${b.q}`, { said: "Read {answer}" })).status, 409);
+  } finally {
+    await h.close();
+  }
+});

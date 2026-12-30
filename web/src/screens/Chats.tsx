@@ -19,6 +19,7 @@ import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
 import { MessageButtons } from "../ui/messagebuttons.tsx";
 import { answered } from "../agentvoice.ts";
 import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
+import { VersionLine } from "../ui/groupversions.tsx";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
@@ -565,6 +566,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         ) : chat.kind === "dm" && !agentDirectMessagesOn() ? (
           <DirectMessageClosedBar chat={chat} agent={dmAgent} />
         ) : (
+          <>
+          <VersionLine chatId={chat.id} />
           <Composer
             chat={chat}
             agents={agentsHere}
@@ -581,6 +584,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
                       : `Message ${title}…`
             }
           />
+          </>
         )}
       </div>
       {info && <GroupInfo chat={chat} onClose={() => go(`/chats/${chatId}`)} />}

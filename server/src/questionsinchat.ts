@@ -11,7 +11,7 @@
 //   asked: an ordinary text message, "A question for you: <its title, or its first line>", carrying the
 //   question as an agent message does. meta.reason is "question_in_chat". The grace leaves the service
 //   time to post its own message first, in its own words, so a question shows in the chat once.
-// - It skips a question that is answered or deleted, one on a task that is done, canceled or archived,
+// - It skips a question that is answered, closed (questionclosed.ts) or deleted, one on a task that is done, canceled or archived,
 //   one in an archived chat, and one whose agent is no longer in the chat.
 // - A question after the first of a series asked one at a time (questionseries.ts) counts as carried when a
 //   message carries an earlier question of it: that message shows the series' latest question.
@@ -110,7 +110,7 @@ export function postOpenQuestions(app: App, since: number, upTo: number): OpenQu
          t.archived_at IS NOT NULL OR t.status IN ('done', 'cancelled') AS closed, ch.archived_at IS NOT NULL AS archived_chat,
          EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = c.id) AS answered
        FROM task_comments c JOIN tasks t ON t.id = c.task_id JOIN chats ch ON ch.id = t.chat_id
-       WHERE c.author_type = 'agent' AND c.choices IS NOT NULL AND c.deleted_at IS NULL
+       WHERE c.author_type = 'agent' AND c.choices IS NOT NULL AND c.deleted_at IS NULL AND c.closed IS NULL
          AND c.created_at > ? AND c.created_at <= ?
        ORDER BY c.created_at`,
     )

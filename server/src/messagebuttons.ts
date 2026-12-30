@@ -73,7 +73,7 @@ export function parseButtons(db: DB, b: any): KeptButtons | undefined | { refuse
 const keptOn = (m: { meta?: Record<string, any> } | undefined): KeptButtons | undefined => (Array.isArray(m?.meta?.buttons?.list) ? (m!.meta!.buttons as KeptButtons) : undefined);
 
 /** Why this person may not press these buttons, or "" when they may. */
-function pressRefusal(db: DB, kept: KeptButtons, userId: string): string {
+export function pressRefusal(db: DB, kept: Pick<KeptButtons, "workRoles">, userId: string): string {
   if (!kept.workRoles?.length) return "";
   const stored = JSON.stringify(kept.workRoles);
   if (!answerRefusal(db, stored, userId)) return "";

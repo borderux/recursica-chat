@@ -70,6 +70,7 @@ import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
+import { registerServiceGroupVersions } from "./groupversions.ts";
 import { registerServiceTyping } from "./servicetyping.ts";
 import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
@@ -488,6 +489,8 @@ export class DrivenAgents {
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
     // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
     registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
+    // a goal's versions, and a press on "Save version" (groupversions.ts)
+    registerServiceGroupVersions(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceTyping(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceRemoveFile(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 
@@ -556,6 +559,11 @@ export class DrivenAgents {
     this.requests.emit("press", sid, state);
   }
 
+  /** A person asked to save a goal's open version (groupversions.ts): told to the service that keeps it alone. */
+  versionSave(sid: string, press: object): void {
+    this.requests.emit("version", sid, press);
+  }
+
   // ---------------------------------------------------------------- the service's socket
   /** Handles an upgrade to /ws/service. Returns false for any other path. */
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
@@ -581,6 +589,8 @@ export class DrivenAgents {
     this.requests.on("reply", onReply);
     const onPress = (sid: string, state: object) => sid === s.id && send({ type: "button_pressed", ...state });
     this.requests.on("press", onPress);
+    const onVersion = (sid: string, press: object) => sid === s.id && send({ type: "version_save", ...press });
+    this.requests.on("version", onVersion);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
       const ids = this.chatIds(s.id);
@@ -605,6 +615,7 @@ export class DrivenAgents {
       this.requests.off("request", onRequest);
       this.requests.off("reply", onReply);
       this.requests.off("press", onPress);
+      this.requests.off("version", onVersion);
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });

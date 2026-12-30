@@ -618,7 +618,7 @@ export interface TaskComment {
   createdAt: number;
   deleted: boolean;
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
-  choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string; ends?: true; small?: true; unavailable?: string; menu?: string; now?: true; list?: ChoiceList; field?: ChoiceField; said?: string }[] | null;
+  choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string; ends?: true; small?: true; unavailable?: string; menu?: string; now?: true; list?: ChoiceList; field?: ChoiceField; said?: string; why?: string }[] | null;
   /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
   answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; given?: { value: string; label: string }; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, and whether people may answer in their own words. */
@@ -636,7 +636,9 @@ export interface TaskComment {
   series?: { id: string; at: number; of: number };
   picture?: { file: string; alt: string; spot?: { x: number; y: number; w: number; h: number } };
   /** On a question answered from a dropdown: more than one, the choice that goes with no other, and whether its answer can be changed (server/src/questionpick.ts). */
-  pick?: { many?: true; none?: string; again?: true };
+  /** On a question its agent closed because nobody answered in time: when, the choice it went on with, and whether that leaves it open (server/src/questionclosed.ts). Its `answer` stays null. */
+  closed?: { at: number; choice?: string; leftOpen?: true };
+  pick?: { many?: true; none?: string; again?: true; button?: string; beside?: string[] };
   /** On a question: the button that opens what it's about (server/src/questioncards.ts). */
   link?: { label: string; url: string };
 }

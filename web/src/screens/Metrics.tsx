@@ -149,19 +149,21 @@ function MetricsTable({ caption, lines, bucket }: { caption: string; lines: (Met
         <tbody>
           {lines.map((l, i) => (
             <tr key={`${l.start ?? ""}|${l.route}|${l.model}|${i}`}>
-              {bucket && <td>{bucketLabel(l.start ?? "", bucket)}</td>}
-              <td>{l.route || "—"}</td>
-              <td>{l.model || "—"}</td>
-              <td className="num">
-                {count(l.calls)}
-                {l.failed ? <span className="metrics-failed"> ({failedNote(l.failed)})</span> : null}
+              {bucket && <td data-name={bucket === "hour" ? "Hour" : "Day"}>{bucketLabel(l.start ?? "", bucket)}</td>}
+              <td data-name="Route">{l.route || "—"}</td>
+              <td data-name="Model">{l.model || "—"}</td>
+              <td className="num" data-name="Calls">
+                <span>
+                  {count(l.calls)}
+                  {l.failed ? <span className="metrics-failed"> ({failedNote(l.failed)})</span> : null}
+                </span>
               </td>
-              <td className="num">{rate(l.tpsMedian)}</td>
-              <td className="num">{rate(l.tpsP10)}</td>
-              <td className="num">{seconds(l.ttftMedianMs)}</td>
-              <td className="num">{seconds(l.ttftP90Ms)}</td>
-              <td className="num">{count(l.tokensIn)}</td>
-              <td className="num">{count(l.tokensOut)}</td>
+              <td className="num" data-name="Output speed, median">{rate(l.tpsMedian)}</td>
+              <td className="num" data-name="Output speed, slowest 10%">{rate(l.tpsP10)}</td>
+              <td className="num" data-name="First token, median">{seconds(l.ttftMedianMs)}</td>
+              <td className="num" data-name="First token, slowest 10%">{seconds(l.ttftP90Ms)}</td>
+              <td className="num" data-name="Tokens in">{count(l.tokensIn)}</td>
+              <td className="num" data-name="Tokens out">{count(l.tokensOut)}</td>
             </tr>
           ))}
         </tbody>
