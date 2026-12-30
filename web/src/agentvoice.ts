@@ -124,7 +124,8 @@ export function stopOf(meta: Record<string, any>): "stop" | "stopping" | "" {
   if (v.done || meta.parked) return "";
   const can = v.rows.filter((h) => helperControls(h, false));
   if (meta.stop || (v.rows.some((h) => h.request === "stop") && !can.some((h) => h.state === "running"))) return "stopping";
-  return meta.wholeStop === true || can.length ? "stop" : "";
+  // from the first second, also before it names a step
+  return meta.wholeStop === true || can.length || !v.rows.length ? "stop" : "";
 }
 
 /** Where a work's stop is: a button while it runs, an entry in its menu that ends it while it waits for a person or its agent is silent; that it was asked for, or said to its agent; or none. */
@@ -136,6 +137,10 @@ export function stopPlace(meta: Record<string, any>): "button" | "menu" | "asked
   // a server without clocks says nothing about waiting: the button, as before
   return !meta.clock || meta.clock.since ? "button" : "menu";
 }
+
+/** Asked to stop, and it hasn't yet: no clock counts on. Not once nobody hears its agent: that shows then. */
+export const stopping = (meta: Record<string, any> | undefined): boolean => !meta?.clock?.silent && ["asked", "sent"].includes(stopPlace(meta ?? {}) ?? "");
+export const STOPPING = "Stopping…";
 
 /** A step that began and doesn't run now, such as while its agent waits for an answer. */
 export const pausedRow = (h: Pick<StatusHelper, "state" | "clock">): boolean => h.state === "running" && !!h.clock && h.clock.since === null;

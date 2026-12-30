@@ -90,8 +90,8 @@
 //   wholeStop: true gets `stop` { by, byId, at }, by the person's handle and id, in its status body, and the
 //   service hears { type: "status_stop", messageId, chatId, by, byId, at } on its socket; no task or row
 //   changes. Any other message: its agent has no stop for the whole work, so the person's own message tells it
-//   (STOP_WORDS); it goes to that agent, which reads its @handle before it. It says "Stop sent" until the agent says
-//   something (heardAfterStop), and what came of it is the agent's to say. Body { end: true }: ended for good, from the menu of work that waits; it goes along in `stop`.
+//   (STOP_WORDS): "stop" alone, which every agent takes at once and which ends its work; it goes to that agent, which reads its @handle before it. It says "Stopping…" until
+//   the work stands or has ended, then "Stopped" (meta.stopped), or that no sign of life comes from its service (workclock.ts). Body { end: true }: ended for good, from the menu of work that waits; it goes along in `stop`.
 //   409 when it's done. A second press changes nothing.
 //
 // The server reads requests and nothing more: what a stop or a background means for the helper is the
@@ -115,6 +115,7 @@ import { trainingChoice } from "./trainingchoice.ts";
 import { groupVersions } from "./groupversions.ts";
 import { groupOfPlan } from "./plangroups.ts";
 import { noStop } from "./agentstop.ts";
+import { registerTypingPeople } from "./servicetyping.ts";
 import { clocked, hold, openStatuses, settle, silenced, type Sync, type WorkClock } from "./workclock.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
@@ -137,7 +138,7 @@ export const HELPER_STATES = ["running", "waiting", "done", "failed", "stopped"]
 export const HELPER_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 export type HelperState = (typeof HELPER_STATES)[number];
 /** What a person's press says in the chat to an agent without a stop for its whole work (POST /api/status/:messageId/stop). */
-export const STOP_WORDS = { pause: "Please stop for now.", pauseOne: (goal: string) => `Please stop "${goal}" for now.`, end: "stop" } as const;
+export const STOP_WORDS = { all: "stop", pauseOne: (goal: string) => `Please stop "${goal}" for now.` } as const;
 export type HelperRequest = "stop" | "background";
 export interface Helper {
   id: string;
@@ -294,7 +295,16 @@ function statusBody(app: App, mid: string): { messageId: string; line: string; d
     if (h.request) out.request = h.request;
     return out;
   });
-  return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers, ...(m.meta.stop ? { stop: m.meta.stop } : {}) };
+  return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers, ...(m.meta.stop || m.meta.stopUnread ? { stop: m.meta.stop ?? m.meta.stopUnread } : {}) };
+}
+
+/** The status body, asked for by its service: a stop in it has reached the agent now, so it may go once the work stands. */
+function readStatus(app: App, mid: string): ReturnType<typeof statusBody> {
+  const body = statusBody(app, mid);
+  const { stopUnread, ...meta } = app.svc.message(mid)!.meta as Record<string, any>;
+  const at = (meta.stop ?? stopUnread)?.at;
+  if (stopUnread || (at && meta.stopRead !== at)) app.db.prepare("UPDATE messages SET meta = ? WHERE id = ?").run(JSON.stringify({ ...meta, stopRead: at }), mid);
+  return body;
 }
 
 /** The agents a message's new text names, kept with it (agentkeys.ts). */
@@ -338,6 +348,8 @@ function heardAfterStop(app: App, chatId: string, agentId: string, questionTask?
     const sent = m.meta.stopSent;
     if (!sent || now() - sent.at > STOP_HEARD_MS) continue;
     const held = questionTask && !sent.end && !tasksOf(m).includes(questionTask) && asksOn(app, questionTask);
+    // "stop" is over when the work is, whatever the agent says before; other words it may not have understood
+    if (!held && !sent.one) continue;
     writeStatus(app, m.id, held ? { stopSent: null, held: { taskId: questionTask } } : { stopSent: { ...sent, heard: true } });
     if (held) hold(app, tasksOf(m), true);
   }
@@ -389,6 +401,19 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
     meta.clock = quiet(meta.clock);
     meta.helpers = meta.helpers.map((h: any) => (h.taskId || !h.clock ? h : { ...h, clock: quiet(h.clock) }));
   }
+  // asked to stop, and now it stands or has ended: stopped, until it goes on
+  const stands = (x: Record<string, any>) => !x.clock?.since && (!!x.waiting || !!x.held || (x.helpers ?? []).some((h: Helper) => h.state === "stopped"));
+  if (meta.done) {
+    if ((m.meta.stop || m.meta.stopSent) && !(helpers.length && helpers.every((h: Helper) => h.state === "done"))) meta.stopped = true;
+  } else if ((m.meta.stop || m.meta.stopSent) && !m.meta.stopped && (stands(meta) || o.free)) {
+    // its service is there and works on it no more: that is no missing sign of life
+    if (o.free && meta.clock?.silent) meta.clock = { worked: meta.clock.worked, since: null };
+    meta.stopped = true;
+    // work that stood already when somebody pressed: its agent may not have heard yet, so its service still gets the stop
+    if (meta.stop && meta.stopRead !== meta.stop.at) meta.stopUnread = meta.stop;
+    delete meta.stop;
+    delete meta.stopSent;
+  } else if (meta.stopped && meta.clock.since) delete meta.stopped;
   if (meta.parked && !meta.clock.silent && !meta.done) {
     // its agent is back after the work counted as stopped: what stood there stays, and the message goes on from here
     const { parked: _p, ...stopped } = m.meta;
@@ -443,7 +468,7 @@ function endAsAnswer(app: App, mid: string, line: string, text: string, helpers:
  * were, and what people asked of the work before, such as a stop, is over.
  */
 function reopen(app: App, m: { id: string; chatId: string; ts: number; meta: Record<string, any> }): void {
-  const { stop: _s, stopSent: _t, held: _h, parked: _p, waiting: _w, ...meta } = m.meta;
+  const { stop: _s, stopRead: _r, stopUnread: _u, stopSent: _t, stopped: _d, held: _h, parked: _p, waiting: _w, ...meta } = m.meta;
   app.db.prepare("DELETE FROM agent_status_requests WHERE message_id = ?").run(m.id);
   const { startedAt } = settle(app.db, m);
   app.db.prepare("UPDATE messages SET meta = ? WHERE id = ?").run(JSON.stringify({ ...meta, done: false, startedAt }), m.id);
@@ -589,7 +614,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
 
   api.get(
     "/api/service/status/:messageId",
-    voiced((c) => c.json(statusBody(app, ownStatus(c).message_id))),
+    voiced((c) => c.json(readStatus(app, ownStatus(c).message_id))),
   );
 
   api.patch(
@@ -653,6 +678,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
 
 /** The person's route. Called from api.ts after the session check. */
 export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesChat: (u: any, chatId: string) => boolean }): void {
+  registerTypingPeople(api, app, can);
   const { db, svc } = app;
   voiceTables(db);
   api.post(
@@ -725,9 +751,10 @@ export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesCh
       const several = worksOf(app, chat.id, agent.id).length > 1;
       if (end === true && several) throw new Refusal(409, `${agent.name} has more than one piece of work in this chat, so this can't end only one. Write which one should end.`);
       // an @ in the goal's name would call somebody
-      const goal = several && m.meta.planId ? groupOfPlan(db, m.meta.planId)?.name.replace(/[@"]/g, "").trim() : "";
-      const words = end === true ? STOP_WORDS.end : goal ? STOP_WORDS.pauseOne(goal) : STOP_WORDS.pause;
-      writeStatus(app, m.id, { stopSent: { byId: u.id, at: now(), ...(end === true ? { end: true } : {}) } });
+      const name = several ? (m.meta.planId && groupOfPlan(db, m.meta.planId)?.name) || (m.meta.helpers ?? []).find((x: Helper) => x.state === "running")?.name || "" : "";
+      const goal = name.replace(/[@"]/g, "").trim();
+      const words = goal ? STOP_WORDS.pauseOne(goal) : STOP_WORDS.all;
+      writeStatus(app, m.id, { stopSent: { byId: u.id, at: now(), ...(goal ? { one: true } : {}), ...(end === true ? { end: true } : {}) } });
       svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body: words, agentText: `@${agent.handle} ${words}`, toAgent: agent.id, meta: { stops: m.id } });
       return c.json(statusBody(app, m.id));
     }),

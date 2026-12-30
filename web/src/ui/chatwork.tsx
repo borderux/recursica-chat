@@ -6,7 +6,7 @@ import type { PlanGroupInfo } from "../board.ts";
 import { groupAbove } from "../groupabove.ts";
 import { useBus } from "../store.tsx";
 
-export const ChatWork = createContext<{ msgs: Message[]; tasks: Task[]; groups?: PlanGroupInfo[] }>({ msgs: [], tasks: [] });
+export const ChatWork = createContext<{ msgs: Message[]; tasks: Task[]; groups?: PlanGroupInfo[]; /** agents that still work though their work was stopped (agentsnow.ts) */ winding?: Set<string> }>({ msgs: [], tasks: [] });
 
 /** The groups the open chat's plans belong to, kept up with the live events. */
 export function useChatGroups(chatId: string): PlanGroupInfo[] {
