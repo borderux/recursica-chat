@@ -10,7 +10,12 @@
 // - The answer: POST /api/tasks/:id/comments/:cid/answer { choice, value }. For a list `value` is one of the
 //   question's own items, for a field the text. The question's `answer` carries `given: { value, label }`:
 //   the item, or the text as both.
-// - Storage: list, field and said with the choices; one more nullable column of task_comments, given, on an answer.
+// - Once the agent has done it: PATCH /api/service/tasks/:id/comments/:cid { said, why? } puts another line in
+//   the first one's place, such as "Added to {answer}" after "Adding to {answer}". `why`, one line, says why
+//   something came out otherwise: "Not added to {answer}", why "The folder can't be reached". Only the question's own agent's
+//   service, and only after an answer from a list or a field. Who answered, what and when never change, and no
+//   answer event goes out: the question's comment does, with the new line. GET /api/service/features: saidLater.
+// - Storage: list, field, said and why with the choices; one more nullable column of task_comments, given, on an answer.
 // - GET /api/service/features carries choiceInputs, always true. An older server would take the choice
 //   without what it asks for, so a service sends these only where it's true.
 import { CommentRefusal, type Choice } from "./taskcomments.ts";
@@ -21,6 +26,7 @@ export const MAX_FIELD = 80;
 const MOST_FIELD = 200;
 const MAX_WORDS = 80;
 const MAX_SAID = 120;
+const MAX_WHY = 200;
 const ITEM_VALUE = /^[A-Za-z0-9._:-]{1,100}$/;
 /** Where the item or the text stands in `said`. */
 export const ANSWER = "{answer}";
@@ -36,6 +42,8 @@ export interface ChoiceInput {
   list?: ChoiceList;
   field?: ChoiceField;
   said?: string;
+  /** Why it came out otherwise, once the agent said so. */
+  why?: string;
 }
 export interface Given {
   value: string;
@@ -60,6 +68,18 @@ function only(v: unknown, what: string, keys: readonly string[]): Record<string,
   return v as Record<string, unknown>;
 }
 
+function parseSaid(v: unknown, what: string): string {
+  const line = words(v, what, MAX_SAID);
+  if (line.split(ANSWER).length !== 2) refuse(`${what} must hold ${ANSWER} once`);
+  return line;
+}
+
+/** The line that takes the first one's place, from a request. Throws a 400. */
+export function parseSaidLater(raw: unknown): { said: string; why?: string } {
+  const b = only(raw, "the body", ["said", "why"]);
+  return { said: parseSaid(b.said, "said"), ...(absent(b.why) ? {} : { why: words(b.why, "why", MAX_WHY) }) };
+}
+
 /** What a choice asks for, from a request: empty when it asks for nothing. Throws a 400. */
 export function parseChoiceInput(c: Record<string, unknown>, n: number, menus: boolean): ChoiceInput {
   const { list, field, said } = c;
@@ -71,8 +91,7 @@ export function parseChoiceInput(c: Record<string, unknown>, n: number, menus: b
   if (menus) refuse(`choice ${n} takes no list and no field in a question with menus`);
   for (const k of ["note", "file"]) if (c[k] === true) refuse(`choice ${n} takes no ${k} beside its list or field`);
   if (!absent(c.decided)) refuse(`choice ${n} takes said, not decided, beside its list or field`);
-  const line = words(said, `choice ${n}'s said`, MAX_SAID);
-  if (line.split(ANSWER).length !== 2) refuse(`choice ${n}'s said must hold ${ANSWER} once`);
+  const line = parseSaid(said, `choice ${n}'s said`);
   const what = `choice ${n}'s ${absent(list) ? "field" : "list"}`;
   const o = only(absent(list) ? field : list, what, ["label", "button", "empty", absent(list) ? "max" : "items"]);
   const asks = { label: words(o.label, `${what}.label`, MAX_WORDS), button: words(o.button, `${what}.button`, MAX_WORDS), empty: words(o.empty, `${what}.empty`, MAX_WORDS) };
