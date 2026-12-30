@@ -8,6 +8,11 @@
 @media (max-width: 1023px) {
   .app, .app-root { min-width: 0; }
 }
+/* words, links and looks stay inside their card, at every width */
+.card-f { flex-wrap: wrap; }
+.group .it > .grow { min-width: 0; overflow-wrap: anywhere; }
+.group .it:has(> .stylepick) { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)) !important; }
+.todo .who.small { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the buttons over the list of chats go on in a second line when they don't fit */
 .list .filters { flex-wrap: wrap; }
 /* the board's four columns fit side by side from 1024px on */
@@ -17,7 +22,9 @@
   .convo-head .right > :is(.story-btn, .watch-btn) { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; background: transparent; }
   .convo-head .right > .story-btn.on { background: var(--accent-soft); }
   .convo-head .right > :is(.story-btn, .watch-btn) .i { width: 20px; height: 20px; }
-  .card-f { flex-wrap: wrap; }
+  /* a new agent: its form over the whole width, the look is in the form too */
+  .convo.add-agent { grid-template-columns: minmax(0, 1fr) !important; }
+  .convo.add-agent > :last-child:not(:first-child) { display: none !important; }
 }
 @media (min-width: 761px) and (max-width: 1023px) {
   .btn, .btn.sm { min-height: 44px; }
@@ -45,6 +52,8 @@
   .rail a .badge { right: 8px; }
   .rail-more { display: grid; place-items: center; color: var(--ink-3); }
   .rail-more.on { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1); }
+  /* the rest is under "More" (ui/phonenav.tsx) */
+  .rail > :is(.rail-wordmark, .app-links, .bottom, [href="/memory"], [href="/metrics"]) { display: none; }
   .app-root.has-detail > .rail-fixed { display: none; }
   /* the back bar: the last child, so it stands on top */
   .app-root.has-detail > .phone-bar { display: flex; flex: none; padding: calc(4px + env(safe-area-inset-top)) 8px 0; background: var(--surface); }
@@ -89,7 +98,15 @@
   .composer { margin: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
   .composer .round, .composer .round.plus { width: 44px; height: 44px; }
   .suggest { padding: 4px 12px 0; }
-  .todo .who { flex: none; }
+  .todo .who:not(.small) { flex: none; }
+  .main.solo > .convo > .convo-head { flex-wrap: wrap; }
+  .main.solo > .convo > .convo-head > .right { width: 100%; margin-left: 0; flex-wrap: wrap; gap: 8px; }
+  .group .it { flex-wrap: wrap; }
+  .group .it > .grow { flex: 1 1 160px; }
+  .group .it > .right { flex-wrap: wrap; max-width: 100%; }
+  .convo.add-agent > .col { padding: 20px 16px !important; }
+  .convo.add-agent .row:has(> h2) { flex-wrap: wrap; }
+  .convo.add-agent :has(> .stylepick) { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)) !important; }
 
   /* windows: over the whole width, and a sheet stays above the keyboard */
   .overlay { padding: 10px; }
@@ -144,5 +161,9 @@
   .board-line-chat { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .board-line > .board-name + .board-line-chat::before { content: "\00b7"; margin-right: 6px; }
   .board-line > :last-child:not(.board-line-chat, .board-name) { margin-left: auto; flex: none; }
+}
+@media (max-width: 760px) {
+  /* "Show everything" as its x, beside the filters and the archived tasks */
+  .board-all { width: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
 }
 @media (max-width: 760px) { .board-cards { grid-template-columns: minmax(0, 1fr); } }
