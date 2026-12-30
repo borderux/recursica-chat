@@ -102,6 +102,7 @@ import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, typ
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
 import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
+import { choiceRefusal, forPerson, rolesToAnswer, valuesFor, withChoiceRoles } from "./choiceroles.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
 
 export const MAX_COMMENT = 4000;
@@ -143,6 +144,8 @@ export interface Choice extends ChoiceInput {
   now?: true;
   /** Why it can't be picked, on a question with a pick or in a menu (questionpick.ts, questionmenus.ts). */
   unavailable?: string;
+  /** Only people in one of these work roles get this button (choiceroles.ts). For services: a person's copy never carries it. */
+  workRoles?: string[];
 }
 /** Who wrote a comment: `name` is the display name; `handle` is how people mention them, a person's username or an agent's handle ("" if unknown). */
 type Author = { type: "user" | "agent"; id: string; name: string; handle: string };
@@ -371,13 +374,13 @@ export function commentsOf(db: DB, taskId: string, asked = false): TaskComment[]
   return rows.map((r) => toJson(db, r, answers.get(r.id), asked));
 }
 
-/** How many of those ask for an approval, with a choice whose value is "approve": the task JSON's openApprovals. */
+/** How many of those ask for an approval, with a choice whose value is "approve" that everyone who may answer has (choiceroles.ts): the task JSON's openApprovals. */
 export function openApprovalsOf(db: DB, taskId: string): number {
   table(db);
   return (
     db
       .prepare(
-        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AND EXISTS (SELECT 1 FROM json_each(q.choices) c WHERE json_extract(c.value, '$.value') = 'approve')",
+        "SELECT COUNT(*) AS n FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AND EXISTS (SELECT 1 FROM json_each(q.choices) c WHERE json_extract(c.value, '$.value') = 'approve' AND json_extract(c.value, '$.workRoles') IS NULL)",
       )
       .get(taskId) as any
   ).n;
@@ -403,22 +406,25 @@ export function openQuestionsOf(db: DB, taskId: string): number {
 export function openQuestionOf(db: DB, taskId: string): { id: string; title?: string; roles: string[] } | null {
   table(db);
   const q = db
-    .prepare("SELECT id, title, work_roles, choices FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
+    .prepare("SELECT id, title, work_roles, own_answer, choices FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1")
     .get(taskId) as any;
   if (!q) return null;
-  return { id: q.id, ...(q.title ? { title: named(q.title, keptOf(storedChoices(q.choices))) } : {}), roles: shownRoles(workRolesOf(db), questionRoles(db, q.work_roles)) };
+  return { id: q.id, ...(q.title ? { title: named(q.title, keptOf(storedChoices(q.choices))) } : {}), roles: shownRoles(workRolesOf(db), rolesToAnswer(db, q.work_roles, storedChoices(q.choices) ?? [], !!q.own_answer)) };
 }
 
 /** The answer to the task's latest question, by a person: who, the value chosen, when (taskfinished.ts). Null while that question has none, whatever an earlier one has. */
-export function lastAnswerOf(db: DB, taskId: string): { userId: string; choice: string; at: number } | null {
+export function lastAnswerOf(db: DB, taskId: string): { userId: string; choice: string; label?: string; at: number } | null {
   table(db);
   const a = db
     .prepare(
-      "SELECT a.author_id, a.choice, a.created_at FROM task_comments a WHERE a.author_type = 'user' AND a.answer_to = " +
+      "SELECT a.author_id, a.choice, a.created_at, (SELECT b.choices FROM task_comments b WHERE b.id = a.answer_to) AS asked FROM task_comments a WHERE a.author_type = 'user' AND a.answer_to = " +
         "(SELECT q.id FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1)",
     )
     .get(taskId) as any;
-  return a ? { userId: a.author_id, choice: a.choice ?? "", at: a.created_at } : null;
+  if (!a) return null;
+  const asked = storedChoices(a.asked);
+  const label = namedChoices(asked, keptOf(asked))?.find((c) => c.value === a.choice)?.label;
+  return { userId: a.author_id, choice: a.choice ?? "", ...(label ? { label } : {}), at: a.created_at };
 }
 
 /** How many of a task's comments aren't deleted: the task JSON's commentCount. Questions and their answers aren't comments to people, so they don't count. */
@@ -446,8 +452,9 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
   if (pick && card.ownAnswer === true) throw new CommentRefusal(400, "a question with a pick takes one of its choices only, no ownAnswer");
-  const choices = rawChoices === undefined ? null : parseChoices(rawChoices, pick);
-  const roles = asComment(() => parseQuestionRoles(app.db, rawWorkRoles, !!choices));
+  const parsed = rawChoices === undefined ? null : parseChoices(rawChoices, pick);
+  const roles = asComment(() => parseQuestionRoles(app.db, rawWorkRoles, !!parsed));
+  const choices = parsed && asComment(() => withChoiceRoles(app.db, rawChoices, parsed, roles, !pick));
   // a question card's title, and whether people may answer in their own words: questions only
   const title = parseQuestionTitle(card.title);
   if (card.ownAnswer !== undefined && card.ownAnswer !== null && typeof card.ownAnswer !== "boolean") throw new CommentRefusal(400, "ownAnswer must be true or false");
@@ -511,9 +518,12 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (own && !q.own_answer) throw new CommentRefusal(400, "This question takes one of its choices only");
   const text = own ? parseCommentBody(rawText) : "";
   const picked = own ? { value: OWN, label: text } : all ? { value: all[0].value, label: joined(all.map((c) => c.label)) } : menuAnswer(choices.find((c) => c.value === rawChoice));
-  if (!picked) throw new CommentRefusal(400, `choice must be one of: ${choices.map((c) => c.value).join(", ")}`);
+  if (!picked) throw new CommentRefusal(400, `choice must be one of: ${valuesFor(db, choices, userId).join(", ")}`);
   // what the choice asks for on the card, checked against the question's own list (choiceinputs.ts)
   const taken = own || all ? undefined : choices.find((c) => c.value === rawChoice);
+  // a button for some work roles takes only them, whatever the page showed (choiceroles.ts)
+  const notYours = taken ? choiceRefusal(db, taken, userId) : "";
+  if (notYours) throw new CommentRefusal(403, notYours);
   const given = givenWith(taken, rawValue);
   const label = given ? saidLine(taken!.said!, given) : picked.label;
   // the note the choice waits for, from the same field: checked before anything is stored
@@ -677,7 +687,8 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
   api.get("/api/tasks/:id/comments", (c) =>
     answer(c, () => {
       const t = visibleTask(c.get("user"), c.req.param("id"));
-      return c.json({ comments: commentsOf(db, t.id) });
+      const uid = c.get("user").id;
+      return c.json({ comments: commentsOf(db, t.id).map((x) => forPerson(db, x, uid)) });
     }),
   );
   api.post("/api/tasks/:id/comments", async (c) => {

@@ -11,7 +11,7 @@ import type { Task, TaskComment } from "./api.ts";
  * closed (questionclosed.ts), not deleted. One this person may answer (`mine`, for work roles) first, then any.
  */
 export const openQuestion = (list: TaskComment[] | null, mine: (q: TaskComment) => boolean = () => true): TaskComment | undefined => {
-  const waiting = list?.filter((c) => !c.deleted && !!c.choices?.length && !c.answer && !c.closed) ?? [];
+  const waiting = list?.filter((c) => !c.deleted && !!c.choices && !c.answer && !c.closed) ?? [];
   return waiting.find(mine) ?? waiting[0];
 };
 
@@ -19,7 +19,7 @@ export const openQuestion = (list: TaskComment[] | null, mine: (q: TaskComment) 
 export const isClosed = (status: Task["status"] | undefined): boolean => status === "done" || status === "cancelled";
 
 /** The latest question on the task, not deleted, answered or not. */
-const latestQuestion = (list: TaskComment[]) => [...list].reverse().find((c) => !c.deleted && !!c.choices?.length);
+const latestQuestion = (list: TaskComment[]) => [...list].reverse().find((c) => !c.deleted && !!c.choices);
 
 /** Where a question's answer sits in the list: its answer comment, else the question itself. */
 const answerAt = (list: TaskComment[], q: TaskComment) => {
@@ -39,13 +39,13 @@ export function waitingNote(list: TaskComment[] | null): TaskComment | undefined
   const a = q?.answer;
   if (!q || !a || !q.choices?.find((c) => c.value === a.choice)?.note) return undefined;
   const after = list.slice(answerAt(list, q) + 1);
-  return after.some((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices?.length) ? undefined : q;
+  return after.some((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices) ? undefined : q;
 }
 
 /** The note the person who answered wrote for it, when the choice waits for one: the first comment after the answer, never another person's words. */
 export function noteOf(list: TaskComment[] | null, q: TaskComment): TaskComment | undefined {
   if (!list || !q.answer || !q.choices?.find((c) => c.value === q.answer!.choice)?.note) return undefined;
-  const first = list.slice(answerAt(list, q) + 1).find((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices?.length);
+  const first = list.slice(answerAt(list, q) + 1).find((c) => c.author.type === "user" && !c.deleted && !c.answerTo && !c.choices);
   return first?.author.id === q.answer.by.id ? first : undefined;
 }
 
@@ -87,7 +87,7 @@ export function needsYouBox(list: TaskComment[] | null, mine?: (q: TaskComment) 
   const last = latestQuestion(list);
   if (last?.answer || last?.closed) {
     const after = list.slice(answerAt(list, last) + 1);
-    if (!after.some((c) => c.author.type === "agent" && !c.deleted && !c.choices?.length)) return { question: last };
+    if (!after.some((c) => c.author.type === "agent" && !c.deleted && !c.choices)) return { question: last };
   }
   return { answerBox: true };
 }

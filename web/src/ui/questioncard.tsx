@@ -289,7 +289,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
 
 /** What was asked on a task and how it was answered, under its details: never as comments. */
 export function QuestionRecord({ list, onAnswered, reload, closed = false }: { closed?: boolean; list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
-  const asked = (list ?? []).filter((c) => !c.deleted && !!c.choices?.length);
+  const asked = (list ?? []).filter((c) => !c.deleted && !!c.choices);
   const answerer = usePersonName();
   if (!asked.length) return null;
   return (

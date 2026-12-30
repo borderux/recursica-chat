@@ -28,7 +28,8 @@ test("a waiting question with buttons fills the box, never the Answer box", () =
   const later = question();
   assert.equal(openQuestion([answered, gone, q, later]), q);
   assert.equal(openQuestion([note]), undefined, "a plain comment is no question");
-  assert.equal(openQuestion([comment({ choices: [] })]), undefined, "no choices, no buttons: not this kind of question");
+  const others = comment({ choices: [] });
+  assert.equal(openQuestion([others]), others, "every button is for others (server/src/choiceroles.ts): a question still");
 });
 
 test("while the comments load: nothing, never the Answer box; with no question at all: the Answer box", () => {

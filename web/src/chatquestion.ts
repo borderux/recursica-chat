@@ -38,7 +38,7 @@ export function chatQuestionView(ref: ChatQuestionRef, list: TaskComment[] | nul
   // a series asked one at a time: its latest question shows in the first one's place
   const q = asked && shownInPlace(asked, list);
   if (!q || q.deleted) return { kind: "gone" };
-  if (!q.choices?.length) return open();
+  if (!q.choices) return open(); // with none for this person it's a question still (server/src/choiceroles.ts)
   if (q.answer && waitingNote(list)?.id === q.id) return { kind: "note", q };
   return { kind: "question", q };
 }

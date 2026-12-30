@@ -149,6 +149,16 @@ test("who finished a task: the person who approved it, the agent that finished i
     h.app.svc.updateTask(s.task.id, { status: "done" });
     assert.deepEqual(h.app.svc.task(s.task.id).finished, { how: "approved", by: { type: "user", id: s.a.id, name: "Person A" }, at: ans.createdAt });
 
+    // the same choice under another name isn't an approval: the line says what the button said
+    const step = h.app.svc.createTask({ chatId: s.chat.id, title: "Lay out the week", assigneeType: "agent", assigneeId: s.designer.id, createdBy: s.a.id });
+    h.app.svc.updateTask(step.id, { status: "needs_you" });
+    const go = (await s.ask({ body: "Go ahead with this layout?", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }] }, step.id)).json.comment;
+    const went = (await s.a.c.post(`/api/tasks/${step.id}/comments/${go.id}/answer`, { choice: "approve" })).json.comment;
+    h.app.svc.updateTask(step.id, { status: "done" });
+    const gone = h.app.svc.task(step.id).finished!;
+    assert.deepEqual({ ...gone }, { how: "answered", pressed: "Go ahead", by: { type: "user", id: s.a.id, name: "Person A" }, at: went.createdAt });
+    assert.equal(finishedWords({ how: "answered", pressed: "Go ahead", by: { type: "user", id: "u", name: "x" }, at: 0 }, "Person A"), "Go ahead, by Person A");
+
     // an agent's task with no question, done by the agent
     const work = h.app.svc.createTask({ chatId: s.chat.id, title: "Gather the inputs", assigneeType: "agent", assigneeId: s.designer.id, createdBy: s.a.id });
     h.app.svc.updateTask(work.id, { status: "done" });

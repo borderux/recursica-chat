@@ -12,6 +12,7 @@ import { REPO_ROOT } from "./agents/engines.ts";
 import { allowedOrigins, originProblem } from "./origin.ts";
 import { isDeactivated } from "./deactivate.ts";
 import { eventFor } from "./eventfilter.ts";
+import { forPerson } from "./choiceroles.ts";
 import { titledStatic } from "./pagetitle.ts";
 import { resolveListenAddress } from "./hosting.ts";
 import type { BrowserInputEvent, BrowserScreencastMode } from "./browser/types.ts";
@@ -349,7 +350,7 @@ export function createHttpServer(app: App, opts?: { webDistDir?: string }): Http
       if (e.type === "signed_out") return e.userId === uid && !stillSignedIn() ? hangUp(ws) : undefined;
       const role = currentRole();
       if (!role) return;
-      const seen = eventFor(e, { userId: uid, isAdmin: role === "admin" || role === "owner", seesChat: visible }); // eventfilter.ts: the same rule as the REST routes
+      const seen = eventFor(e, { userId: uid, isAdmin: role === "admin" || role === "owner", seesChat: visible, comment: (x) => forPerson(app.db, x as any, uid) }); // eventfilter.ts: the same rule as the REST routes
       if (!seen) return;
       ws.send(JSON.stringify(seen));
     });
