@@ -120,7 +120,7 @@ test("every other screen", async () => {
     ["memory of a chat", `/memory?f=chat&id=${ids.chat}`],
     ["metrics", "/metrics"],
     ["settings", "/settings"],
-    ...["server", "engines", "models", "apps", "mcp", "triggers", "log"].map((s): [string, string] => [`settings ${s}`, `/settings/${s}`]),
+    ...["server", "engines", "models", "slack", "apps", "mcp", "triggers", "log"].map((s): [string, string] => [`settings ${s}`, `/settings/${s}`]),
   ]);
 });
 
