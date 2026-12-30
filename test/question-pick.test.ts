@@ -116,7 +116,7 @@ test("a question with a pick that can't work is refused; one without a pick is a
     const bad: [Record<string, unknown>, RegExp][] = [
       [{ pick: "many" }, /pick must be/],
       [{ pick: { many: "yes" } }, /pick\.many must be true or false/],
-      [{ pick: { most: 3 } }, /takes many, none and again only/],
+      [{ pick: { most: 3 } }, /takes many, none, again, button and beside only/],
       [{ pick: { none: "nothing" } }, /isn't one of the choices/],
       [{ pick: { none: "s3" } }, /can't be unavailable/],
       [{ choices: [] }, /1 to 100 choices/],
