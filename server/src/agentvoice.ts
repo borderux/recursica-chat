@@ -28,6 +28,7 @@
 //   questionMenus is always true: a question's choices may sit in small menus, and its picture may leave
 //   the spot out (questionmenus.ts).
 //   questionClosing is always true: the service may close its own question nobody answered (questionclosed.ts).
+//   choiceRoles is always true: a button of a question may be for some work roles only (choiceroles.ts).
 //   messageButtons is on exactly when agent voice is: an agent's message may carry one or two buttons
 //   (`buttons` and `workRoles` on the two routes below that post the agent's text; messagebuttons.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
@@ -350,7 +351,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

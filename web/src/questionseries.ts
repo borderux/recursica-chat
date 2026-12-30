@@ -6,7 +6,7 @@ import type { TaskComment } from "./api.ts";
 /** The question that shows in a question's place: its series' latest one, itself without a series. */
 export function shownInPlace(q: TaskComment, list: readonly TaskComment[]): TaskComment {
   if (!q.series) return q;
-  const mine = list.filter((c) => c.series?.id === q.series!.id && !c.deleted && !!c.choices?.length);
+  const mine = list.filter((c) => c.series?.id === q.series!.id && !c.deleted && !!c.choices);
   return mine.find((c) => !c.answer && !c.closed) ?? mine.reduce((a, c) => (c.series!.at > a.series!.at ? c : a), q);
 }
 

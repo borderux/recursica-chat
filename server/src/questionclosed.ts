@@ -55,6 +55,7 @@ function takenChoice(raw: unknown, choices: readonly Choice[]): Choice | undefin
   const c = choices.find((x) => x.value === raw);
   if (!c) throw new CommentRefusal(400, `choice must be one of: ${choices.map((x) => x.value).join(", ")}`);
   if (c.note || c.file || c.list || c.field) throw new CommentRefusal(400, `"${choiceText(c)}" needs a person's words, files or pick, so it can't be taken without them`);
+  if (c.workRoles) throw new CommentRefusal(400, `"${choiceText(c)}" is for some work roles, so it can't be taken without a person who has one`);
   if (c.unavailable) throw new CommentRefusal(400, `"${choiceText(c)}" can't be picked: ${c.unavailable}`);
   return c;
 }

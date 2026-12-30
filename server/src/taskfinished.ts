@@ -6,7 +6,7 @@
 //   - a person set the status (taskstatusby.ts statusBy): how "done" or "cancelled", by them, then;
 //   - else, a Done task whose latest question was answered, or a cancelled one that is only a question: how "approved" when the choice was
 //     "approve" and its button said "Approve", else "answered", by the person who answered, when they
-//     answered. The choice "approve" under another name, such as "Go ahead", is "answered" with that name
+//     answered. The choice "go-ahead", or "approve" under another name, is "answered" with that name
 //     as `pressed`: a yes to go on isn't an approval;
 //   - else: how "done" or "cancelled", by the task's agent (its assignee, when an agent), at the task's
 //     last update. A task no agent runs, which no person set: null.
@@ -21,17 +21,19 @@ export interface Finished {
   how: "done" | "cancelled" | "approved" | "answered";
   by: { type: "user" | "agent"; id: string; name: string };
   at: number;
-  /** What the button said, when it was the choice "approve" under another name. */
+  /** What the button said, when it was a yes to go on and not an approval. */
   pressed?: string;
 }
 
 const APPROVE = "approve";
+/** The choices that are a yes to go on: the line says what their button said. */
+const YES = new Set([APPROVE, "go-ahead"]);
 
 /** How a question's answer finished its task: approved only by a button that says so. */
 export function answeredHow(a: { choice: string; label?: string }): Pick<Finished, "how" | "pressed"> {
-  if (a.choice !== APPROVE) return { how: "answered" };
-  const said = a.label?.trim();
-  return !said || said.toLowerCase() === APPROVE ? { how: "approved" } : { how: "answered", pressed: said };
+  if (!YES.has(a.choice)) return { how: "answered" };
+  const said = a.label?.trim() || a.choice;
+  return said.toLowerCase() === APPROVE ? { how: "approved" } : { how: "answered", pressed: said };
 }
 
 export function finishedOf(db: DB, row: { id: string; title: string; status: string; assignee_type?: string; assignee_id?: string; updated_at: number }): Finished | null {

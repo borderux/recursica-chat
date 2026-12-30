@@ -327,6 +327,12 @@ export function answerRefusal(db: DB, stored: unknown, userId: string): string {
   return roles.some((r) => mine.has(key(r))) ? "" : refusalText(shownRoles(c, roles));
 }
 
+/** Whether this person holds one of these roles, each on the list now. Nobody while the feature is off. */
+export function holdsRole(db: DB, roles: string[], userId: string): boolean {
+  const mine = new Set(rolesOfPerson(db, userId).map(key));
+  return roles.some((r) => mine.has(key(r)));
+}
+
 // ---------------------------------------------------------------- what services see
 
 type Who = { type: string; id: string };

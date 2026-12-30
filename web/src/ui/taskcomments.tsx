@@ -70,7 +70,7 @@ export function useTaskComments(taskId: string) {
 }
 
 /** A comment, not a question or the record of an answer to one. */
-export const isComment = (c: TaskComment) => !c.choices?.length && !c.answerTo;
+export const isComment = (c: TaskComment) => !c.choices && !c.answerTo;
 
 /**
  * The comments of a task, from the window's own `useTaskComments`. `asking`: a question waits on the
