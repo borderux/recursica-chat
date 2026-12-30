@@ -19,8 +19,9 @@ export function WatchButton({ chatId, agents }: { chatId: string; agents: Agent[
   return (
     <>
       <button
-        className="btn sm soft"
+        className="btn sm soft watch-btn"
         style={{ alignSelf: "center" }}
+        aria-label="Watch"
         title={agents.length === 1 ? `Watch ${agents[0].name} work` : "Watch an agent in this chat work"}
         onClick={() => (agents.length === 1 ? go(watchPath(agents[0].id, chatId)) : setPicking(true))}
       >

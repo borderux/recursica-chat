@@ -2,6 +2,7 @@
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { App } from "./App.tsx";
+import "./phone.css"; // last, over the screens' own files
 
 // A file dropped next to the chat would replace the whole app with that file.
 for (const type of ["dragover", "drop"] as const)

@@ -98,14 +98,13 @@ test("a choice with its decision: the choice alone on the card's line; the recor
   await page.$eval(card, (e) => e.scrollIntoView({ block: "center" }));
   await shot(`[data-chat-question="${ids.qd}"]`, "answered-card");
 
-  // the task's window: the record under the details, and the line that says the agent goes on
+  // the task's window: the record under the details, and nowhere else
   await page.click('a[aria-label="Board"]');
   await page.waitForSelector(`[data-task="${ids.order}"] .board-card-t b`, { timeout: 15_000 });
   await page.click(`[data-task="${ids.order}"] .board-card-t b`);
   await page.waitForSelector(`${DIALOG} [data-record="${ids.qd}"]`, { timeout: 10_000 });
   assert.match(await flat(`${DIALOG} [data-record="${ids.qd}"]`), sentence, "the record: the decision, then who and when");
-  await page.waitForSelector(`${DIALOG} .bt-answered`, { timeout: 10_000 });
-  assert.match(await flat(`${DIALOG} .bt-answered`), new RegExp(`^${DECIDED.replace(/\./g, "\\.")} Person A chose this, ${TIME}\\. Designer is on it\\.$`));
+  assert.equal((await flat(DIALOG)).split(DECIDED).length - 1, 1, "the answer stands in the window once");
   assert.doesNotMatch(await flat(DIALOG), /@person-a/, "never by @username in the window");
   await page.$eval(`${DIALOG} .q-record`, (e) => e.scrollIntoView({ block: "center" }));
   await shot(`${DIALOG} .q-record`, "record");

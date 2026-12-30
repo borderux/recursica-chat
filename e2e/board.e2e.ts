@@ -276,7 +276,7 @@ test("clicking a card opens its task over the board, not its chat (more in board
   await closeWindow();
 });
 
-test("phone: the columns scroll sideways, and the filters sit in a sheet", async () => {
+test("phone: one column under tabs, short cards, and the filters in a sheet", async () => {
   // put the board back as it was seeded, for the screenshots
   h.app.svc.updateTask(ids.hero, { status: "needs_you" });
   h.app.db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(Date.now() - 63 * 60_000, ids.hero);
@@ -288,7 +288,21 @@ test("phone: the columns scroll sideways, and the filters sit in a sheet", async
     return { page: document.documentElement.scrollWidth, view: window.innerWidth, inner: cols.scrollWidth, box: cols.clientWidth };
   });
   assert.ok(m.page <= m.view, `no sideways page scroll (${m.page} > ${m.view})`);
-  assert.ok(m.inner > m.box, "the board scrolls sideways itself");
+  assert.ok(m.inner > m.box, "the columns stand side by side, to swipe");
+  const tab = () => page.$eval('.board-tabs [aria-pressed="true"]', (e) => e.getAttribute("data-tab"));
+  const seen = () => page.evaluate(() => [...document.querySelectorAll("[data-col]")].filter((e) => Math.abs(e.getBoundingClientRect().left) < 2 && Math.abs(e.getBoundingClientRect().width - window.innerWidth) < 2).map((e) => e.getAttribute("data-col")));
+  assert.equal(await tab(), "needs_you", "a card waits, so it opens there");
+  assert.deepEqual(await seen(), ["needs_you"], "one column, over the full width");
+  assert.equal(await page.$eval('.board-tabs [data-tab="needs_you"] .board-tab-n', (e) => e.textContent), String(await page.$$eval("[data-col=needs_you] [data-task]", (l) => l.length)), "its count");
+  const words = await page.$eval(`[data-task="${ids.hero}"]`, (e) => (e as HTMLElement).innerText);
+  assert.match(words, /Designer/);
+  assert.doesNotMatch(words, /Task list|Goal|Assignee|Updated/, "those stand in the open card");
+  await page.tap('.board-tabs [data-tab="progress"]');
+  await waitFor(async () => (await seen())[0] === "progress" && (await tab()) === "progress", "a tap goes to it", 5000, 100);
+  await page.$eval(".board-cols", (e) => e.scrollTo({ left: e.scrollLeft + window.innerWidth, behavior: "instant" }));
+  await waitFor(async () => (await tab()) === "done", "swiping moves the tab", 5000, 100);
+  const low = await page.$$eval(".board-top button, .board-tabs button, .rail a, .rail button, .board-col button", (l) => l.filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 44).map((e) => (e as HTMLElement).innerText || e.getAttribute("aria-label")));
+  assert.deepEqual(low, [], "big enough for a thumb");
   await shot("phone");
   const btn = await page.waitForSelector(".board-filter-btn", { visible: true });
   await btn!.click();
@@ -299,4 +313,20 @@ test("phone: the columns scroll sideways, and the filters sit in a sheet", async
   const [done] = await page.$$("xpath/.//div[contains(@class,'modal-f')]//button[contains(., 'Done')]");
   await done.click();
   await waitText(page, /Filters \(1\)/, "the button counts the filter");
+});
+
+test("tablet: the same tabs, with the cards two side by side; from 1024 pixels on, four columns", async () => {
+  await page.setViewport({ width: 768, height: 1024, isMobile: true, hasTouch: true });
+  await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
+  await page.waitForSelector('.board-tabs [data-tab="todo"]');
+  await page.tap('.board-tabs [data-tab="todo"]');
+  await waitFor(() => page.$eval('.board-tabs [data-tab="todo"]', (e) => e.getAttribute("aria-pressed") === "true"), "To do", 5000, 100);
+  const tops = await page.$$eval("[data-col=todo] [data-task]", (l) => l.map((e) => Math.round(e.getBoundingClientRect().top)));
+  assert.ok(tops.length > 1 && tops[0] === tops[1], `two side by side: ${tops}`);
+  await page.setViewport({ width: 1024, height: 768 });
+  await page.goto(`${h.url}/board`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-col=done] [data-task]");
+  assert.equal(await page.$(".board-tabs"), null);
+  const rights = await page.$$eval("[data-col]", (l) => l.map((e) => e.getBoundingClientRect().right));
+  assert.ok(rights.length === 4 && rights.every((r) => r <= 1024), `all four fit: ${rights}`);
 });

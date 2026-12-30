@@ -26,6 +26,7 @@ import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
 import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
+import { isPhone, usePhone } from "../phone.ts";
 import { askedLater, questionLists } from "../questionsaid.ts";
 import { useChatScroll } from "../ui/chatscroll.ts";
 import { jobTip, nameLine } from "../agentname.ts";
@@ -182,9 +183,10 @@ export function ChatList({ active }: { active?: string }) {
 export function ChatsScreen({ chatId, info, task }: { chatId?: string; info?: boolean; task?: string }) {
   const { chats, go } = useStore();
   const cardLinks = useCardLinks(chatId); // a card opens over the chat (ui/cardinchat.tsx)
+  const phone = usePhone(); // a phone shows the list first
   useEffect(() => {
-    if (!chatId && chats.length) go(`/chats/${chats[0].id}`, true);
-  }, [chatId, chats, go]);
+    if (!chatId && chats.length && !phone) go(`/chats/${chats[0].id}`, true);
+  }, [chatId, chats, go, phone]);
   return (
     <div className={"main" + (info && chatId ? " drawer" : "")} onClickCapture={cardLinks}>
       <ChatList active={chatId} />
@@ -958,7 +960,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
     api.post(`/api/chats/${chat.id}/warm`).catch(() => undefined);
   }, [chat.id]);
   useEffect(() => {
-    ta.current?.focus();
+    if (!isPhone()) ta.current?.focus(); // a phone would bring up its keyboard
     warmedAt.current = 0;
     warm();
   }, [chat.id, warm]);
