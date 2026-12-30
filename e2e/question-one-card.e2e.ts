@@ -228,7 +228,7 @@ test("work keeps its task list; while its question waits, the question has its w
   await page.waitForSelector(`${OVERLAY} [data-cancel-task]`, { timeout: 5_000 });
   assert.match(await inner(OVERLAY), /Draft the page/, "the work, with its way to end it");
   await page.click(`${OVERLAY} button[data-choice="dark"]`);
-  await waitFor(async () => /Designer is on it\./.test(await inner(OVERLAY)), "the work goes on", 10_000, 100);
+  await waitFor(async () => /In progress/.test(await inner(OVERLAY)), "the work goes on", 10_000, 100);
   all = await inner(OVERLAY);
   assert.match(all, /Task list Week plan/, "in the task's window");
 });

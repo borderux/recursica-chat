@@ -1054,7 +1054,7 @@ export function AddAgentScreen() {
   const groups = chats.filter((c) => c.kind === "group");
   return (
     <div className="main solo">
-      <div className="convo pane" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 400px" }}>
+      <div className="convo pane add-agent" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 400px" }}>
         <div style={{ padding: "34px 48px", maxWidth: 720 }} className="col">
           <div className="row">
             <h2 className="h2">Add an agent</h2>

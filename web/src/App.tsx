@@ -208,19 +208,20 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
   return (
     <div className={"app-root" + (back ? " has-detail" : "")}>
       <RailFrame>
-        {!phone && <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>}
+        <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>
         {item("chats", "chat", "Chats", "/chats", unread)}
         {item("board", "layers", "Board", "/board", needsYou, needsYou ? `Board: ${needsYou} waiting under Needs input` : "Board")}
-        {!phone && item("memory", "memory", "Memory", "/memory")}
+        {item("memory", "memory", "Memory", "/memory")}
         {item("people", "users", "People and agents", "/people")}
-        {!phone && item("metrics", "signal", "Metrics", "/metrics")}
-        {phone ? <PhoneMore rail={rail} /> : <AppLinks />}
-        {!phone && <div className="bottom">
+        {item("metrics", "signal", "Metrics", "/metrics")}
+        <AppLinks />
+        {phone && <PhoneMore rail={rail} />}
+        <div className="bottom">
           {item("settings", "gear", "Settings", lowCredits ? "/settings/credits" : "/settings/server", lowCredits ? 1 : 0)}
           <span className="me" title={`${who(me.id)} (you)`} onClick={() => go("/settings/server")}>
             <UserAv u={me} size={40} dot />
           </span>
-        </div>}
+        </div>
       </RailFrame>
       {children}
       <Reconnecting />
