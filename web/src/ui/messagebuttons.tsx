@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The one or two buttons under an agent's message (server/src/messagebuttons.ts), and after a press one
 // short line in their place: what was chosen, and by whom.
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { buttonsOf, mayPress, pressedLine } from "../messagebuttons.ts";
 import { whoMayAnswer } from "../workroles.ts";
 import { fullTime } from "./ui.tsx";
+import { AnswersInChat } from "./answersinchat.tsx";
 import { useMyRoles } from "./workroles.tsx";
 import "../messagebuttons.css";
 
@@ -14,8 +15,10 @@ export function MessageButtons({ m }: { m: Message }) {
   const { users, fail } = useStore();
   const mine = useMyRoles();
   const [busy, setBusy] = useState(false);
+  const said = useContext(AnswersInChat).has(m.id);
   const b = buttonsOf(m);
-  if (!b) return null;
+  // pressed, and the person's own bubble says what (server/src/answerbubble.ts)
+  if (!b || (b.pressed && said)) return null;
   if (b.pressed)
     return (
       <div className="mb-line" data-button-pressed title={fullTime(b.pressed.at)}>

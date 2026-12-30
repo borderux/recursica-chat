@@ -29,6 +29,12 @@ function boxOf(el: HTMLElement): ScrollBox {
       const row = el.querySelector(`[data-msg-id="${q}"],[data-mid="${q}"]`);
       return row ? topOf(row) : null;
     },
+    asks() {
+      const rows = el.querySelectorAll<HTMLElement>(ROW);
+      const row = rows[rows.length - 1];
+      const card = row?.querySelector<HTMLElement>("[data-open-question]");
+      return card && !row.querySelector("[data-changing]") ? { id: card.dataset.openQuestion ?? "", top: topOf(row) } : null;
+    },
     firstShown() {
       const edge = el.getBoundingClientRect().top;
       const rows = el.querySelectorAll<HTMLElement>(ROW);

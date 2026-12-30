@@ -6,6 +6,8 @@
 .q-pic { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .q-pic a { display: block; position: relative; }
 .q-pic img { display: block; width: 100%; height: auto; }
+.q-pic-whole { overflow: hidden; }
+.q-pic-whole img { max-height: 358px; object-fit: contain; }
 /* two rings, dark and light, so the mark shows on any screen */
 .q-spot { position: absolute; border: 3px solid #d6336c; border-radius: 6px; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; pointer-events: none; }
 .q-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

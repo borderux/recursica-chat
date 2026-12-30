@@ -5,8 +5,8 @@
 .bt-stopped-why { margin: 0; }
 .bt-stopped-state { margin: 0; color: var(--ink-2); }
 .bt-retrying { display: grid; gap: 6px; }
-.bt-retrying-waiting { background: var(--waiting-soft); border-radius: 14px; padding: 12px 14px; }
-.bt-retrying-waiting .bt-h { color: var(--waiting); }
+.bt-retrying-waiting { background: var(--sleep-soft); border-radius: 14px; padding: 12px 14px; }
+.bt-retrying-waiting .bt-h { color: var(--ink-2); }
 /* "Why it stopped": a small label tied to the full reason, under the sentence */
 .bt-stopped-reason { display: grid; gap: 2px; }
 .bt-stopped-label { font-size: 12px; font-weight: 600; color: var(--blocked); }

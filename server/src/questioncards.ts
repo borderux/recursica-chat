@@ -23,6 +23,7 @@ import type { DB } from "./db.ts";
 import { CommentRefusal, announce, table, type Choice } from "./taskcomments.ts";
 import { holdsName, swapWords } from "./plangrouptitles.ts";
 import { afterTitle, sameQuestion } from "./samequestion.ts";
+import type { Stays } from "./questionstays.ts";
 
 export const MAX_LINK_LABEL = 40;
 export const MAX_LINK_URL = 2000;
@@ -32,7 +33,7 @@ export interface QuestionLink {
   url: string;
 }
 /** What the first choice keeps for the question. */
-export interface Kept {
+export interface Kept extends Stays {
   link?: QuestionLink;
   alone?: boolean;
   /** Its task went on as work: it has more than this question. */

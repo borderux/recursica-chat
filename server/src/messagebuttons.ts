@@ -24,6 +24,7 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
+import { sayAnswer } from "./answerbubble.ts";
 import { personHandle } from "./profile.ts";
 import { driverOf, type ServiceAccount } from "./serviceaccounts.ts";
 import { answerRefusal, orList, parseQuestionRoles, questionRoles, rolesOfPerson, shownRoles, workRolesOf, WorkRolesRefusal } from "./workroles.ts";
@@ -139,6 +140,7 @@ export function registerMessageButtonPress(api: Hono<any>, app: App, can: { sees
     const service = driverOf(db, m.authorId);
     if (!service || !svc.isMember(m.chatId, "agent", m.authorId)) return c.json({ error: "The agent isn't in this chat any more, so nothing would happen." }, 409);
     svc.updateMessageMeta(m.id, { buttons: { ...kept, pressed: { ...button, by: u.id, at: now() } } });
+    sayAnswer(app, m.chatId, u.id, button.label, { messageId: m.id });
     const s = state(app, svc.message(m.id)!);
     app.driven.buttonPressed(service, s);
     return c.json(s);

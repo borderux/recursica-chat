@@ -6,6 +6,7 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { AgentAv, Empty, Filters, Icon, UserAv, WorkingMark } from "../ui/ui.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
+import { WorkClock } from "../ui/workclock.tsx";
 import { WithTimes } from "../ui/localtime.tsx";
 import { friendlyTime } from "../localtime.ts";
 import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
@@ -171,7 +172,7 @@ export function TasksScreen({ chatId }: { chatId?: string }) {
                             <TaskBox t={t} onToggle={personMoves(t) ? () => setStatus(t, t.status === "done" ? "todo" : "done") : undefined} />
                             <span className={finished(t) ? "done-t" : ""}>
                               {t.title}
-                              {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>}
+                              {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>} <WorkClock c={t.work} />
                               <TaskSettings t={t} />
                             </span>
                             <span className="who">

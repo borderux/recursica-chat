@@ -74,7 +74,7 @@ export function RetryingBox({ t, name }: { t: Task; name: string }) {
 /** The mark on a Board card after a Try again, until the agent starts: "Waiting for <agent>". */
 export function WaitingMark({ t, name }: { t: Task; name: string }) {
   if (t.stopped || !t.retrying?.waiting) return null;
-  return <span className="status waiting">Waiting for {name}</span>;
+  return <span className="status">Waiting for {name}</span>;
 }
 
 /** "Why it stopped" and the full reason, under the sentence, in the red box; `short` cuts it to a few lines. */

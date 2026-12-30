@@ -16,8 +16,8 @@
 // - The Board (board.ts) lists the groups a person may see, newest first, each with its plans that
 //   person may see. A group is visible when at least one of its plans is; its other plans stay out.
 // - A group may start from a person's message: messageId, with the key, names that message (a
-//   person's, in a chat the service sees; 404 or 400 otherwise). When the group is new, the message's
-//   author is asked to name it, once (plangroupnaming.ts). Until they answer, the name is the one given.
+//   person's, in a chat the service sees; 404 or 400 otherwise). When the group is new, the
+//   message is kept with it (plangroupnaming.ts). Nobody is asked for a name: it's the one given.
 // - A plan posted or put in a group with a name keeps the group's name in its titles: the group's name
 //   now, in place of the one sent, and the new one when it's renamed (plangrouptitles.ts).
 // - Live: a `plan_group` event in the plan's chat when a plan joins a group, or its group is renamed,
@@ -31,7 +31,7 @@ import { now } from "./db.ts";
 import { id } from "./crypto.ts";
 import { drivenAgents, type ServiceAccount } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
-import { askToName, namingTables, startMessage, type StartMessage } from "./plangroupnaming.ts";
+import { keepStart, namingTables, startMessage, type StartMessage } from "./plangroupnaming.ts";
 import { groupTitleTables, joinWithGroupName, renameInTitles } from "./plangrouptitles.ts";
 import { renameInQuestions } from "./questioncards.ts";
 
@@ -121,11 +121,11 @@ export function checkGroupRequest(app: App, scope: ServiceScope, s: ServiceAccou
   return "error" in start ? start : { req, start };
 }
 
-/** The group a checked request names, made now if new (and then its naming asked for), with the plan in it if one is given. */
+/** The group a checked request names, made now if new, with the plan in it if one is given. */
 export function joinGroup(app: App, checked: { req: GroupRequest; start?: StartMessage }, s: ServiceAccount, plan?: { id: string; chatId: string }): { group: PlanGroup; created: boolean } {
   const { group, created } = ensureGroup(app.db, checked.req, s.id);
   if (plan) attachPlan(app, group.id, plan.id, plan.chatId);
-  if (created && checked.start) askToName(app, group, checked.start);
+  if (created && checked.start) keepStart(app, group, checked.start);
   return { group, created };
 }
 

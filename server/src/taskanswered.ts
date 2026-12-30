@@ -26,6 +26,7 @@ import { writeProgress } from "./taskprogress.ts";
 import { questionLine } from "./answersentence.ts";
 import { waitsOnPerson } from "./taskwaiting.ts";
 import { stoppedOf } from "./taskstopped.ts";
+import { answeredIn } from "./agentvoice.ts";
 import { keptIn, named } from "./questioncards.ts";
 
 export interface Answered {
@@ -76,6 +77,7 @@ export function moveOnAnswer(app: App, taskId: string, answerId: string | null, 
   writeProgress(app.db, taskId, "");
   app.db.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?").run(MOVED_TO, now(), taskId);
   if (t.planId) app.svc.refreshPlanCard(t.planId);
+  if (t.assigneeType === "agent") answeredIn(app, t.chatId, t.assigneeId);
   return true;
 }
 

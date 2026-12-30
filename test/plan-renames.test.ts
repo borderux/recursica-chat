@@ -150,14 +150,10 @@ test("renaming: anyone who may see a plan or a plan group renames it, live, one 
     assert.equal((await a.c.patch(`/api/plan-groups/${gid}`, { name: "" })).status, 400);
     const byOwner = await owner.patch(`/api/plan-groups/${gid}`, { name: "Example page, reviewed" });
     assert.equal(byOwner.status, 200, "the owner sees the review plan");
-    assert.equal((await a.c.get("/api/plan-groups/namings")).json.namings.length, 1, "another's rename leaves Person A's question");
-    assert.equal((await a.c.get("/api/plan-groups/namings")).json.namings[0].name, "Example page, reviewed", "pre-filled with the name it has now");
     events.length = 0;
     const byA = await a.c.patch(`/api/plan-groups/${gid}`, { name: "The week page" });
     assert.equal(byA.status, 200);
     assert.deepEqual(byA.json.group, { id: gid, name: "The week page", createdAt: drafted.json.planGroup.createdAt });
-    assert.deepEqual((await a.c.get("/api/plan-groups/namings")).json.namings, [], "renaming it themselves answers their question");
-    assert.ok(events.some((e) => e.type === "plan_group_naming" && e.userId === a.id && e.naming.state === "answered"));
     assert.deepEqual(new Set(events.filter((e) => e.type === "plan_group" && e.groupId === gid).map((e) => e.chatId)), new Set([aChat.id, ownerChat.id]), "every chat of its plans hears of it");
     assert.equal((await owner.get("/api/board")).json.planGroups.find((g: any) => g.id === gid).name, "The week page");
     assert.ok(reviewed.json.plan.id);

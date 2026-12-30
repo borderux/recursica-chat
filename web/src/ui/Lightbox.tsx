@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Fullscreen image lightbox: Escape and backdrop click close, arrow keys move between images,
 // with a Download button.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePhone } from "../phone.ts";
 import { Icon } from "./ui.tsx";
+import "../lightbox.css";
 
 export interface LightboxImage {
   src: string;
@@ -22,6 +24,9 @@ export function Lightbox({
   onChange: (next: number) => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const phone = usePhone();
+  const [whole, setWhole] = useState(false);
+  const zoomed = phone && !whole;
   const current = images[index];
   const multi = images.length > 1;
 
@@ -72,7 +77,7 @@ export function Lightbox({
         </div>
       </div>
       <div
-        className="lightbox-stage"
+        className={"lightbox-stage" + (zoomed ? " zoomed" : "")}
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
@@ -88,7 +93,7 @@ export function Lightbox({
             <Icon n="left" />
           </button>
         )}
-        <img className="lightbox-img" src={current.src} alt={current.name} />
+        <img className="lightbox-img" src={current.src} alt={current.name} onClick={() => phone && setWhole((v) => !v)} />
         {multi && (
           <button
             type="button"
@@ -101,6 +106,7 @@ export function Lightbox({
           </button>
         )}
       </div>
+      {phone && <div className="lightbox-hint">{whole ? "Tap the picture to make it bigger" : "Tap the picture to see all of it"}</div>}
     </div>
   );
 }

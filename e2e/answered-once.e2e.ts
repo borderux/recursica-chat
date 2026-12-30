@@ -70,33 +70,26 @@ after(async () => {
   await h?.close();
 });
 
-test("answered in the chat: one short line says what and who, opens the details, and nothing else is left of the card", async () => {
+test("answered in the chat: the person's own message says it, once, and nothing is left of the card", async () => {
   const card = `[data-chat-question="${ids.q}"] [data-open-question="${ids.q}"]`;
   await page.waitForSelector(`${card} button[data-choice="approve"]`, { timeout: 15_000 });
   await page.click(`${card} button[data-choice="approve"]`);
-  await page.waitForSelector(`${card} [data-answered-by]`, { timeout: 10_000 });
-  const said = await page.$$eval(`${card} [data-answered-by]`, (l) => l.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
-  assert.equal(said.length, 1, "one line says who answered");
-  assert.equal(said[0], "Approve, chosen by Person A", "by name, not @username");
-  const all = await page.$eval(card, (e) => e.textContent ?? "");
-  assert.equal(all.trim(), said[0], "the line is the whole card");
-  assert.doesNotMatch(all, /goes on from here/);
-  assert.equal(all.match(/Person A/g)?.length, 1, `the answerer named once on the card: ${all}`);
-  assert.doesNotMatch(all, /@person-a/, "never by @username");
-  assert.equal(await page.$eval(`${card} [data-answered-by]`, (e) => e.getAttribute("aria-live")), "polite", "a screen reader hears it too");
+  await page.waitForSelector(`.m.me [data-answers="${ids.q}"]`, { timeout: 10_000 });
+  assert.deepEqual(await page.$$eval(`[data-answers="${ids.q}"]`, (l) => l.map((e) => (e as HTMLElement).innerText.trim())), ["Approve"]);
+  await waitFor(async () => (await page.$(card)) === null, "the card goes", 10_000, 100);
+  assert.doesNotMatch(await flat(".thread"), /chosen by|goes on from here|@person-a/);
 });
 
-test("a choice with its decision: the choice alone on the card's line; the record and the task's line say the decision, then who and when", async () => {
+test("a choice with its decision: the choice alone in the chat; the record and the task's line say the decision, then who and when", async () => {
   const card = `[data-chat-question="${ids.qd}"] [data-open-question="${ids.qd}"]`;
   await page.waitForSelector(`${card} button[data-choice="toast"]`, { timeout: 15_000 });
   await page.click(`${card} button[data-choice="toast"]`);
-  await page.waitForSelector(`${card} [data-answered-by]`, { timeout: 10_000 });
-  assert.equal(await page.$eval(`${card} [data-answered-by]`, (e) => e.getAttribute("data-answered-by")), "toast");
+  const mine = `.m.me [data-answers="${ids.qd}"]`;
+  await page.waitForSelector(mine, { timeout: 10_000 });
   const sentence = new RegExp(`^${DECIDED.replace(/\./g, "\\.")} Person A chose this, ${TIME}\\.$`);
-  assert.match(await flat(`${card} [data-answered-by]`), /, chosen by Person A$/);
-  assert.doesNotMatch(await flat(card), sentence);
-  await page.$eval(card, (e) => e.scrollIntoView({ block: "center" }));
-  await shot(`[data-chat-question="${ids.qd}"]`, "answered-card");
+  assert.doesNotMatch(await flat(mine), new RegExp(DECIDED.replace(/\./g, "\\.")));
+  await page.$eval(mine, (e) => e.scrollIntoView({ block: "center" }));
+  await shot(mine, "answered-card");
 
   // the task's window: the record under the details, and nowhere else
   await page.click('a[aria-label="Board"]');

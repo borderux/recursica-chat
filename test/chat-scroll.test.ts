@@ -13,6 +13,10 @@ const src = (p: string) => readFileSync(new URL(`../web/src/${p}`, import.meta.u
 // ---------------------------------------------------------------- a fake message list
 // Rows stacked top to bottom; the browser clamps scrollTop to what the content allows.
 class FakeList implements ScrollBox {
+  card: string | null = null;
+  asks() {
+    return this.card ? { id: this.card, top: this.rowTop(this.rows.at(-1)!.id)! } : null;
+  }
   private top = 0;
   rows: { id: string; h: number }[];
   readonly clientHeight: number;
@@ -201,11 +205,31 @@ test("loading earlier messages or a jump to a message stops the pinning and drop
 test("the chat screen uses the scroll keeper and marks its message rows", () => {
   const chats = src("screens/Chats.tsx");
   assert.match(chats, /useChatScroll\(chatId, threadRef\)/);
-  assert.match(chats, /useLayoutEffect\(settle, \[msgs, typing\]\)/);
+  assert.match(chats, /useLayoutEffect\(settle, \[order, typing\]\)/);
   assert.match(chats, /onScroll=\{onScroll\}/);
   assert.match(chats, /<div data-msg-id=\{m\.id\} className=\{"m"/, "chat bubbles carry their message id");
   assert.doesNotMatch(chats, /stick\.current = true/, "a reload doesn't pull a reader who scrolled up to the bottom");
   const hook = src("ui/chatscroll.ts");
   assert.match(hook, /new ResizeObserver\(\(\) => scroll\.settle\(\)\)/, "late size changes settle the list again");
   assert.match(hook, /new MutationObserver/, "new rows are watched for size changes too");
+});
+
+test("a question's card higher than the list shows its beginning, until the reader moves in it", () => {
+  const list = new FakeList([...rows(5), { id: "q", h: 900 }]);
+  list.card = "q1";
+  const chat = open("c-tall", list, new Map());
+  assert.equal(list.shownAt("q"), 8);
+  list.scrollTop = list.scrollHeight;
+  chat.scrolled();
+  chat.settle();
+  assert.equal(list.bottomGap, 0, "read to its end, it stays there");
+  // the change is made: the same card, a new question, from its beginning
+  list.card = "q2";
+  chat.settle();
+  assert.equal(list.shownAt("q"), 8);
+  // a low card stands at the end, as any message
+  list.rows = [...rows(9), { id: "q", h: 200 }];
+  list.card = "q3";
+  chat.settle();
+  assert.equal(list.bottomGap, 0);
 });

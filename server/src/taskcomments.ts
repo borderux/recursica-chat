@@ -79,6 +79,7 @@
 // again: `pick` (questionpick.ts). Small menus on the card, a choice's `menu` and `now`: questionmenus.ts.
 // A question its agent closes because nobody answered in time, `closed`: questionclosed.ts.
 // A choice that opens a list or a text field on the card, `list`, `field` and `said`: choiceinputs.ts.
+import { questionInChat, sayAnswer } from "./answerbubble.ts";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -101,6 +102,7 @@ import { CLOSED_TEXT, closeQuestion, closedField, type Closed } from "./question
 import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
+import { changing, parseStays, replacedBy, takePlace } from "./questionstays.ts";
 import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
 import { choiceRefusal, forPerson, rolesToAnswer, valuesFor, withChoiceRoles } from "./choiceroles.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
@@ -186,6 +188,10 @@ export interface TaskComment {
   /** On a question: a button that opens what it's about, and whether the task is only this question, when the agent said (questioncards.ts). */
   link?: QuestionLink;
   alone?: boolean;
+  /** On a question whose card stays while its change is made; the one it took the place of; and a line above its buttons (questionstays.ts). */
+  stays?: true;
+  replaces?: string;
+  notice?: string;
 }
 
 const ready = new WeakSet<object>();
@@ -352,6 +358,9 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     ...(choices ? closedField(r.closed) : {}),
     ...(kept.link ? { link: kept.link } : {}),
     ...(kept.alone === undefined ? {} : { alone: kept.alone }),
+    ...(kept.stays ? { stays: kept.stays } : {}),
+    ...(kept.replaces ? { replaces: kept.replaces } : {}),
+    ...(kept.notice ? { notice: named(kept.notice, now) } : {}),
   };
 }
 
@@ -447,7 +456,7 @@ export function announce(app: App, taskId: string, ...commentIds: string[]): Tas
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
@@ -465,6 +474,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const alone = parseAlone(card.alone, !!choices);
   const task = app.svc.task(taskId);
   if (!task) throw new CommentRefusal(404, "no such task");
+  const stays = parseStays(app.db, taskId, author.id, card, !!choices);
   const series = parseSeries(card.series, !!choices);
   const picture = parsePicture(app.db, taskId, card.picture, !!choices);
   oneAtATime(app.db, taskId, series);
@@ -473,13 +483,18 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const cid = id("tcm_");
   app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture, pick) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
   if (choices && !holdForQuestion(app, taskId) && task.planId) app.svc.refreshPlanCard(task.planId);
+  if (choices) takePlace(app, task, cid, stays.replaces, at);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
-  if (noteFor) moveOnAnswer(app, taskId, noteFor, at);
+  if (noteFor) {
+    moveOnAnswer(app, taskId, noteFor, at);
+    const asked = (app.db.prepare("SELECT answer_to FROM task_comments WHERE id = ?").get(noteFor) as any)?.answer_to;
+    if (!card.told && asked && questionInChat(app, task.chatId, taskId, asked)) sayAnswer(app, task.chatId, author.id, body, { taskId, commentId: asked });
+  }
   return announce(app, taskId, cid);
 }
 
@@ -571,11 +586,19 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
       throw e;
     }
   }
+  // the answer as the person's own message in the chat, where the question is (answerbubble.ts)
+  if (questionInChat(app, app.svc.task(taskId).chatId, taskId, questionId)) {
+    const names = files?.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
+    const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : label;
+    sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
+  }
+  // its card stays while the change is made (questionstays.ts)
+  changing(app, app.svc.task(taskId).chatId, questionId, q.choices, "ends" in picked && picked.ends ? { value: picked.value, ends: true } : { value: picked.value }, at);
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts) or the next question of its series comes (questionseries.ts)
   // a changed answer moves nothing: the task didn't wait for it
   if (!prior && !("note" in picked && picked.note) && !moreToCome(q.series, picked) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
   // the note goes out before the answer, so no page asks for it in between; it still stands after the answer
-  if (note !== undefined) addComment(app, taskId, { type: "user", id: userId }, note, at + 1);
+  if (note !== undefined) addComment(app, taskId, { type: "user", id: userId }, note, at + 1, undefined, undefined, { told: true });
   return announce(app, taskId, cid, questionId);
 }
 
@@ -749,7 +772,10 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice") };
+      // asked again after a restart: the question that's there (questionstays.ts)
+      const there = replacedBy(db, t.id, card.replaces);
+      if (there) return c.json({ comment: seen(asAsked(db, commentById(db, there))) });
       return c.json({ comment: seen(asAsked(db, addComment(app, t.id, { type: "agent", id: a.id }, bodyOf(b), now(), choices === undefined || choices === null ? undefined : choices, fieldOf(b, "workRoles"), card))) }, 201);
     });
   });

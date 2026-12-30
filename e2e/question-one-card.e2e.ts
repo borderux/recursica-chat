@@ -27,6 +27,9 @@ const shot = async (name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `one-card-${name}.png`) as `${string}.png` });
 };
 const say = (chat: string, body: string, question?: unknown) => h.app.svc.insertMessage({ chatId: chat, authorType: "agent", authorId: designer, kind: "text", body, meta: question ? { question } : {} });
+/** What the person's own message with their answer says. */
+const mine = (q: string) => inner(`.m.me [data-answers="${q}"]`).catch(() => "");
+const gone = async (card: string) => (await page.$(card)) === null || (await page.$$(`${card} button[data-choice], ${card} textarea`)).length === 0;
 /** What no question's window or card may say. */
 const NOT_A_TASK = /Task list|Progress|Model use|Cancel task|Choose this|Assignee|Show the task|\bTask\b|Open the card|Open tasks|Archive/;
 
@@ -36,7 +39,7 @@ interface Kind {
   ask: Record<string, unknown>;
   /** answers in the chat, inside the question's card */
   answer: (card: string) => Promise<void>;
-  /** the one line after the answer in the chat; the window under the question says when, too */
+  /** the person's own message in the chat after it; the window under the question says when, too */
   line: string;
   short: RegExp;
   closes: "done" | "cancelled";
@@ -48,7 +51,7 @@ const YES_NO = [
 ];
 const click = (value: string) => (card: string) => page.click(`${card} button[data-choice="${value}"]`);
 const KINDS: Kind[] = [
-  { name: "a no", title: "Should I start a new design?", ask: { choices: YES_NO }, answer: click("no"), line: "No, chosen by Person A", short: new RegExp(`^No\\. ${WHO}$`), closes: "cancelled" },
+  { name: "a no", title: "Should I start a new design?", ask: { choices: YES_NO }, answer: click("no"), line: "No", short: new RegExp(`^No\\. ${WHO}$`), closes: "cancelled" },
   {
     name: "an approval with a change",
     title: "Is the brief of Week plan right?",
@@ -60,7 +63,7 @@ const KINDS: Kind[] = [
       await page.type(`${card} textarea`, "Make the headline shorter.");
       await page.click(`${card} form button`);
     },
-    line: "Ask for a change, chosen by Person A",
+    line: "Make the headline shorter.",
     short: new RegExp(`^Ask for a change\\. ${WHO} "Make the headline shorter\\."$`),
     closes: "done",
   },
@@ -69,7 +72,7 @@ const KINDS: Kind[] = [
     title: "Should dates read Jan 5, 2030?",
     ask: { choices: [{ value: "fix", label: "Fix it" }, { value: "fine", label: "It's fine" }], series: { id: "week", at: 1, of: 1 } },
     answer: click("fine"),
-    line: "It's fine, chosen by Person A",
+    line: "Should dates read Jan 5, 2030? It's fine",
     short: new RegExp(`^It's fine\\. ${WHO}$`),
     closes: "done",
   },
@@ -78,7 +81,7 @@ const KINDS: Kind[] = [
     title: "Is this the page you want?",
     ask: { choices: [{ value: "header-with", label: "With search", menu: "Header", now: true }, { value: "header-none", label: "No header", menu: "Header" }, { value: "use", label: "Use this page" }] },
     answer: click("use"),
-    line: "Use this page, chosen by Person A",
+    line: "Use this page",
     short: new RegExp(`^Use this page\\. ${WHO}$`),
     closes: "done",
   },
@@ -91,7 +94,7 @@ const KINDS: Kind[] = [
       await page.click(`${card} .q-pick-row[data-choice="s2"]`);
       await page.click(`${card} .q-pick .btn.primary`);
     },
-    line: "Example study two, chosen by Person A",
+    line: "Example study two",
     short: new RegExp(`^Example study two\\. ${WHO}$`),
     closes: "done",
   },
@@ -100,7 +103,7 @@ const KINDS: Kind[] = [
     title: "Which colors should the page use?",
     ask: { choices: [{ value: "upload", label: "Upload a theme export", file: true }, { value: "default", label: "Use the default theme" }] },
     answer: click("default"),
-    line: "Use the default theme, chosen by Person A",
+    line: "Use the default theme",
     short: new RegExp(`^Use the default theme\\. ${WHO}$`),
     closes: "done",
   },
@@ -113,7 +116,7 @@ const KINDS: Kind[] = [
       await page.type(`${card} textarea`, "Only on Mondays.");
       await page.click(`${card} form button`);
     },
-    line: '"Only on Mondays.", written by Person A',
+    line: "Only on Mondays.",
     short: /^Person A answered in their own words: "Only on Mondays\.", today at \d{1,2}:\d\d(\s[AP]M)?\.$/,
     closes: "done",
   },
@@ -192,16 +195,13 @@ for (const k of KINDS)
     await shot(`${k.name.replaceAll(" ", "-")}-chat`);
 
     await k.answer(card);
-    await waitFor(async () => (await inner(card).catch(() => "")) === k.line, `${k.name}: one line in place of the card`, 10_000, 100);
+    await waitFor(async () => (await mine(q)) === k.line && (await gone(card)), `${k.name}: the person's own message in place of the card`, 10_000, 100);
     await service("PATCH", `/api/service/tasks/${task}`, { status: k.closes });
     await page.reload({ waitUntil: "networkidle0" });
-    await page.waitForSelector(card, { timeout: 15_000 });
-    await waitFor(async () => (await inner(card).catch(() => "")) === k.line, "the same after a reload", 10_000, 100);
+    await waitFor(async () => (await mine(q)) === k.line && (await gone(card)), "the same after a reload", 15_000, 100);
     text = await thread();
-    assert.equal(count(text, k.title), 0, text);
-    assert.match(await page.$eval(`${card} .q-chosen`, (a) => (a as HTMLElement).title), /^Answered .*\d/, "when, on hover");
-    assert.equal(await page.$$(`${card} button, ${card} textarea`).then((l) => l.length), 0, "nothing left to answer");
-    assert.doesNotMatch(text, /\bdone\b|Open tasks|Open the card/i, text);
+    assert.equal(count(text, k.title), 1, `what was asked stays, once: ${text}`);
+    assert.doesNotMatch(text, /\bdone\b|Open tasks|Open the card|chosen by/i, text);
     await shot(`${k.name.replaceAll(" ", "-")}-answered`);
 
     // after, on the board
@@ -305,21 +305,20 @@ for (const [what, file] of Object.entries(FILES))
     const open = await chatPicture();
 
     await page.click(`${card} button[data-choice="read"]`);
-    await waitFor(async () => (await inner(card).catch(() => "")) === "Just read it, chosen by Person A", "one short line", 10_000, 100);
+    await waitFor(async () => (await inner(card).catch(() => "")) === "" && (await mine(q)) === "Just read it", "the person's own message", 10_000, 100);
     await service("PATCH", `/api/service/tasks/${task}`, { status: "done" });
     await page.reload({ waitUntil: "networkidle0" });
-    await page.waitForSelector(`${card} .q-chosen`, { timeout: 15_000 });
+    await page.waitForSelector(`.asked[data-asked="${q}"]`, { timeout: 15_000 });
     text = await thread();
-    assert.equal(count(text, "How should I use"), 0, text);
+    assert.equal(count(text, "How should I use"), 1, text);
     assert.doesNotMatch(text, /\bdone\b|Task list|Open the card/i, text);
-    assert.equal(await page.$eval(`${card} .q-chosen`, (e) => e.getClientRects().length), 1, "on one line");
     await page.mouse.move(5, 5);
     const answered = await chatPicture();
     const to = process.env.QUESTION_CARD_PNG;
     if (to && !cut) await savePicture(to, [["Before the answer", open], ["After the answer", answered]], width);
 
-    // the line opens the details, over the chat
-    await page.click(`${card} .q-chosen`);
+    // the question opens the details, over the chat
+    await page.click(`.asked[data-asked="${q}"]`);
     await page.waitForSelector(`${OVERLAY} [data-answered-by]`, { timeout: 10_000 });
     const all = await inner(OVERLAY);
     assert.equal(count(all, `How should I use ${file}?`), 1, all);
@@ -352,7 +351,7 @@ test("a choice that waits for words: a second click gives the field back; chosen
   await page.waitForSelector(`[data-note-for="${q}"] textarea`, { timeout: 10_000 });
   await page.type(`[data-note-for="${q}"] textarea`, "Week plan");
   await page.click(`[data-note-for="${q}"] button`);
-  await waitFor(async () => (await inner(card).catch(() => "")) === "Start a new one, chosen by Person A", "then the line", 10_000, 100);
+  await waitFor(async () => (await page.$$eval(".m.me [data-answers]", (l) => l.map((e) => (e as HTMLElement).innerText.trim()).join("|"))) === "Start a new one|Week plan", "the choice, then the words", 10_000, 100);
 });
 
 test("a question nobody answered on a finished task: closed, with nothing to answer, in the chat and in its window", async () => {

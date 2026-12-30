@@ -91,7 +91,7 @@ test("a status message's rows: every helper is a row, controls only while runnin
   assert.equal(helperControls({ state: "waiting" }, false), true);
   assert.equal(helperControls({ state: "running" }, true), false, "a done message has no controls");
   for (const s of ["failed", "stopped"] as const) assert.equal(helperControls({ state: s }, false), false, s);
-  assert.deepEqual(view.rows.map(helperStateLabel), ["working", "waiting", "working", "stopping", "done"]);
+  assert.deepEqual(view.rows.map(helperStateLabel), ["working", "next", "working", "stopping", "done"]);
   assert.deepEqual(statusView(undefined), { line: "", done: false, rows: [] });
 });
 

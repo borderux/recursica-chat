@@ -7,6 +7,7 @@ import { id } from "./crypto.ts";
 import type { Bus } from "./bus.ts";
 import { AGENTS_START_AGENTS } from "./off.ts";
 import { progressOf, writeProgress } from "./taskprogress.ts";
+import { workClockOf } from "./workclock.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
 import { finishedOf } from "./taskfinished.ts";
@@ -1096,6 +1097,8 @@ export class Services {
     attachFileIds?: string[];
     /** An agent that hears of this message in another way: an @mention does not wake it a second time. */
     skipAgent?: string;
+    /** An agent it goes to without an @mention (agentvoice.ts). */
+    toAgent?: string;
   }): Message {
     const msg = this.insertMessage({
       chatId: input.chatId,
@@ -1111,7 +1114,7 @@ export class Services {
     const chat = this.chat(input.chatId);
     if (!chat) return msg;
     const agentsHere = this.chatAgents(input.chatId);
-    const targets = new Set<string>();
+    const targets = new Set<string>(input.toAgent ? [input.toAgent] : []);
     if (chat.kind === "dm" && input.authorType === "user") for (const a of agentsHere) targets.add(a.id);
     // a group with just one agent: that agent answers every message from a person, no @ needed
     if (chat.kind === "group" && input.authorType === "user" && agentsHere.length === 1) targets.add(agentsHere[0].id);
@@ -1384,6 +1387,7 @@ export class Services {
   }
   task(tid: string): any {
     const r = this.db.prepare("SELECT * FROM tasks WHERE id = ?").get(tid) as any;
+    const work = r && workClockOf(this.db, r);
     return (
       r && {
         id: r.id,
@@ -1399,6 +1403,7 @@ export class Services {
         archivedAt: r.archived_at ?? null,
         archivedBy: r.archived_by ?? "",
         progress: progressOf(this.db, r.id),
+        ...(work ? { work } : {}), // how long its agent has worked on it (workclock.ts)
         ...taskExtras(this.db, r), // settings and cloud (tasksettings.ts)
         statusBy: statusByOf(this.db, r), // the person who set its status, while it stands (taskstatusby.ts)
         commentCount: commentCountOf(this.db, r.id), // its comments that aren't deleted (taskcomments.ts)

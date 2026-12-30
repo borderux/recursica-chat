@@ -61,12 +61,15 @@ import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zi
 import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
+import { answersSomething } from "./answerbubble.ts";
 import { heldStatus } from "./taskwaiting.ts";
 import { markWork } from "./questioncards.ts";
 import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
-import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
+import { freeWork, heardFrom, parseQuiet, registerServiceAgentVoice, syncStatus } from "./agentvoice.ts";
+import { registerServiceAlive, WorkClocks } from "./workclock.ts";
+import { registerServiceBring } from "./bringagent.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
@@ -131,11 +134,14 @@ export class DrivenAgents {
   private wss = new WebSocketServer({ noServer: true });
   /** Each agent's question on a task, in the task's chat too (questionsinchat.ts). */
   readonly questions: QuestionsInChat;
+  /** How long its agents have worked, and whether they still give signs of life (workclock.ts). */
+  readonly clocks: WorkClocks;
 
   constructor(app: App) {
     this.app = app;
     requestTables(app);
     this.questions = new QuestionsInChat(app);
+    this.clocks = new WorkClocks(app, (mid, o) => syncStatus(app, mid, o), (mid, what) => freeWork(app, mid, what));
     this.requests.setMaxListeners(0);
     app.svc.divert = (d) => this.take(d);
     app.svc.instruction = (deliveryId) => {
@@ -148,11 +154,13 @@ export class DrivenAgents {
     this.timer = setInterval(() => this.noteWaiting(), 30_000);
     this.timer.unref?.();
     this.questions.start();
+    this.clocks.start();
   }
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.questions.stop();
+    this.clocks.stop();
     for (const ws of this.wss.clients) ws.terminate();
   }
 
@@ -326,7 +334,8 @@ export class DrivenAgents {
         const chat = this.chatFor(me(c), c.req.param("id"));
         const before = c.req.query("before") ? Number(c.req.query("before")) : undefined;
         const limit = Math.min(Number(c.req.query("limit") ?? 100) || 100, 200);
-        const messages = svc.messages(chat.id, before, limit).map((m: any) => ({ ...m, author: this.handleOf(m.authorType, m.authorId) }));
+        // a person's answer with a button isn't something they wrote (answerbubble.ts)
+        const messages = svc.messages(chat.id, before, limit).filter((m) => !answersSomething(m)).map((m: any) => ({ ...m, author: this.handleOf(m.authorType, m.authorId) }));
         return c.json({ messages });
       }),
     );
@@ -468,6 +477,7 @@ export class DrivenAgents {
         const delivery = agent
           ? svc.deliver({ agentId: agent.id, chatId: chat.id, fromType: "service", fromId: s.id, text, hop: 0, goalId: String(b.goalId ?? "") || id("goal_"), sourceMessageId: message?.id })
           : null;
+        if (message && !quiet) heardFrom(this.app, chat.id, drivenAgents(db, s.id).map((a) => a.id));
         // the turn waits until this has run before it reads the mark (runDelivery in agents/runtime.ts)
         if (delivery && (b.private || b.fresh))
           db.prepare("INSERT INTO service_instructions(delivery_id, service_id, private, fresh, created_at) VALUES(?,?,?,?,?)").run(delivery.id, s.id, b.private ? 1 : 0, b.fresh ? 1 : 0, now());
@@ -492,6 +502,10 @@ export class DrivenAgents {
     // a goal's versions, and a press on "Save version" (groupversions.ts)
     registerServiceGroupVersions(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceTyping(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
+    // the work that runs now, so a clock never counts on without its agent (workclock.ts)
+    registerServiceAlive(api, this.app, this.clocks);
+    // one agent brings one other into the chat, where root allowed that pair (bringagent.ts)
+    registerServiceBring(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceRemoveFile(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 
     // archive or restore a task of an agent the service drives (archive.ts): it leaves every list, and stays
@@ -559,6 +573,11 @@ export class DrivenAgents {
     this.requests.emit("press", sid, state);
   }
 
+  /** A person stopped a status message's whole work (agentvoice.ts): told to the service that posted it alone. */
+  statusStopped(sid: string, stop: object): void {
+    this.requests.emit("stop", sid, stop);
+  }
+
   /** A person asked to save a goal's open version (groupversions.ts): told to the service that keeps it alone. */
   versionSave(sid: string, press: object): void {
     this.requests.emit("version", sid, press);
@@ -582,6 +601,7 @@ export class DrivenAgents {
     return true;
   }
   private attach(ws: WebSocket, s: ServiceAccount, tok: string): void {
+    const gone = this.clocks.socket(s.id);
     const send = (e: unknown) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(e));
     const onRequest = (sid: string, request: unknown) => sid === s.id && send({ type: "service_request", request });
     this.requests.on("request", onRequest);
@@ -591,8 +611,11 @@ export class DrivenAgents {
     this.requests.on("press", onPress);
     const onVersion = (sid: string, press: object) => sid === s.id && send({ type: "version_save", ...press });
     this.requests.on("version", onVersion);
+    const onStop = (sid: string, stop: object) => sid === s.id && send({ type: "status_stop", ...stop });
+    this.requests.on("stop", onStop);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
+      if ((e.type === "message" || e.type === "message_updated") && answersSomething(e.message as any)) return;
       const ids = this.chatIds(s.id);
       const sees = (cid: string) => ids.has(cid);
       if (e.type === "agent_status" || e.type === "agent_activity") {
@@ -612,10 +635,12 @@ export class DrivenAgents {
     check.unref?.();
     ws.on("close", () => {
       off();
+      gone();
       this.requests.off("request", onRequest);
       this.requests.off("reply", onReply);
       this.requests.off("press", onPress);
       this.requests.off("version", onVersion);
+      this.requests.off("stop", onStop);
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });

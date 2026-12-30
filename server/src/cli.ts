@@ -15,6 +15,8 @@
 //   node server/src/cli.ts agent-set <agent> [--check]    root only: settings as JSON on stdin
 //   node server/src/cli.ts agent-key <agent> <key>        root only: an agent's permanent key, set once (agentnames.ts)
 //   node server/src/cli.ts agent-models                   root only: each agent's handle and model
+//   node server/src/cli.ts agent-brings [<agent> <other> | <agent> --off]   root only: the one agent it may bring into a chat (bringagent.ts)
+//   node server/src/cli.ts agent-stop [<agent> --off | --on]   root only: an agent that has no way to stop shows no Stop (agentstop.ts)
 //   node server/src/cli.ts service-create|service-token|service-revoke <name>, service-list   root only: a program's service account (serviceaccounts.ts)
 //   node server/src/cli.ts post-open-questions          root only: each open agent question the chat lacks, posted once (questionsinchat.ts)
 // <agent> is an agent's handle or its permanent key.
@@ -32,13 +34,15 @@ import { asDataOwner, sessionArgs, memberSession, endSessions } from "./clisessi
 import { providerArgs, setProvider, providerKeyHash } from "./cliprovider.ts";
 import { agentGet, agentModels, agentSet, manage, parseSettings } from "./managed.ts";
 import { setAgentKey } from "./agentnames.ts";
+import { bringCommand } from "./bringagent.ts";
+import { stopCommand } from "./agentstop.ts";
 import { SERVICE_COMMANDS, serviceCommand } from "./serviceaccounts.ts";
 import { deletePerson } from "./deleteperson.ts";
 import { keyArgs, makePasswordKey } from "./passwordkeys.ts";
 import { postOpenQuestionsNow } from "./questionsinchat.ts";
 
 const dataDir = resolve(process.env.CIRCLECHAT_DATA ?? join(REPO_ROOT, "data"));
-const ROOT_ONLY = new Set(["session", "end-sessions", "password-key", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "agent-key", "post-open-questions", ...SERVICE_COMMANDS]);
+const ROOT_ONLY = new Set(["session", "end-sessions", "password-key", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "agent-key", "agent-stop", "post-open-questions", ...SERVICE_COMMANDS]);
 if (ROOT_ONLY.has(process.argv[2])) {
   const refused = asDataOwner(dataDir);
   if (refused) {
@@ -197,6 +201,20 @@ if (cmd === "export") {
     console.error((e as Error).message);
     process.exit(3);
   }
+} else if (cmd === "agent-brings") {
+  try {
+    console.log(bringCommand(app.db, process.argv.slice(3)));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(3);
+  }
+} else if (cmd === "agent-stop") {
+  try {
+    console.log(stopCommand(app.db, process.argv.slice(3)));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(3);
+  }
 } else if (cmd === "post-open-questions") {
   try {
     if (process.argv.length !== 3) throw new Error("usage: cli.ts post-open-questions");
@@ -206,7 +224,7 @@ if (cmd === "export") {
     process.exit(3);
   }
 } else {
-  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | password-key <email> [--hours N] | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <agent> | agent-set <agent> [--check] | agent-models | agent-key <agent> <key> | service-create|service-token|service-revoke <name> | service-list | post-open-questions");
+  console.error("usage: cli.ts export | backup | state | set-password-hash <email> | session <email> [--minutes N] | end-sessions <email> | password-key <email> [--hours N] | delete-person <email> | set-provider <id> --base-url <url> --models <a,b> | provider-key-hash <id> | manage|unmanage|agent-get <agent> | agent-set <agent> [--check] | agent-models | agent-key <agent> <key> | service-create|service-token|service-revoke <name> | service-list | agent-brings [<agent> <other> | <agent> --off] | agent-stop [<agent> --off | --on] | post-open-questions");
   process.exit(2);
 }
 app.db.close();

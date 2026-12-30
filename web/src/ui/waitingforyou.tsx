@@ -5,7 +5,8 @@ import { api, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { agentsWaiting, type Waits } from "../waitingforyou.ts";
 
-export function useAgentsWaiting(chatId: string): Map<string, Waits> {
+/** The chat's tasks, live, and the agents that wait on one of them. */
+export function useAgentsWaiting(chatId: string): { waiting: Map<string, Waits>; tasks: Task[] } {
   const { me } = useStore();
   const [tasks, setTasks] = useState<{ chatId: string; list: Task[] }>({ chatId, list: [] });
   // only the latest load lands, and only for the chat that is open
@@ -27,9 +28,14 @@ export function useAgentsWaiting(chatId: string): Map<string, Waits> {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
   useBus((e) => {
+    // at once, so a clock and the place of a question never lag behind; the whole list follows
+    if (e.type === "task" && e.chatId === chatId) setTasks((l) => (l.chatId === chatId ? { chatId, list: [...l.list.filter((t) => t.id !== e.task.id), e.task] } : l));
     if (e.type !== "hello" && !(e.type === "task" && e.chatId === chatId)) return;
     clearTimeout(later.current);
     later.current = window.setTimeout(load, 300);
   });
-  return useMemo(() => agentsWaiting(tasks.chatId === chatId ? tasks.list : [], me.workRoles ?? null), [tasks, chatId, me.workRoles]);
+  return useMemo(() => {
+    const list = tasks.chatId === chatId ? tasks.list : [];
+    return { waiting: agentsWaiting(list, me.workRoles ?? null), tasks: list };
+  }, [tasks, chatId, me.workRoles]);
 }

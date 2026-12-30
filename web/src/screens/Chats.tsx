@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Chat list, conversation, composer with @mentions, group info drawer, new chat.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode, cloneElement, isValidElement, type ReactElement } from "react";
 import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { RemovedFiles } from "../ui/removedfiles.tsx";
 import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
@@ -15,7 +15,7 @@ import { addFiles, leftOutNotice } from "../attachlimit.ts";
 import { draftKey, useDraft } from "../keptdrafts.ts";
 import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
-import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
+import { AnswerRows, StatusMessage, useAgentVoice } from "../ui/agentvoice.tsx";
 import { MessageButtons } from "../ui/messagebuttons.tsx";
 import { answered } from "../agentvoice.ts";
 import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
@@ -24,6 +24,12 @@ import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
+import { agentNow, type Now } from "../agentsnow.ts";
+import { goesOn, inOrder, withMessage } from "../worklast.ts";
+import { AnswersInChat, answersIn, UndoBring } from "../ui/answersinchat.tsx";
+import { Silent, WorkClock } from "../ui/workclock.tsx";
+import { ChatWork } from "../ui/chatwork.ts";
+import type { Waits } from "../waitingforyou.ts";
 import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
 import { isPhone, usePhone } from "../phone.ts";
 import { PlanCard } from "../ui/plancard.tsx";
@@ -417,7 +423,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
     try {
       const [c, m, ap] = await Promise.all([api.get(`/api/chats/${chatId}`), api.get(`/api/chats/${chatId}/messages?limit=100`), api.get("/api/approvals")]);
       setChat(c.chat);
-      setMsgs(m.messages);
+      // `work`: work that goes on and began before these messages
+      setMsgs([...(m.work ?? []), ...m.messages]);
       setMore(m.messages.length >= 100);
       setApprovals(Object.fromEntries((ap.approvals as Approval[]).map((a) => [a.id, a])));
       markRead();
@@ -441,7 +448,9 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         });
       markRead();
     }
-    if (e.type === "message_updated" && e.chatId === chatId) setMsgs((l) => l.map((x) => (x.id === e.message.id ? e.message : x)));
+    // work that ends takes its place at the end of the chat, with a later time: it's read here too
+    if (e.type === "message_updated" && e.chatId === chatId && msgs.some((x) => x.id === e.message.id && x.ts < e.message.ts)) markRead();
+    if (e.type === "message_updated" && e.chatId === chatId) setMsgs((l) => (l.some((x) => x.id === e.message.id) ? withMessage(l, e.message) : l));
     if (e.type === "typing" && e.chatId === chatId)
       setTyping((t) => {
         const n = new Set(t);
@@ -453,16 +462,22 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
     if (e.type === "chat" && e.chat.id === chatId) setChat((c) => ({ ...(c ?? e.chat), ...e.chat }));
   });
 
+  // what waits, what runs, and where each of them stands (worklast.ts)
+  const { waiting, tasks } = useAgentsWaiting(chatId);
+  const order = useMemo(() => inOrder(msgs, tasks), [msgs, tasks]);
+  const chatWork = useMemo(() => ({ msgs, tasks }), [msgs, tasks]);
   // stay at the newest message, or at the reader's spot, as the messages change
-  useLayoutEffect(settle, [msgs, typing]);
+  useLayoutEffect(settle, [order, typing]);
   const loadEarlier = async () => {
     if (!msgs.length) return;
     try {
       const el = threadRef.current;
       const h = el?.scrollHeight ?? 0;
-      const r = await api.get(`/api/chats/${chatId}/messages?limit=100&before=${msgs[0].ts}`);
+      // work that began long ago is in the list already, and isn't where the list begins
+      const first = msgs.find((m) => !goesOn(m)) ?? msgs[0];
+      const r = await api.get(`/api/chats/${chatId}/messages?limit=100&before=${first.ts}`);
       stick.current = false;
-      setMsgs((l) => [...r.messages, ...l]);
+      setMsgs((l) => [...(r.messages as Message[]).filter((m) => !l.some((x) => x.id === m.id)), ...l].sort((a, b) => a.ts - b.ts));
       setMore(r.messages.length >= 100);
       requestAnimationFrame(() => el && (el.scrollTop = el.scrollHeight - h));
     } catch (e) {
@@ -482,6 +497,9 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const people = chat.members.filter((m) => m.type === "user");
   const dmAgent = chat.kind === "dm" ? agentsHere[0] : undefined;
   const title = chatTitle(chat, agent);
+  const doing = new Map(agentsHere.map((a) => [a.id, agentNow(a.id, msgs, tasks, typing.has(a.id))]));
+  // work that shows its clock needs no dots beside it
+  const dots = [...typing].filter((id) => !msgs.some((m) => m.authorId === id && goesOn(m) && m.meta.clock.since));
   // each agent's job is its name's tooltip
   const memberNames = [
     ...[...people].sort((x) => (x.id === me.id ? -1 : 1)).map((m) => <span key={m.id}>{m.id === me.id ? "You" : who(m.id)}</span>),
@@ -501,7 +519,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
             <h3>{title}</h3>
             <div className="sub">
               {dmAgent
-                ? `${dmAgent.roleTitle || "Agent"} · ${statusLabel(dmAgent.status).toLowerCase()}`
+                ? `${dmAgent.roleTitle || "Agent"}${doing.get(dmAgent.id) ? "" : ` · ${statusLabel(dmAgent.status).toLowerCase()}`}`
                 : chat.kind === "agents"
                   ? "Agents only · you can read and join"
                   : memberNames}
@@ -528,8 +546,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
             </button>
           </div>
         </div>
-        {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} chatId={chat.id} />}
-        {dmAgent && <NowStrip agents={[dmAgent]} chatId={chat.id} onlyNews />}
+        {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} chatId={chat.id} waiting={waiting} doing={doing} />}
+        {dmAgent && <NowStrip agents={[dmAgent]} chatId={chat.id} waiting={waiting} doing={doing} onlyNews />}
         <div className="thread" ref={threadRef} onScroll={onScroll}>
           {more && (
             <button className="btn sm ghost" style={{ alignSelf: "center" }} onClick={loadEarlier}>
@@ -541,11 +559,13 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
               {dmAgent ? `Say hi to ${dmAgent.name}.` : agentsHere.length === 1 ? `Say hi to ${agentsHere[0].name}.` : agentsHere.length ? "Mention an agent with @ to get it started, or @all to ask everyone." : "No messages yet."}
             </div>
           )}
-          <Thread msgs={msgs} chat={chat} approvals={approvals} />
+          <ChatWork.Provider value={chatWork}>
+            <Thread msgs={order.list} moved={order.moved} chat={chat} approvals={approvals} />
+          </ChatWork.Provider>
           {chat.kind !== "agents" && agentsHere.length > 0 && typing.size === 0 && !msgs.some((m) => m.authorType === "user") && (
             <StartHere chatId={chat.id} agents={agentsHere} />
           )}
-          {[...typing].map((id) => {
+          {dots.map((id) => {
             const a = agent(id);
             return (
               <div key={id} className="m gap" style={tintVars(a)}>
@@ -594,17 +614,19 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
 }
 
 /** `onlyNews`: nothing for an agent that is just ready, as in a direct chat, whose head says that. */
-function NowStrip({ agents: raw, chatId, onlyNews }: { agents: Agent[]; chatId: string; onlyNews?: boolean }) {
+function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: Agent[]; chatId: string; waiting: Map<string, Waits>; doing: Map<string, Now | undefined>; onlyNews?: boolean }) {
   const { go, pending } = useStore();
-  const waiting = useAgentsWaiting(chatId);
+  const small = usePhone(); // only the agent, the step and the time; a tap does what "Watch" does
   // an agent that is free but has a card in Needs you waits for an answer: it isn't "ready" (waitingforyou.ts)
-  const waits = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) ? waiting.get(a.id) : undefined);
+  // and one whose service works for it says so, from the same clock as its work in the chat (agentsnow.ts)
+  const now = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) && !(["silent", "next"].includes(doing.get(a.id)?.kind ?? "") && waiting.has(a.id)) ? doing.get(a.id) : undefined);
+  const waits = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) && !now(a) ? waiting.get(a.id) : undefined);
   // a gateway approval doesn't change the agent's state, so look at what's pending too
   const agents = raw.map((a) =>
     pending.some((p) => p.agentId === a.id) && a.status.state !== "waiting_approval" ? { ...a, status: { ...a.status, state: "waiting_approval" as const } } : a,
   );
   const order = { working: 0, waiting: 1, blocked: 2, idle: 3, sleeping: 4 };
-  const rank = (a: Agent) => (waits(a) ? order.waiting : order[vis(a.status)]);
+  const rank = (a: Agent) => (["working", "next"].includes(now(a)?.kind ?? "") ? order.working : now(a) ? order.blocked : waits(a) ? order.waiting : order[vis(a.status)]);
   const list = [...agents].sort((a, b) => rank(a) - rank(b)).filter((a) => !onlyNews || rank(a) <= order.blocked);
   if (!list.length) return null;
   return (
@@ -612,17 +634,32 @@ function NowStrip({ agents: raw, chatId, onlyNews }: { agents: Agent[]; chatId: 
       <span className="muted">Now</span>
       {list.map((a) => {
         const w = waits(a);
-        const v = w ? "waiting" : vis(a.status);
-        const detail = w ? w.says :
+        const d = now(a);
+        const v = d ? (d.kind === "silent" ? "blocked" : "working") : w ? "waiting" : vis(a.status);
+        const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on || "working") :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
+        const open = () => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`);
         return (
-          <span key={a.id} className="now-pill" onClick={() => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`)}>
+          <span
+            key={a.id}
+            className="now-pill"
+            role="button"
+            tabIndex={0}
+            aria-label={v === "working" ? `Watch ${a.name}${d?.on ? `, ${d.on}` : ""}` : undefined}
+            onClick={open}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              open();
+            }}
+          >
             <AgentAv a={a} size={30} dot={false} />
             <b title={jobTip(a)}>{a.name}</b>
             <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
               {detail}
             </span>
-            {v === "working" && <span className="go">Watch</span>}
+            {d?.kind === "working" && <WorkClock c={d.clock} />}
+            {v === "working" && !small && <span className="go">Watch</span>}
           </span>
         );
       })}
@@ -633,23 +670,29 @@ function NowStrip({ agents: raw, chatId, onlyNews }: { agents: Agent[]; chatId: 
 // ---------------------------------------------------------------- thread rendering
 const CENTRED = new Set(["handoff", "memory", "system", "error", "trigger", "service", "status"]);
 
-function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approvals: Record<string, Approval> }) {
+/** An agent's work bubble (ui/agentvoice.tsx). */
+const isWork = (n: ReactNode): n is ReactElement<{ first?: boolean; last?: boolean }> => isValidElement(n) && n.type === StatusMessage;
+
+/** `moved`: the messages that stand at the end, away from their time (worklast.ts): no date goes above them. */
+function Thread({ msgs, moved, chat, approvals }: { msgs: Message[]; moved: Set<string>; chat: Chat; approvals: Record<string, Approval> }) {
   const { me } = useStore();
   const later = askedLater(msgs);
   const lists = questionLists(msgs); // the plans that are only a question: its card is in the chat already
-  const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
+  // the agents a service drives, as themselves (ui/agentvoice.tsx); from all the messages, since work that shows
+  // on a card isn't among `msgs`, and its plan's list stays hidden all the same
+  const voice = useAgentVoice(useContext(ChatWork).msgs);
   const adds = useAddsInChat(chat.id, msgs); // the agent a stopped task needs, and the button that adds it (ui/addagent.tsx)
   const out: ReactNode[] = [];
   // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
-  const divided = (i: number) => !msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString();
+  const divided = (i: number) => !moved.has(msgs[i].id) && (!msgs[i - 1] || msgs[i].ts - msgs[i - 1].ts > 30 * 60_000 || new Date(msgs[i].ts).toDateString() !== new Date(msgs[i - 1].ts).toDateString());
+  const answers = useMemo(() => answersIn(msgs), [msgs]);
   const voices = msgs.map((m) => (lists.has(m.id) ? null : voice(m)));
   const runs = bubbleRuns(
     msgs.map((m, i) => ({
-      shown: voices[i] === null ? "hidden" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
+      shown: voices[i] === null ? "hidden" : isWork(voices[i]) ? "bubble" : voices[i] !== undefined || CENTRED.has(m.kind) ? "own" : "bubble",
       author: authorKey(m, approvals[m.meta?.approvalId]?.agentId),
       ts: m.ts,
       divider: divided(i),
-      answer: answered(m),
     })),
   );
   const addsUnder = (m: Message) => adds(m.id).forEach((a) => out.push(<div key={"add" + a.taskId} className="add-in-chat"><AddAgent taskId={a.taskId} missing={a.missing} /></div>));
@@ -665,7 +708,7 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
       );
     const voiced = voices[i];
     if (voiced !== undefined) {
-      if (voiced) out.push(voiced);
+      if (voiced) out.push(isWork(voiced) ? cloneElement(voiced, { first: runs[i].first, last: runs[i].last }) : voiced);
       continue;
     }
     if (CENTRED.has(m.kind)) {
@@ -675,12 +718,12 @@ function Thread({ msgs, chat, approvals }: { msgs: Message[]; chat: Chat; approv
     out.push(<Bubble key={m.id} m={m} first={runs[i].first} last={runs[i].last} mine={m.authorType === "user" && m.authorId === me.id} dm={chat.kind === "dm"} approvals={approvals} later={later.has(m.id)} />);
   }
   if (msgs.length) addsUnder(msgs[msgs.length - 1]);
-  return <>{out}</>;
+  return <AnswersInChat.Provider value={answers}>{out}</AnswersInChat.Provider>;
 }
 
 /** `later`: a later message carries this one's question too, so its card shows there (questionsaid.ts). */
 function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; later: boolean; first: boolean; last: boolean; mine: boolean; dm: boolean; approvals: Record<string, Approval> }) {
-  const { agent, user, go, who } = useStore();
+  const { agent, user, go, who, chat } = useStore();
   const ap = m.kind === "approval" ? approvals[m.meta.approvalId] : undefined;
   const agentId = bubbleAgent(m, ap?.agentId);
   const a = agentId ? agent(agentId) : undefined;
@@ -694,7 +737,8 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
   else if (m.kind === "approval") content = <ApprovalCard m={m} ap={ap} />;
   else
     content = (
-      <div className={"bub" + (a ? " agent md-bub" : "") + (last ? " tail" : "")}>
+      <div className={"bub" + (a ? " agent md-bub" : "") + (last ? " tail" : "")} data-answers={m.meta?.answers?.commentId ?? m.meta?.answers?.messageId}>
+        {m.meta?.answers?.asked && <span className="answers-what">{m.meta.answers.asked}</span>}
         <MentionedAgents.Provider value={m.mentioned}>{a ? <Markdown text={m.body} /> : withMentions(m.body)}</MentionedAgents.Provider>
       </div>
     );
@@ -703,9 +747,10 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
-        {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} bubble={content} rows={<AnswerRows m={m} />} /> : content}
+        {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} changing={!!m.meta.changing} bubble={content} rows={<AnswerRows m={m} />} /> : content}
         {!q && a && m.authorType === "agent" && <AnswerRows m={m} />}
         {!q && a && <MessageButtons m={m} />}
+        {a && <UndoBring m={m} here={!!chat(m.chatId)?.members.some((x) => x.type === "agent" && x.id === m.meta?.brought?.agentId)} />}
         <FileChips files={m.meta?.files} />
         <RemovedFiles files={m.meta?.removedFiles} />
         {mine && <NotInChatNote m={m} />}

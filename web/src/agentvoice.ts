@@ -17,6 +17,7 @@
 // With it off, or on an older server that doesn't say, every one of them shows as before.
 
 import { boardUrl, NO_FILTERS } from "./board.ts";
+import { withoutMinutes, type WorkClock } from "./workclock.ts";
 
 export type HelperState = "running" | "waiting" | "done" | "failed" | "stopped";
 export interface StatusHelper {
@@ -27,6 +28,8 @@ export interface StatusHelper {
   taskId?: string;
   url?: string;
   request?: "stop" | "background";
+  /** How long it has worked (server/src/workclock.ts). */
+  clock?: WorkClock;
 }
 
 let voice = true;
@@ -48,10 +51,21 @@ export const quietLine = (m: { kind: string; meta: Record<string, any> }, on = v
 export function statusView(meta: Record<string, any> | undefined): { line: string; done: boolean; rows: StatusHelper[] } {
   const helpers: StatusHelper[] = Array.isArray(meta?.helpers) ? meta!.helpers : [];
   return {
-    line: String(meta?.line ?? ""),
+    line: meta?.answered === true ? GOES_ON : withoutMinutes(String(meta?.line ?? "")),
     done: meta?.done === true,
-    rows: helpers,
+    rows: helpers.map((h) => (h.line ? { ...h, line: withoutMinutes(h.line) } : h)),
   };
+}
+
+/**
+ * The step that comes next, once one has ended and the agent hasn't begun another: "" while one runs, while the
+ * work waits for a person, and when nothing is left. `asks`: a card of the agent waits for an answer.
+ */
+export function nextStep(meta: Record<string, any>, asks: boolean): string {
+  if (!meta.clock || meta.clock.since || meta.clock.silent || meta.done === true || meta.waiting === true || meta.held || meta.answered || meta.parked || asks) return "";
+  const { rows } = statusView(meta);
+  if (rows.some((r) => r.state === "running") || !rows.some((r) => r.state === "done")) return "";
+  return rows.find((r) => r.state === "waiting")?.name ?? "";
 }
 
 /**
@@ -100,8 +114,31 @@ export function linkParts(text: string): { text: string; url?: string }[] {
 }
 
 /** The word for a helper's state in its row. */
-export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request">): string =>
-  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? "working" : h.state;
+export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request" | "clock">): string =>
+  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? (pausedRow(h) ? "paused" : "working") : h.state === "waiting" ? "next" : h.state;
+/** What a status message offers about stopping its work: the button, that it was asked for, or nothing. */
+export function stopOf(meta: Record<string, any>): "stop" | "stopping" | "" {
+  const v = statusView(meta);
+  if (v.done || meta.parked) return "";
+  const can = v.rows.filter((h) => helperControls(h, false));
+  if (meta.stop || (v.rows.some((h) => h.request === "stop") && !can.some((h) => h.state === "running"))) return "stopping";
+  return meta.wholeStop === true || can.length ? "stop" : "";
+}
+
+/** Where a work's stop is: a button while it runs, an entry in its menu that ends it while it waits for a person or its agent is silent; that it was asked for, or said to its agent; or none. */
+export function stopPlace(meta: Record<string, any>): "button" | "menu" | "asked" | "sent" | null {
+  if (meta.noStop === true) return null;
+  if (meta.stopSent && !meta.stopSent.heard && meta.done !== true) return "sent";
+  const state = stopOf(meta);
+  if (state !== "stop") return state ? "asked" : null;
+  // a server without clocks says nothing about waiting: the button, as before
+  return !meta.clock || meta.clock.since ? "button" : "menu";
+}
+
+/** A step that began and doesn't run now, such as while its agent waits for an answer. */
+export const pausedRow = (h: Pick<StatusHelper, "state" | "clock">): boolean => h.state === "running" && !!h.clock && h.clock.since === null;
+/** In place of the line of an agent that waited, from a person's answer until its next line (server/src/agentvoice.ts answeredIn). */
+export const GOES_ON = "Going on after the answer.";
 
 /** A status message that ended as the agent's answer: an agent's text message that keeps its status (server/src/agentvoice.ts). */
 export const answered = (m: { kind: string; meta?: Record<string, any> }): boolean => m.kind === "text" && m.meta?.answer === true;

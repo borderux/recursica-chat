@@ -12,15 +12,13 @@
 //   its plan card's text changes, and a message_updated event takes it to every client that shows it
 //   (the chat's card, the Board, the plan menu).
 // - Anyone who may see a plan group may rename it: PATCH /api/plan-groups/:id { name }. A group is
-//   visible when at least one of its plans is. Each chat of its plans gets a plan_group event. When the
-//   person asked to name the group renames it, their question is answered (plangroupnaming.ts).
+//   visible when at least one of its plans is. Each chat of its plans gets a plan_group event.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
 import { MAX_PLAN_TEXT } from "./serviceplans.ts";
 import { groupById, parseGroupName, renameGroup } from "./plangroups.ts";
-import { answeredByRename } from "./plangroupnaming.ts";
 import { planWord } from "./planword.ts";
 
 export const MAX_SUBJECT = 120;
@@ -99,7 +97,6 @@ export function registerPlanRenames(api: Hono<any>, app: App): void {
     if (name === undefined) return c.json({ error: "name is missing" }, 400);
     if (typeof name === "object") return c.json({ error: name.error }, 400);
     const group = renameGroup(app, gid, name)!;
-    answeredByRename(app, uid, gid);
     return c.json({ group: { id: group.id, name: group.name, createdAt: group.createdAt } });
   });
 }

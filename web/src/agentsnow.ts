@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// What an agent a service drives does in a chat now, for the line at the top: from the same clocks as its
+// work bubble and its cards on the Board, so the three never say different things. Pure, so the tests can run it.
+import type { Message, Task } from "./api.ts";
+import { nextStep, statusView } from "./agentvoice.ts";
+import { began, goesOn, isChanging } from "./worklast.ts";
+import type { WorkClock } from "./workclock.ts";
+
+export interface Now {
+  /** `on` is a sentence of its own, such as "Changing the layout", not a step's name. */
+  says?: true;
+  kind: "working" | "silent" | "next";
+  /** What it works on, or "" when only the dots say that it works. */
+  on: string;
+  clock?: WorkClock;
+}
+
+/** A change asked for on a card that stays: its agent's own line and the time since the answer, not the step's before it. */
+export function changeNow(from: number, work: WorkClock | undefined, status: Pick<Message, "meta"> | undefined): Now {
+  const line = status && !status.meta.answered && !status.meta.waiting ? statusView(status.meta).line.replace(/\.\s*$/, "") : "";
+  const clock: WorkClock | undefined = !work || !from ? undefined : work.since ? { worked: 0, since: Math.max(from, work.since) } : { worked: Math.max(0, (work.silent ?? from) - from), since: null, ...(work.silent ? { silent: work.silent } : {}) };
+  return { kind: clock?.silent ? "silent" : "working", on: line || "Changing this", says: true, clock };
+}
+
+export function agentNow(
+  agentId: string,
+  msgs: Pick<Message, "id" | "kind" | "meta" | "ts" | "authorId">[],
+  tasks: Pick<Task, "id" | "title" | "assigneeType" | "assigneeId" | "status" | "work" | "archivedAt" | "stopped" | "openQuestion">[],
+  typing: boolean,
+): Now | undefined {
+  const works = msgs.filter((m) => m.authorId === agentId && goesOn(m)).sort((a, b) => began(b) - began(a));
+  const change = msgs.findLast((m) => m.authorId === agentId && isChanging(m, tasks));
+  if (change) return changeNow(Number(change.meta.changing), tasks.find((t) => t.id === change.meta.question?.taskId)?.work, works[0]);
+  const cards = tasks.filter((t) => t.assigneeType === "agent" && t.assigneeId === agentId && t.status === "working" && t.work);
+  for (const m of works) {
+    if (!(m.meta.clock as WorkClock).since) continue;
+    const v = statusView(m.meta);
+    const row = v.rows.find((r) => r.clock?.since);
+    return { kind: "working", on: row?.name ?? v.line.replace(/\.\s*$/, ""), clock: row?.clock ?? m.meta.clock };
+  }
+  const card = cards.find((t) => t.work!.since);
+  if (card) return { kind: "working", on: card.title, clock: card.work };
+  if (typing) return { kind: "working", on: "" };
+  const quiet = works.find((m) => m.meta.clock.silent)?.meta.clock ?? cards.find((t) => t.work!.silent)?.work;
+  if (quiet) return { kind: "silent", on: "", clock: quiet };
+  // between two steps it isn't free: what comes next
+  const asks = tasks.some((t) => t.assigneeType === "agent" && t.assigneeId === agentId && t.status === "needs_you");
+  const next = works.map((m) => nextStep(m.meta, asks)).find(Boolean);
+  return next ? { kind: "next", on: `Next: ${next}`, says: true } : undefined;
+}

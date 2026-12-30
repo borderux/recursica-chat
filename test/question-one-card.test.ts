@@ -327,7 +327,7 @@ test("one name: a question follows a rename, asked before it or after it, and it
     const other = await s.plan("Another page", ["Another page"]);
     const q0 = (await s.ask(other.tasks[0].id, { body: "Is Week page the one you mean?", choices: YES_NO })).json.comment.id;
 
-    assert.equal((await s.owner.post(`/api/plan-groups/${first.group.id}/naming`, { name: "Acme week" })).status, 200);
+    assert.equal((await s.owner.patch(`/api/plan-groups/${first.group.id}`, { name: "Acme week" })).status, 200);
     let mine = (await s.seen(tid))[0];
     assert.equal(mine.title, "Is the brief of Acme week right?");
     assert.equal(mine.body, "Acme week has five screens. The Week pages of last year had six.", "whole words only");
