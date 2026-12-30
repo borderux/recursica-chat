@@ -19,7 +19,7 @@ import { AnswerRows, useAgentVoice } from "../ui/agentvoice.tsx";
 import { MessageButtons } from "../ui/messagebuttons.tsx";
 import { answered } from "../agentvoice.ts";
 import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
-import { VersionLine } from "../ui/goalversions.tsx";
+import { VersionLine } from "../ui/groupversions.tsx";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";

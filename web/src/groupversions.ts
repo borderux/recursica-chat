@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// A goal's versions and "Save version" (ui/goalversions.tsx; the server: server/src/goalversions.ts).
+// A plan group's versions and "Save version" (ui/groupversions.tsx; the server: server/src/groupversions.ts).
 // Pure, so the tests can run it.
 
 export interface SavedVersion {
@@ -10,7 +10,7 @@ export interface SavedVersion {
   approved?: true;
   url?: string;
 }
-export interface GoalVersions {
+export interface GroupVersions {
   groupId: string;
   name: string;
   open: { number: number; state?: string } | null;
@@ -24,19 +24,19 @@ export interface GoalVersions {
 export const MAX_VERSION_NAME = 60;
 
 let on = false;
-/** Set once at boot, from GET /api/state's goalVersions (absent: off). */
-export const setGoalVersions = (is: boolean | undefined) => {
+/** Set once at boot, from GET /api/state's groupVersions (absent: off). */
+export const setGroupVersions = (is: boolean | undefined) => {
   on = is === true;
 };
-export const goalVersionsOn = () => on;
+export const groupVersionsOn = () => on;
 
-/** The goal the chat's line is about: the one that changed last, of those with something to save or being saved. */
-export const lineGoal = (goals: readonly GoalVersions[]): GoalVersions | undefined => goals.find((g) => g.asked || (g.open && g.may));
+/** The plan group the chat's line is about: the one that changed last, of those with something to save or being saved. */
+export const lineGroup = (groups: readonly GroupVersions[]): GroupVersions | undefined => groups.find((g) => g.asked || (g.open && g.may));
 
 const quoted = (s: string) => `"${s}"`;
 
 /** What the line says before its buttons. */
-export function versionLine(g: GoalVersions): string {
+export function versionLine(g: GroupVersions): string {
   if (g.asked) return `Saving version ${g.asked.number} of ${quoted(g.name)}`;
   if (g.notSaved && g.notSaved.number === g.open?.number) return `Version ${g.notSaved.number} of ${quoted(g.name)} wasn't saved: ${g.notSaved.why}`;
   return g.open ? `${quoted(g.name)}, version ${g.open.number}` : "";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The versions of a goal (a plan group, plangroups.ts), and the button that saves one. Off for the whole
-// server unless CIRCLECHAT_GOAL_VERSIONS=on: then these routes answer 404, no table is made, and the web
+// server unless CIRCLECHAT_GROUP_VERSIONS=on: then these routes answer 404, no table is made, and the web
 // app shows nothing of it.
 //
 // What a version is, and saving one, are the service's. This server keeps what the service sent last, shows
@@ -21,9 +21,9 @@
 //   later one is 409. So is one for a version that isn't the open one, or whose `state` isn't the one the
 //   person's page showed. On the service's socket: { type: "version_save", id, key, chatId, number, state?,
 //   name?, by: { type, id, handle, name, workRoles }, at }. `id` is the press's own.
-// - GET /api/chats/:id/goal-versions → { goals }, the goal that changed last first, for whoever sees the chat.
+// - GET /api/chats/:id/group-versions → { groups }, the goal that changed last first, for whoever sees the chat.
 // - Live: the `plan_group` event of the goal's chat.
-// - GET /api/service/features and GET /api/state carry goalVersions: true, only while on.
+// - GET /api/service/features and GET /api/state carry groupVersions: true, only while on.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -43,11 +43,11 @@ const MAX_STATE = 64;
 const MAX_URL = 2000;
 
 /** Whether goals have versions people can save. Throws on a value it doesn't know. */
-export function goalVersions(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = (env.CIRCLECHAT_GOAL_VERSIONS ?? "").trim().toLowerCase();
+export function groupVersions(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = (env.CIRCLECHAT_GROUP_VERSIONS ?? "").trim().toLowerCase();
   if (!raw || raw === "off") return false;
   if (raw === "on") return true;
-  throw new Error(`CIRCLECHAT_GOAL_VERSIONS: "${raw}" isn't supported (use on or off, or leave it unset)`);
+  throw new Error(`CIRCLECHAT_GROUP_VERSIONS: "${raw}" isn't supported (use on or off, or leave it unset)`);
 }
 const OFF = { error: "goal versions are off" };
 
@@ -155,20 +155,20 @@ export function keepVersions(next: Omit<Kept, "asked">, was?: Kept): Kept {
   return { ...next, saved, ...(waits ? { asked: was!.asked } : {}) };
 }
 
-export function goalVersionTables(db: DB): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS goal_versions (
+export function groupVersionTables(db: DB): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS group_versions (
       group_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, agent_id TEXT NOT NULL, service_id TEXT NOT NULL, state TEXT NOT NULL, changed_at INTEGER NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS goal_versions_chat ON goal_versions(chat_id);`);
+    CREATE INDEX IF NOT EXISTS group_versions_chat ON group_versions(chat_id);`);
 }
 
 function rowOf(db: DB, group: PlanGroup | undefined): Row | undefined {
-  const r = group && (db.prepare("SELECT * FROM goal_versions WHERE group_id = ?").get(group.id) as any);
+  const r = group && (db.prepare("SELECT * FROM group_versions WHERE group_id = ?").get(group.id) as any);
   return r ? { group: group!, chatId: r.chat_id, agentId: r.agent_id, serviceId: r.service_id, kept: JSON.parse(r.state) as Kept } : undefined;
 }
 function write(app: App, r: Row): void {
   app.db
-    .prepare("INSERT INTO goal_versions(group_id, chat_id, agent_id, service_id, state, changed_at) VALUES(?,?,?,?,?,?) ON CONFLICT(group_id) DO UPDATE SET chat_id = excluded.chat_id, agent_id = excluded.agent_id, state = excluded.state, changed_at = excluded.changed_at")
+    .prepare("INSERT INTO group_versions(group_id, chat_id, agent_id, service_id, state, changed_at) VALUES(?,?,?,?,?,?) ON CONFLICT(group_id) DO UPDATE SET chat_id = excluded.chat_id, agent_id = excluded.agent_id, state = excluded.state, changed_at = excluded.changed_at")
     .run(r.group.id, r.chatId, r.agentId, r.serviceId, JSON.stringify(r.kept), now());
   app.bus.emitEvent({ type: "plan_group", chatId: r.chatId, groupId: r.group.id });
 }
@@ -216,19 +216,19 @@ function saveRefusal(app: App, r: Row, uid: string): { why: string; status: 403 
 }
 
 /** The service's two routes (serviceplans.ts's scope checks). Called from drivenagents.ts, before the session check. */
-export function registerServiceGoalVersions(api: Hono<any>, app: App, scope: ServiceScope): void {
+export function registerServiceGroupVersions(api: Hono<any>, app: App, scope: ServiceScope): void {
   const { db, svc } = app;
-  if (goalVersions()) goalVersionTables(db);
+  if (groupVersions()) groupVersionTables(db);
   const me = (c: any) => c.get("service") as ServiceAccount;
   api.get("/api/service/plan-groups/versions", (c) => {
-    if (!goalVersions()) return c.json(OFF, 404);
+    if (!groupVersions()) return c.json(OFF, 404);
     const r = rowOf(db, groupByKey(db, c.req.query("key") ?? ""));
     return r && r.serviceId === me(c).id ? c.json(forService(db, r)) : c.json({ error: "no versions for that key" }, 404);
   });
   api.put(
     "/api/service/plan-groups/versions",
     scope.handled(async (c) => {
-      if (!goalVersions()) return c.json(OFF, 404);
+      if (!groupVersions()) return c.json(OFF, 404);
       const s = me(c);
       const raw = await c.req.json().catch(() => undefined);
       try {
@@ -256,23 +256,23 @@ export function registerServiceGoalVersions(api: Hono<any>, app: App, scope: Ser
 }
 
 /** The people's two routes. Called from api.ts after the session check. */
-export function registerGoalVersions(api: Hono<any>, app: App, can: { seesChat: (u: any, chatId: string) => boolean }): void {
+export function registerGroupVersions(api: Hono<any>, app: App, can: { seesChat: (u: any, chatId: string) => boolean }): void {
   const { db } = app;
-  api.get("/api/chats/:id/goal-versions", (c: any) => {
-    if (!goalVersions()) return c.json(OFF, 404);
+  api.get("/api/chats/:id/group-versions", (c: any) => {
+    if (!groupVersions()) return c.json(OFF, 404);
     const u = c.get("user");
     const chatId = c.req.param("id");
     if (!app.svc.chat(chatId) || !can.seesChat(u, chatId)) return c.json({ error: "no such chat" }, 404);
-    const ids = db.prepare("SELECT group_id FROM goal_versions WHERE chat_id = ? ORDER BY changed_at DESC, rowid DESC").all(chatId) as { group_id: string }[];
-    return c.json({ goals: ids.map((x) => rowOf(db, groupById(db, x.group_id))).filter((r) => !!r).map((r) => forPerson(app, r!, u.id)) });
+    const ids = db.prepare("SELECT group_id FROM group_versions WHERE chat_id = ? ORDER BY changed_at DESC, rowid DESC").all(chatId) as { group_id: string }[];
+    return c.json({ groups: ids.map((x) => rowOf(db, groupById(db, x.group_id))).filter((r) => !!r).map((r) => forPerson(app, r!, u.id)) });
   });
   api.post("/api/plan-groups/:id/save-version", async (c: any) => {
-    if (!goalVersions()) return c.json(OFF, 404);
+    if (!groupVersions()) return c.json(OFF, 404);
     const u = c.get("user");
     const raw = await c.req.json().catch(() => undefined);
     // no await from here on: two presses at once are taken one after the other
     const r = rowOf(db, groupById(db, c.req.param("id")));
-    if (!r || !can.seesChat(u, r.chatId)) return c.json({ error: "no such goal" }, 404);
+    if (!r || !can.seesChat(u, r.chatId)) return c.json({ error: "no such plan group" }, 404);
     let asked: Asked;
     try {
       const b = only(raw, "the body", ["number", "state", "name"]);
@@ -291,6 +291,6 @@ export function registerGoalVersions(api: Hono<any>, app: App, can: { seesChat: 
     const next = { ...r, kept: { ...kept, asked } };
     write(app, next);
     app.driven.versionSave(r.serviceId, pressOut(db, next, asked));
-    return c.json({ goal: forPerson(app, next, u.id) });
+    return c.json({ group: forPerson(app, next, u.id) });
   });
 }

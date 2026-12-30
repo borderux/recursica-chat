@@ -70,7 +70,7 @@ import { parseQuiet, registerServiceAgentVoice } from "./agentvoice.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
-import { registerServiceGoalVersions } from "./goalversions.ts";
+import { registerServiceGroupVersions } from "./groupversions.ts";
 import { registerServiceTyping } from "./servicetyping.ts";
 import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
@@ -489,8 +489,8 @@ export class DrivenAgents {
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
     // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
     registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
-    // a goal's versions, and a press on "Save version" (goalversions.ts)
-    registerServiceGoalVersions(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
+    // a goal's versions, and a press on "Save version" (groupversions.ts)
+    registerServiceGroupVersions(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceTyping(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
     registerServiceRemoveFile(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled });
 
@@ -559,7 +559,7 @@ export class DrivenAgents {
     this.requests.emit("press", sid, state);
   }
 
-  /** A person asked to save a goal's open version (goalversions.ts): told to the service that keeps it alone. */
+  /** A person asked to save a goal's open version (groupversions.ts): told to the service that keeps it alone. */
   versionSave(sid: string, press: object): void {
     this.requests.emit("version", sid, press);
   }

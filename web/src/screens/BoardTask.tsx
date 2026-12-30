@@ -46,7 +46,7 @@ import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { Renamable } from "../ui/planrename.tsx";
 import { RENAME_TEXT } from "../planrename.ts";
 import { PLAN_GROUP_WORD } from "../plangroupword.ts";
-import { VersionList } from "../ui/goalversions.tsx";
+import { VersionList } from "../ui/groupversions.tsx";
 import { PLAN_WORD } from "../planword.ts";
 
 /** The status menu in the window of a person's task. A task an agent runs has none: only "Cancel task". */

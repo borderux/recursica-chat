@@ -1,29 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// "Save version" above a chat's message box, and a goal's versions in a task's window (the server:
-// server/src/goalversions.ts). One press saves; a name is for whoever wants one. Nothing shows while the
-// server has goal versions off.
+// "Save version" above a chat's message box, and a plan group's versions in a task's window (the server:
+// server/src/groupversions.ts). One press saves; a name is for whoever wants one. Nothing shows while the
+// server has them off.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
-import { goalVersionsOn, lineGoal, MAX_VERSION_NAME, savedBy, versionLine, versionTitle, type GoalVersions } from "../goalversions.ts";
+import { groupVersionsOn, lineGroup, MAX_VERSION_NAME, savedBy, versionLine, versionTitle, type GroupVersions } from "../groupversions.ts";
 import { ago, fullTime } from "./ui.tsx";
-import "../goalversions.css";
+import "../groupversions.css";
 
-/** The chat's goals with versions, kept up with the live events. */
-function useGoalVersions(chatId: string | undefined): GoalVersions[] {
-  const [got, setGot] = useState<{ chatId: string; goals: GoalVersions[] }>();
+/** The chat's plan groups with versions, kept up with the live events. */
+function useGroupVersions(chatId: string | undefined): GroupVersions[] {
+  const [got, setGot] = useState<{ chatId: string; groups: GroupVersions[] }>();
   const load = useCallback(() => {
-    if (!chatId || !goalVersionsOn()) return;
-    api.get(`/api/chats/${chatId}/goal-versions`).then((r) => setGot({ chatId, goals: r.goals as GoalVersions[] })).catch(() => {});
+    if (!chatId || !groupVersionsOn()) return;
+    api.get(`/api/chats/${chatId}/group-versions`).then((r) => setGot({ chatId, groups: r.groups as GroupVersions[] })).catch(() => {});
   }, [chatId]);
   useEffect(load, [load]);
   useBus((e) => {
     if (e.type === "hello" || (e.type === "plan_group" && e.chatId === chatId)) load();
   });
-  return got && got.chatId === chatId ? got.goals : [];
+  return got && got.chatId === chatId ? got.groups : [];
 }
 
-function SaveVersion({ g }: { g: GoalVersions }) {
+function SaveVersion({ g }: { g: GroupVersions }) {
   const { fail } = useStore();
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState<string | null>(null);
@@ -74,9 +74,9 @@ function SaveVersion({ g }: { g: GoalVersions }) {
   );
 }
 
-/** Above the message box: the open version of the goal that changed last. */
+/** Above the message box: the open version of the plan group that changed last. */
 export function VersionLine({ chatId }: { chatId: string }) {
-  const g = lineGoal(useGoalVersions(chatId));
+  const g = lineGroup(useGroupVersions(chatId));
   if (!g) return null;
   return (
     <div className="gv-line" data-version-line role="status">
@@ -86,9 +86,9 @@ export function VersionLine({ chatId }: { chatId: string }) {
   );
 }
 
-/** In a task's window: its goal's versions, the open one first. */
+/** In a task's window: its plan group's versions, the open one first. */
 export function VersionList({ chatId, groupId }: { chatId: string; groupId: string | undefined }) {
-  const g = useGoalVersions(groupId ? chatId : undefined).find((x) => x.groupId === groupId);
+  const g = useGroupVersions(groupId ? chatId : undefined).find((x) => x.groupId === groupId);
   const now = g?.asked ?? g?.open;
   if (!g || (!now && !g.saved.length)) return null;
   return (

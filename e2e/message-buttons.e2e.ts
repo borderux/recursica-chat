@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The buttons under an agent's message, in the browser: under the answer, one line after a press, live for
 // everyone, nothing on the Board, and gone when the service takes them away. And "Save version" above the
-// message box, with the goal's versions in a task's window (goalversions.ts). Generic names only.
+// message box, with the goal's versions in a task's window (groupversions.ts). Generic names only.
 // Run: npm run build && node --test e2e/message-buttons.e2e.ts
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ let service: (method: string, path: string, body: unknown) => Promise<any>;
 const text = (sel: string) => page.$eval(sel, (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim());
 
 before(async () => {
-  process.env.CIRCLECHAT_GOAL_VERSIONS = "on";
+  process.env.CIRCLECHAT_GROUP_VERSIONS = "on";
   h = await startApp();
   owner = new Client(h.url);
   assert.equal((await owner.post("/api/setup", { email: "person-a@example.com", name: "Person A", password: "example-password-1", workspace: "Acme" })).status, 200);

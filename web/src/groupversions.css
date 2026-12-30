@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* "Save version" above the message box, and a goal's versions in a task's window (ui/goalversions.tsx). */
+/* "Save version" above the message box, and a plan group's versions in a task's window (ui/groupversions.tsx). */
 .gv-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px 0; font-size: 13.5px; }
 .gv-says { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .gv-do { display: flex; flex-wrap: wrap; gap: 8px; }

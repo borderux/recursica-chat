@@ -21,7 +21,7 @@ import { NeedsRedirect, TasksRedirect, useNeedsYouCount } from "./ui/needsyoubad
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
-import { setGoalVersions } from "./goalversions.ts";
+import { setGroupVersions } from "./groupversions.ts";
 import { AppLinks, setAppLinks } from "./ui/applinks.tsx";
 import { PhoneBack, PhoneMore } from "./ui/phonenav.tsx";
 import { phoneBack, usePhone } from "./phone.ts";
@@ -39,8 +39,8 @@ interface Boot {
   agentDirectMessages?: boolean;
   /** the agents a service drives speak as themselves (server/src/agentvoice.ts) */
   agentVoice?: boolean;
-  /** a goal's versions, and "Save version" (server/src/goalversions.ts) */
-  goalVersions?: boolean;
+  /** a plan group's versions, and "Save version" (server/src/groupversions.ts) */
+  groupVersions?: boolean;
   /** Slack, on or off for the server (server/src/slack.ts) */
   slack?: "on" | "off";
   /** internal apps this person may open, with a work role (server/src/apptickets.ts) */
@@ -62,7 +62,7 @@ export function App() {
         setErr("");
         setAgentDirectMessages(b.agentDirectMessages);
         setAgentVoice(b.agentVoice);
-        setGoalVersions(b.goalVersions);
+        setGroupVersions(b.groupVersions);
         setSlack(b.slack);
         setAppLinks(b.appLinks);
         setBoot(b);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// A goal's versions and "Save version" (server/src/goalversions.ts, web/src/goalversions.ts): off by
+// A goal's versions and "Save version" (server/src/groupversions.ts, web/src/groupversions.ts): off by
 // default; one press counts and is told to the service alone; who saved a version stays; who may press;
 // a press that came to nothing says why. Generic names only.
 import { test } from "node:test";
@@ -8,8 +8,8 @@ import WebSocket from "ws";
 import { startApp, setupOwner, mockAgent, Client, waitFor, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { useWorkRoles } from "../server/src/workroles.ts";
-import { goalVersions, keepVersions } from "../server/src/goalversions.ts";
-import { lineGoal, savedBy, versionLine, versionTitle, type GoalVersions } from "../web/src/goalversions.ts";
+import { groupVersions, keepVersions } from "../server/src/groupversions.ts";
+import { lineGroup, savedBy, versionLine, versionTitle, type GroupVersions } from "../web/src/groupversions.ts";
 
 const KEY = "design:example-page";
 const AT = Date.UTC(2026, 11, 1, 12);
@@ -45,7 +45,7 @@ async function seed(h: Harness) {
   assert.equal(plan.status, 201, JSON.stringify(plan.json));
   const put = (body: Record<string, unknown> = {}, who = service) => who.call("PUT", "/api/service/plan-groups/versions", { key: KEY, chatId: chat, agent: "designer", open: { number: 1 }, saved: [], ...body });
   const read = (who = service) => who.call("GET", `/api/service/plan-groups/versions?key=${encodeURIComponent(KEY)}`);
-  const shown = async (who: Client) => (await who.get(`/api/chats/${chat}/goal-versions`)).json.goals as GoalVersions[];
+  const shown = async (who: Client) => (await who.get(`/api/chats/${chat}/group-versions`)).json.groups as GroupVersions[];
   const save = async (who: Client, body: Record<string, unknown>) => {
     const gid = (db.prepare("SELECT id FROM plan_groups WHERE key = ?").get(KEY) as any).id;
     return who.post(`/api/plan-groups/${gid}/save-version`, body);
@@ -53,37 +53,37 @@ async function seed(h: Harness) {
   return { owner, a, b, outsider, service, other, chat, db, put, read, shown, save };
 }
 const withApp = (setting: string | undefined, f: (h: Harness) => Promise<void>) => async () => {
-  const was = process.env.CIRCLECHAT_GOAL_VERSIONS;
-  if (setting === undefined) delete process.env.CIRCLECHAT_GOAL_VERSIONS;
-  else process.env.CIRCLECHAT_GOAL_VERSIONS = setting;
+  const was = process.env.CIRCLECHAT_GROUP_VERSIONS;
+  if (setting === undefined) delete process.env.CIRCLECHAT_GROUP_VERSIONS;
+  else process.env.CIRCLECHAT_GROUP_VERSIONS = setting;
   const h = await startApp();
   try {
     await f(h);
   } finally {
     await h.close();
-    if (was === undefined) delete process.env.CIRCLECHAT_GOAL_VERSIONS;
-    else process.env.CIRCLECHAT_GOAL_VERSIONS = was;
+    if (was === undefined) delete process.env.CIRCLECHAT_GROUP_VERSIONS;
+    else process.env.CIRCLECHAT_GROUP_VERSIONS = was;
   }
 };
 
 test("off unless the setting says on: no table, no route, no word of it", withApp(undefined, async (h) => {
   const s = await seed(h);
-  assert.equal(s.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'goal_versions'").get(), undefined);
+  assert.equal(s.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'group_versions'").get(), undefined);
   assert.equal((await s.put()).status, 404);
   assert.equal((await s.read()).status, 404);
-  assert.equal((await s.a.c.get(`/api/chats/${s.chat}/goal-versions`)).status, 404);
+  assert.equal((await s.a.c.get(`/api/chats/${s.chat}/group-versions`)).status, 404);
   assert.equal((await s.save(s.a.c, { number: 1 })).status, 404);
-  assert.equal("goalVersions" in (await s.service.call("GET", "/api/service/features")).json, false);
-  assert.equal("goalVersions" in (await s.a.c.get("/api/state")).json, false);
-  assert.equal(goalVersions({ CIRCLECHAT_GOAL_VERSIONS: " On " }), true);
-  assert.equal(goalVersions({ CIRCLECHAT_GOAL_VERSIONS: "off" }), false);
-  assert.throws(() => goalVersions({ CIRCLECHAT_GOAL_VERSIONS: "yes" }), /isn't supported/);
+  assert.equal("groupVersions" in (await s.service.call("GET", "/api/service/features")).json, false);
+  assert.equal("groupVersions" in (await s.a.c.get("/api/state")).json, false);
+  assert.equal(groupVersions({ CIRCLECHAT_GROUP_VERSIONS: " On " }), true);
+  assert.equal(groupVersions({ CIRCLECHAT_GROUP_VERSIONS: "off" }), false);
+  assert.throws(() => groupVersions({ CIRCLECHAT_GROUP_VERSIONS: "yes" }), /isn't supported/);
 }));
 
 test("one press saves: its service hears who, and once it's saved, who pressed stays", withApp("on", async (h) => {
   const s = await seed(h);
-  assert.equal((await s.service.call("GET", "/api/service/features")).json.goalVersions, true);
-  assert.equal((await s.a.c.get("/api/state")).json.goalVersions, true);
+  assert.equal((await s.service.call("GET", "/api/service/features")).json.groupVersions, true);
+  assert.equal((await s.a.c.get("/api/state")).json.groupVersions, true);
   const listen = (token: string) => {
     const got: any[] = [];
     const ws = new WebSocket(h.url.replace("http", "ws") + "/ws/service", { headers: { authorization: `Bearer ${token}` } });
@@ -100,8 +100,8 @@ test("one press saves: its service hears who, and once it's saved, who pressed s
     assert.equal(versionLine(g), `"Example page", version 1`);
 
     assert.equal((await s.save(s.outsider.c, { number: 1 })).status, 404, "a chat they can't see");
-    assert.equal((await s.a.c.get(`/api/chats/${s.chat}/goal-versions`)).status, 200);
-    assert.equal((await s.outsider.c.get(`/api/chats/${s.chat}/goal-versions`)).status, 404);
+    assert.equal((await s.a.c.get(`/api/chats/${s.chat}/group-versions`)).status, 200);
+    assert.equal((await s.outsider.c.get(`/api/chats/${s.chat}/group-versions`)).status, 404);
     assert.equal((await s.save(s.a.c, { number: 2 })).status, 409, "not the open one");
     for (const bad of [{}, { number: 0 }, { number: 1, name: "x".repeat(61) }, { number: 1, more: 1 }]) assert.equal((await s.save(s.a.c, bad)).status, 400, JSON.stringify(bad));
     assert.equal((await s.read()).json.asked, null, "a refused press uses nothing up");
@@ -144,14 +144,14 @@ test("not saved: the reason shows, and the button is back", withApp("on", async 
 }));
 
 test("who may press is one setting of the service's; left out, everyone in the chat", withApp("on", async (h) => {
+  useWorkRoles(h.app.db, { roles: ["Example Reviewer", "Example Approver"], newPeople: [] });
   const s = await seed(h);
-  useWorkRoles(s.db, { roles: ["Example Reviewer", "Example Approver"], newPeople: [] });
-  s.db.prepare("INSERT INTO user_work_roles(user_id, role) VALUES(?, ?)").run(s.b.id, "Example Approver");
+  assert.equal((await s.owner.put(`/api/users/${s.b.id}/work-roles`, { workRoles: ["Example Approver"] })).status, 200);
   assert.equal((await s.put({ workRoles: [] })).status, 400, "no role found never means everyone");
   assert.equal((await s.put({ workRoles: ["Someone"] })).status, 400);
   assert.equal((await s.put({ workRoles: ["Example Approver"] })).status, 200);
   assert.deepEqual([(await s.shown(s.a.c))[0].may, (await s.shown(s.b.c))[0].may], [false, true]);
-  assert.equal(lineGoal(await s.shown(s.a.c)), undefined, "a button that wouldn't work isn't shown");
+  assert.equal(lineGroup(await s.shown(s.a.c)), undefined, "a button that wouldn't work isn't shown");
   assert.equal((await s.save(s.a.c, { number: 1 })).status, 403);
   assert.equal((await s.put()).status, 200);
   assert.equal((await s.save(s.a.c, { number: 1 })).status, 200, "without roles, everyone in the chat");

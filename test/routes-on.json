@@ -111,7 +111,7 @@
   "POST /api/service/plan-groups",
   "GET /api/service/plan-groups/versions",
   "PUT /api/service/plan-groups/versions",
-  "GET /api/chats/:id/goal-versions",
+  "GET /api/chats/:id/group-versions",
   "POST /api/service/plans/:id/plan-group",
   "PUT /api/service/redo",
   "GET /api/service/requests",
