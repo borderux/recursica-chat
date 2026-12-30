@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Chat list, conversation, composer with @mentions, group info drawer, new chat.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode } from "react";
 import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { RemovedFiles } from "../ui/removedfiles.tsx";
 import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
@@ -659,7 +659,9 @@ function Thread({ msgs, moved, chat, approvals }: { msgs: Message[]; moved: Set<
   const { me } = useStore();
   const later = askedLater(msgs);
   const lists = questionLists(msgs); // the plans that are only a question: its card is in the chat already
-  const voice = useAgentVoice(msgs); // the agents a service drives, as themselves (ui/agentvoice.tsx)
+  // the agents a service drives, as themselves (ui/agentvoice.tsx); from all the messages, since work that shows
+  // on a card isn't among `msgs`, and its plan's list stays hidden all the same
+  const voice = useAgentVoice(useContext(ChatWork).msgs);
   const adds = useAddsInChat(chat.id, msgs); // the agent a stopped task needs, and the button that adds it (ui/addagent.tsx)
   const out: ReactNode[] = [];
   // runs of one author's bubbles count only the bubbles shown (bubblegroups.ts)
