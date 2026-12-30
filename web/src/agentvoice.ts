@@ -136,8 +136,8 @@ export function stopPlace(meta: Record<string, any>): "button" | "menu" | "asked
   return !meta.clock || meta.clock.since ? "button" : "menu";
 }
 
-/** Asked to stop, and it hasn't yet: no clock counts on. */
-export const stopping = (meta: Record<string, any> | undefined): boolean => ["asked", "sent"].includes(stopPlace(meta ?? {}) ?? "");
+/** Asked to stop, and it hasn't yet: no clock counts on. Not once nobody hears its agent: that shows then. */
+export const stopping = (meta: Record<string, any> | undefined): boolean => !meta?.clock?.silent && ["asked", "sent"].includes(stopPlace(meta ?? {}) ?? "");
 export const STOPPING = "Stopping…";
 
 /** A step that began and doesn't run now, such as while its agent waits for an answer. */

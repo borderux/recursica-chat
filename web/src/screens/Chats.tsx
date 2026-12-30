@@ -25,7 +25,7 @@ import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
 import { ChatQuestion } from "../ui/chatquestion.tsx";
 import { questionOf } from "../chatquestion.ts";
 import { useAgentsWaiting } from "../ui/waitingforyou.tsx";
-import { agentNow, type Now } from "../agentsnow.ts";
+import { agentNow, windsDown, type Now } from "../agentsnow.ts";
 import { goesOn, inOrder, withMessage } from "../worklast.ts";
 import { AnswersInChat, answersIn, UndoBring } from "../ui/answersinchat.tsx";
 import { Silent, WorkClock } from "../ui/workclock.tsx";
@@ -473,7 +473,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   // what waits, what runs, and where each of them stands (worklast.ts)
   const { waiting, tasks } = useAgentsWaiting(chatId);
   const order = useMemo(() => inOrder(msgs, tasks), [msgs, tasks]);
-  const chatWork = useMemo(() => ({ msgs, tasks }), [msgs, tasks]);
+  const winding = useMemo(() => new Set([...typing].filter((id) => windsDown(id, msgs, true))), [msgs, typing]);
+  const chatWork = useMemo(() => ({ msgs, tasks, winding }), [msgs, tasks, winding]);
   // stay at the newest message, or at the reader's spot, as the messages change
   useLayoutEffect(settle, [order, typing]);
   const loadEarlier = async () => {
@@ -507,7 +508,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const title = chatTitle(chat, agent);
   const doing = new Map(agentsHere.map((a) => [a.id, agentNow(a.id, msgs, tasks, typing.has(a.id))]));
   // work that shows its clock needs no dots beside it
-  const dots = [...typing].filter((id) => !msgs.some((m) => m.authorId === id && goesOn(m) && (m.meta.clock.since || stopping(m.meta))));
+  const dots = [...typing].filter((id) => !winding.has(id) && !msgs.some((m) => m.authorId === id && goesOn(m) && (m.meta.clock.since || stopping(m.meta))));
   // each agent's job is its name's tooltip
   const memberNames = [
     ...[...people].sort((x) => (x.id === me.id ? -1 : 1)).map((m) => <span key={m.id}>{m.id === me.id ? "You" : who(m.id)}</span>),

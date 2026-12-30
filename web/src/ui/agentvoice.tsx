@@ -168,6 +168,7 @@ export function StopWork({ m }: { m: Message }) {
   const place = stopPlace(m.meta);
   useEffect(() => setAsks(false), [place]);
   if (!place) return null;
+  if ((place === "sent" || place === "asked") && m.meta.clock?.silent) return null; // no sign of life, which stands below
   if (place === "sent" || place === "asked") return <span className="small muted voice-stop" data-stopping>{STOPPING}</span>;
   // "stop" ends all of its work here, so it isn't offered for one of several
   if (place === "menu" && m.meta.wholeStop !== true && msgs.filter((x) => x.authorId === m.authorId && goesOn(x)).length > 1) return null;
@@ -217,14 +218,16 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
   const view = statusView(m.meta);
   const shown = shownLine(view.line, view.done);
   const clock = m.meta?.clock as Clock | undefined;
-  const still = stopping(m.meta);
+  const { tasks, msgs, winding } = useContext(ChatWork);
+  // stopped, but its service still works on it: that shows, and "Stopped" only after it
+  const winds = m.meta?.stopped === true && winding?.has(m.authorId) && !msgs.some((x) => x.authorId === m.authorId && (x.kind as string) === "status" && x.ts > m.ts);
+  const still = winds || stopping(m.meta);
   const stopper = (
     <>
-      {m.meta?.stopped === true && <span className="small muted voice-stop" data-stopped>Stopped</span>}
+      {m.meta?.stopped === true && <span className="small muted voice-stop" data-stopped={winds ? undefined : true}>{winds ? STOPPING : "Stopped"}</span>}
       <StopWork m={m} />
     </>
   );
-  const { tasks } = useContext(ChatWork);
   const next = nextStep(m.meta ?? {}, tasks.some((t) => t.assigneeId === m.authorId && t.status === "needs_you"));
   const said = next ? `Next: ${next}` : shown.text;
   const line = <WithTimes text={said} />;

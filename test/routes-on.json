@@ -26,6 +26,7 @@
   "GET /api/chats",
   "POST /api/chats",
   "GET /api/chats/:id",
+  "GET /api/chats/:id/typing",
   "PATCH /api/chats/:id",
   "POST /api/chats/:id/files",
   "POST /api/chats/:id/members",

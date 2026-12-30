@@ -10,7 +10,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { PARK_MS, SILENT_MS, turned } from "../server/src/workclock.ts";
 import { clockText, serverNow, setServerTime, withoutMinutes, workedFor } from "../web/src/workclock.ts";
 import { inOrder, withMessage } from "../web/src/worklast.ts";
-import { agentNow, changeNow } from "../web/src/agentsnow.ts";
+import { agentNow, changeNow, windsDown } from "../web/src/agentsnow.ts";
 import { chatQuestionView, staysFor } from "../web/src/chatquestion.ts";
 import { postOpenQuestions } from "../server/src/questionsinchat.ts";
 import { GOES_ON, helperStateLabel, nextStep, setAgentVoice, statusView, stopPlace, STOPPING, stopping } from "../web/src/agentvoice.ts";
@@ -542,7 +542,7 @@ test("the chat's order: running work last, two in the order they began, a waitin
 test("the line at the top says what the work bubble says", () => {
   setAgentVoice(true);
   const running = { worked: 0, since: 5 };
-  const m = (meta: object) => ({ id: "w", ts: 1, kind: "status" as any, authorId: "a1", meta });
+  const m = (meta: object) => ({ id: "w", ts: 1, kind: "status" as any, authorType: "agent" as const, authorId: "a1", meta });
   const row = { id: "r", name: "Map user flows", line: "", state: "running", clock: running };
   assert.deepEqual(agentNow("a1", [m({ line: "I'm on it.", helpers: [row], clock: { worked: 9, since: 1 } })], [], false), { kind: "working", on: "Map user flows", clock: running });
   assert.deepEqual(agentNow("a1", [], [], true), { kind: "working", on: "" });
@@ -556,7 +556,7 @@ test("the line at the top says what the work bubble says", () => {
 test("between two steps the chat says what comes next, and a change has one time, from the answer on", () => {
   const still = { worked: 9, since: null };
   const rows = [{ id: "a", name: "Map user flows", line: "", state: "done" }, { id: "b", name: "Design pages", line: "", state: "waiting" }];
-  const m = (meta: object) => ({ id: "w", ts: 1, kind: "status" as any, authorId: "a1", meta: { line: "Mapping.", helpers: rows, clock: still, ...meta } });
+  const m = (meta: object) => ({ id: "w", ts: 1, kind: "status" as any, authorType: "agent" as const, authorId: "a1", meta: { line: "Mapping.", helpers: rows, clock: still, ...meta } });
   assert.deepEqual(agentNow("a1", [m({})], [], false), { kind: "next", on: "Next: Design pages", says: true });
   assert.equal(nextStep(m({}).meta, false), "Design pages");
   for (const more of [{ waiting: true }, { done: true }, { held: { taskId: "t" } }, { answered: true }, { helpers: [rows[0]] }, { helpers: [rows[1]] }, { clock: { worked: 1, since: 5 } }]) assert.equal(nextStep(m(more).meta, false), "", JSON.stringify(more));
@@ -577,7 +577,7 @@ test("a press on Stop: no clock counts on, Stopped only once it has ended, and n
     const id = await post(rows("running"));
     const meta = () => svc.message(id)!.meta;
     const agentId = svc.message(id)!.authorId;
-    const top = () => agentNow(agentId, svc.messages(s.chat) as any, [svc.task(t)] as any, true);
+    const top = (typing = true) => agentNow(agentId, svc.messages(s.chat) as any, [svc.task(t)] as any, typing);
     assert.equal(top()!.on, "A");
     await s.owner.post(`/api/status/${id}/stop`, {});
     assert.equal((svc.messages(s.chat) as any[]).filter((m) => m.authorType === "user").at(-1).body, "stop");
@@ -597,9 +597,15 @@ test("a press on Stop: no clock counts on, Stopped only once it has ended, and n
     await s.service("PATCH", `/api/service/status/${id}`, { done: true, helpers: rows("stopped") });
     assert.equal(meta().stopped, true);
     assert.equal(stopping(meta()), false);
-    assert.deepEqual(await dots(), []);
+    assert.deepEqual(await dots(), [], "a page loaded after the end shows nobody at work");
+    assert.equal(top(false), undefined);
+    // its service says that it works on: a page loaded now shows that, and not "Stopped" yet
     await s.service("POST", `/api/service/chats/${s.chat}/typing`, { agent: "designer", on: true });
-    assert.deepEqual(await dots(), [], "what its service winds down shows nowhere");
+    assert.equal((await dots()).length, 1);
+    assert.equal(top()!.on, STOPPING);
+    assert.ok(windsDown(agentId, svc.messages(s.chat) as any, true));
+    await s.service("POST", `/api/service/chats/${s.chat}/typing`, { agent: "designer", on: false });
+    assert.deepEqual([await dots(), top(false)], [[], undefined]);
     assert.equal(h.app.driven.noteWaiting(waits), 1, "now it does nothing, and the message still waits");
     // a stop that came too late: everything was done
     const late = await post([{ id: "a", name: "A", line: "", state: "running" }]);
@@ -608,6 +614,35 @@ test("a press on Stop: no clock counts on, Stopped only once it has ended, and n
     assert.equal(svc.message(late)!.meta.stopped, undefined);
     // from the first second: work that has named no step yet
     assert.equal(stopPlace(svc.message(await post([]))!.meta), "button");
+  } finally {
+    await h.close();
+  }
+});
+
+test("Stopping stays until the service is free of the work; a service that is gone shows as that", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const post = async () => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Working.", helpers: [{ id: "a", name: "A", line: "", state: "running" }] })).json.messageId as string;
+    const sid = (h.app.db.prepare("SELECT service_id AS x FROM agent_status LIMIT 1").get() as any)?.x ?? (await post(), (h.app.db.prepare("SELECT service_id AS x FROM agent_status LIMIT 1").get() as any).x);
+    for (const m of svc.messages(s.chat) as any[]) if (m.kind === "status") await s.service("PATCH", `/api/service/status/${m.id}`, { done: true });
+    const gone = s.clocks.socket(sid);
+    const one = await post();
+    await s.owner.post(`/api/status/${one}/stop`, {});
+    const at = Date.now();
+    s.clocks.alive(sid, [one], at);
+    s.clocks.alive(sid, [one], at + 5 * MIN);
+    assert.ok(stopping(svc.message(one)!.meta), "as long as its service works on it");
+    s.clocks.alive(sid, [], at + 5 * MIN + SILENT_MS + 1000);
+    assert.deepEqual([svc.message(one)!.meta.stopped, svc.message(one)!.meta.clock.silent, stopping(svc.message(one)!.meta)], [true, undefined, false]);
+    await s.service("PATCH", `/api/service/status/${one}`, { done: true });
+    const two = await post();
+    await s.owner.post(`/api/status/${two}/stop`, {});
+    gone();
+    s.clocks.look(Date.now() + 10 * MIN);
+    const meta = svc.message(two)!.meta;
+    assert.deepEqual([!!meta.clock.silent, stopping(meta), meta.stopped], [true, false, undefined]);
   } finally {
     await h.close();
   }

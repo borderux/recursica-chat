@@ -14,7 +14,8 @@
 //   such as the service's own agent message or status message, does that.
 //
 // - `stop: true` on the event: the agent takes a stop (agentstop.ts), so the bubble has the button too.
-// - It goes when the agent's work ends (a status message that is done).
+// - It goes when the agent writes a message or its work ends (a status message that is done). A service whose
+//   agent works on says true again, and it is back: it never hides that an agent works.
 //
 // It works with agent voice on or off: it shows only that the agent is working, never any text.
 // GET /api/service/features says typing: true where this route is.
@@ -31,13 +32,6 @@ const shown = new WeakMap<App, Map<string, unknown>>();
 
 /** Whether an agent's bubble is on in any chat. */
 export const typesNow = (app: App, agentId: string): boolean => [...(shown.get(app)?.keys() ?? [])].some((k) => k.endsWith(`\n${agentId}`));
-
-/** A person stopped the agent's last work here, and nobody has written since: what its service still winds down shows nowhere. */
-function stoppedLast(app: App, chatId: string, agentId: string): boolean {
-  const m = app.db.prepare("SELECT ts, meta FROM messages WHERE chat_id = ? AND author_id = ? AND kind = 'status' ORDER BY ts DESC LIMIT 1").get(chatId, agentId) as any;
-  if (!m || JSON.parse(m.meta || "{}").stopped !== true) return false;
-  return !app.db.prepare("SELECT 1 FROM messages WHERE chat_id = ? AND author_type = 'user' AND ts > ? LIMIT 1").get(chatId, m.ts);
-}
 
 /** GET /api/chats/:id/typing → { typing: [{ agentId, stop? }] }: the bubbles that are on, for a page opened later. */
 export function registerTypingPeople(api: Hono<any>, app: App, can: { seesChat: (u: any, chatId: string) => boolean }): void {
@@ -66,15 +60,15 @@ export function registerServiceTyping(api: Hono<any>, app: App, scope: ServiceSc
     const key = `${chatId}\n${agentId}`;
     const t = timers.get(key);
     if (t) clearTimeout(t);
-    else if (stoppedLast(app, chatId, agentId)) return;
     else bus.emitEvent({ type: "typing", chatId, agentId, on: true, ...(noStop(app.db, agentId) ? {} : { stop: true }) });
     const next = setTimeout(() => off(chatId, agentId), ms);
     next.unref?.();
     timers.set(key, next);
   };
 
-  // its work ended: so does the bubble, also when the service forgot it
+  // it said something, or its work ended: the bubble goes, as on the page, until the service says true again
   bus.onEvent((e: any) => {
+    if (e.type === "message" && e.message?.authorType === "agent") off(e.chatId, e.message.authorId);
     if (e.type === "message_updated" && e.message?.kind === "status" && e.message.meta?.done === true) off(e.chatId, e.message.authorId);
   });
 

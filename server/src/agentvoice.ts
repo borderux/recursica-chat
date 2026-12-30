@@ -91,7 +91,7 @@
 //   service hears { type: "status_stop", messageId, chatId, by, byId, at } on its socket; no task or row
 //   changes. Any other message: its agent has no stop for the whole work, so the person's own message tells it
 //   (STOP_WORDS): "stop" alone, which every agent takes at once and which ends its work; it goes to that agent, which reads its @handle before it. It says "Stopping…" until
-//   the work stands or has ended, then "Stopped" (meta.stopped); after 3 minutes without that, the button is back. Body { end: true }: ended for good, from the menu of work that waits; it goes along in `stop`.
+//   the work stands or has ended, then "Stopped" (meta.stopped), or that no sign of life comes from its service (workclock.ts). Body { end: true }: ended for good, from the menu of work that waits; it goes along in `stop`.
 //   409 when it's done. A second press changes nothing.
 //
 // The server reads requests and nothing more: what a stop or a background means for the helper is the
@@ -388,7 +388,9 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
   const stands = (x: Record<string, any>) => !x.clock?.since && (!!x.waiting || !!x.held || (x.helpers ?? []).some((h: Helper) => h.state === "stopped"));
   if (meta.done) {
     if ((m.meta.stop || m.meta.stopSent) && !(helpers.length && helpers.every((h: Helper) => h.state === "done"))) meta.stopped = true;
-  } else if ((m.meta.stop || m.meta.stopSent) && !m.meta.stopped && stands(meta)) {
+  } else if ((m.meta.stop || m.meta.stopSent) && !m.meta.stopped && (stands(meta) || o.free)) {
+    // its service is there and works on it no more: that is no missing sign of life
+    if (o.free && meta.clock?.silent) meta.clock = { worked: meta.clock.worked, since: null };
     meta.stopped = true;
     delete meta.stop;
     delete meta.stopSent;

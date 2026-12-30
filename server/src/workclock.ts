@@ -43,7 +43,7 @@ export const SILENT_MS = 60_000;
 /** This long silent, and the work counts as stopped. */
 export const PARK_MS = 10 * 60_000;
 export const LOOK_MS = 10_000;
-/** This long without a word from the agent, and "Stop sent" is a button again. */
+/** This long without a word from an agent told in the longer words (STOP_WORDS.pauseOne), and Stop is a button again. */
 export const STOP_WAITS_MS = 3 * 60_000;
 const MAX_SIGNS = 200;
 
@@ -177,6 +177,8 @@ export interface Sync {
   silentAt?: number;
   heard?: boolean;
   park?: boolean;
+  /** Its service is there and doesn't name it any more. */
+  free?: boolean;
 }
 
 /** Watches the clocks: a task's change goes on to the messages that show it, and a silent agent's clocks stop. */
@@ -295,7 +297,7 @@ export class WorkClocks {
     }
     for (const mid of openStatuses(db)) {
       const sent = svc.message(mid)!.meta.stopSent;
-      if (sent && !sent.heard && at - sent.at > STOP_WAITS_MS) this.#free(mid, "stopSent");
+      if (sent?.one && !sent.heard && at - sent.at > STOP_WAITS_MS) this.#free(mid, "stopSent");
       const m = svc.message(mid)!;
       const sid = driverOf(db, m.authorId);
       const c = m.meta.clock as WorkClock;
@@ -304,7 +306,7 @@ export class WorkClocks {
       const here = !!sid && svc.isMember(m.chatId, "agent", m.authorId);
       const heard = sid ? this.#heard(sid, [mid, ...tasks], c.since ?? c.silent!, at) : 0;
       const late = !here || at - heard > SILENT_MS;
-      if (c.since !== null && late) this.#sync(mid, { at, silentAt: here ? heard : at });
+      if (c.since !== null && late) this.#sync(mid, { at, silentAt: here ? heard : at, free: here && !!this.#sockets.get(sid!)?.open });
       else if (c.silent && !late && heard > c.silent) this.#sync(mid, { at, heard: true });
       else if (c.silent && !m.meta.parked && at - c.silent > PARK_MS) this.#sync(mid, { at, park: true });
     }

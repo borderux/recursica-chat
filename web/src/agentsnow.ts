@@ -22,9 +22,15 @@ export function changeNow(from: number, work: WorkClock | undefined, status: Pic
   return { kind: clock?.silent ? "silent" : "working", on: line || "Changing this", says: true, clock };
 }
 
+/** A person stopped the agent's last work here, nobody has written since, and its service says that it still works. */
+export function windsDown(agentId: string, msgs: Pick<Message, "kind" | "meta" | "ts" | "authorId" | "authorType">[], typing: boolean): boolean {
+  const last = typing ? msgs.filter((m) => m.authorId === agentId && (m.kind as string) === "status").sort((a, b) => a.ts - b.ts).at(-1) : undefined;
+  return last?.meta.stopped === true && !msgs.some((m) => m.authorType === "user" && m.ts > last.ts);
+}
+
 export function agentNow(
   agentId: string,
-  msgs: Pick<Message, "id" | "kind" | "meta" | "ts" | "authorId">[],
+  msgs: Pick<Message, "id" | "kind" | "meta" | "ts" | "authorId" | "authorType">[],
   tasks: Pick<Task, "id" | "title" | "assigneeType" | "assigneeId" | "status" | "work" | "archivedAt" | "stopped" | "openQuestion">[],
   typing: boolean,
 ): Now | undefined {
@@ -38,7 +44,7 @@ export function agentNow(
     const row = v.rows.find((r) => r.clock?.since);
     return { kind: "working", on: row?.name ?? v.line.replace(/\.\s*$/, ""), clock: row?.clock ?? m.meta.clock };
   }
-  if (works.some((m) => stopping(m.meta))) return { kind: "working", on: STOPPING, says: true };
+  if (works.some((m) => stopping(m.meta)) || windsDown(agentId, msgs, typing)) return { kind: "working", on: STOPPING, says: true };
   const card = cards.find((t) => t.work!.since);
   if (card) return { kind: "working", on: card.title, clock: card.work };
   if (typing) return { kind: "working", on: "" };
