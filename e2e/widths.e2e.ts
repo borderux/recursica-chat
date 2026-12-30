@@ -6,7 +6,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type HTTPRequest, type Page } from "puppeteer-core";
 import { startApp, Client, type Harness } from "../test/helpers.ts";
 import { addComment } from "../server/src/taskcomments.ts";
 
@@ -14,7 +14,7 @@ const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Conte
 const SHOTS = process.env.WIDTH_SHOTS ?? "";
 const WIDTHS = [390, 600, 768, 900, 1024, 1280];
 /** What may be wider than its place: it scrolls by itself, and the page doesn't. */
-const SCROLLS = ".board-cols, .now, .term, pre, .md table, .table-wrap";
+const SCROLLS = ".metrics-table-wrap, .board-cols, .now, .term, pre, .md table, .table-wrap";
 let h: Harness, browser: Browser, page: Page;
 const ids: Record<string, string> = {};
 const LONG = "A quarterly planning chat with quite a long name";
@@ -204,4 +204,30 @@ test("an agent's session on a phone: its text has the whole width, with the proc
   const [term, process] = await page.$$eval(".term-wrap > *", (l) => l.map((e) => ({ w: e.getBoundingClientRect().width, top: e.getBoundingClientRect().top, h: e.getBoundingClientRect().height })));
   assert.equal(term.w, 390);
   assert.ok(term.h > 200 && process.h > 120 && process.top >= term.top + term.h - 1, JSON.stringify([term, process]));
+});
+
+test("the tables with something in them: metrics and the tool log are cards on a phone and a tablet, and fit", async () => {
+  const line = { route: "example-long-route-name", model: "example-model-with-a-long-name:24b", calls: 12345, failed: 12, tokensIn: 123456789, tokensOut: 1234567, tpsMedian: 41.2, tpsP10: 12.1, ttftMedianMs: 1234, ttftP90Ms: 45678 };
+  const answers: [string, unknown][] = [
+    ["/api/metrics/models", { configured: true, range: "24h", bucket: "hour", generatedAt: "2026-01-05T10:00:00Z", agents: ["designer"], rows: [{ ...line, start: "2026-01-05T09:00:00Z" }], totals: [line] }],
+    ["/api/toollog?", { calls: [{ id: "1", agentId: ids.agent, tool: "mcp__example_docs__lookup", args: { address: "https://example.com/a/very/long/address/without/any/space/in/it.html" }, asIdentity: "person-a@example.com", approval: "waiting for approval", status: "ok", costMicros: 12000, result: "ok", ts: Date.now() }] }],
+  ];
+  const answer = (r: HTTPRequest) => {
+    const found = answers.find(([path]) => r.url().includes(path));
+    return found ? r.respond({ status: 200, contentType: "application/json", body: JSON.stringify(found[1]) }) : r.continue();
+  };
+  await page.setRequestInterception(true);
+  page.on("request", answer);
+  try {
+    await check([["metrics with rows", "/metrics"], ["tool log with rows", "/settings/log"]]);
+    for (const path of ["/metrics", "/settings/log"]) {
+      await at(390);
+      await page.goto(h.url + path, { waitUntil: "networkidle0" });
+      const cells = await page.$$eval(".logt td", (l) => l.map((e) => ({ name: e.getAttribute("data-name"), w: e.getBoundingClientRect().width })));
+      assert.ok(cells.length > 6 && cells.every((c) => c.name && c.w > 250 && c.w < 390), `${path}: ${JSON.stringify(cells)}`);
+    }
+  } finally {
+    page.off("request", answer);
+    await page.setRequestInterception(false);
+  }
 });

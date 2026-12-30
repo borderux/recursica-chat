@@ -30,6 +30,18 @@
   .stylepick { min-height: 44px; }
   .eng-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* a table (metrics, the tool log): each row is a card, with each value beside its name */
+@media (max-width: 1023px) {
+  .logt, .logt tbody, .logt caption { display: block; }
+  .logt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .logt tr { display: block; margin-bottom: 10px; padding: 6px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+  .logt td, .logt td:nth-child(3), .metrics .metrics-table .num { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 0; white-space: normal; text-align: right; }
+  .logt td::before { content: attr(data-name); flex: none; max-width: 55%; text-align: left; color: var(--ink-3); }
+  .logt td > * { min-width: 0; overflow-wrap: anywhere; }
+  .logt .args { display: inline; white-space: normal; }
+  .metrics .metrics-table-wrap { overflow: visible; }
+  .metrics .metrics-agent select { min-height: 44px; }
+}
 /* a question's answers: each explanation under its answer, over the card's width */
 @media (max-width: 1023px) {
   .q-options tr { display: grid; }
