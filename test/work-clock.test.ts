@@ -10,10 +10,12 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { PARK_MS, SILENT_MS, turned } from "../server/src/workclock.ts";
 import { clockText, serverNow, setServerTime, withoutMinutes, workedFor } from "../web/src/workclock.ts";
 import { inOrder, withMessage } from "../web/src/worklast.ts";
-import { agentNow } from "../web/src/agentsnow.ts";
+import { agentNow, changeNow } from "../web/src/agentsnow.ts";
 import { chatQuestionView, staysFor } from "../web/src/chatquestion.ts";
 import { postOpenQuestions } from "../server/src/questionsinchat.ts";
-import { GOES_ON, helperStateLabel, setAgentVoice, statusView, stopPlace } from "../web/src/agentvoice.ts";
+import { GOES_ON, helperStateLabel, nextStep, setAgentVoice, statusView, stopPlace } from "../web/src/agentvoice.ts";
+import { STOP_WORDS } from "../server/src/agentvoice.ts";
+import { stopCommand } from "../server/src/agentstop.ts";
 
 const MIN = 60_000;
 
@@ -240,7 +242,7 @@ test("every end stops the clock: a message that's done though its card isn't, a 
   }
 });
 
-test("one stop for the whole work: told to a service that takes it, else today's stop for each running step", async () => {
+test("one stop for the whole work: told to a service that takes it, else said to its agent in the person's name", async () => {
   const h = await startApp();
   let ws: WebSocket | undefined;
   try {
@@ -270,13 +272,52 @@ test("one stop for the whole work: told to a service that takes it, else today's
     assert.deepEqual([a, b, c].map((t) => svc.task(t).status), ["working", "working", "todo"], "nothing is canceled for it");
     const each = await post({});
     assert.equal((await s.owner.post(`/api/status/${each}/stop`, {})).status, 200);
-    assert.deepEqual([a, b, c].map((t) => svc.task(t).status), ["cancelled", "cancelled", "todo"]);
+    assert.deepEqual([a, b, c].map((t) => svc.task(t).status), ["working", "working", "todo"], "the agent does it");
+    const said = () => svc.messages(s.chat).filter((m: any) => m.authorType === "user").map((m: any) => [m.authorId, m.body]);
+    assert.deepEqual(said().slice(-1), [[s.me, "@designer Please stop for now."]]);
+    await waitFor(() => got.some((e) => JSON.stringify(e).includes("Please stop for now.")), "its service hears the message as a typed one");
+    const count = said().length;
+    await s.owner.post(`/api/status/${each}/stop`, {});
+    assert.equal(said().length, count, "a second press says nothing new");
+    const place = () => stopPlace(svc.message(each)!.meta);
+    assert.equal(place(), "sent", "nothing says that it stopped before the agent does");
+    // the agent can't read messages now: the button is back, and says it again
+    await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "I can't read messages right now." });
+    assert.equal(place(), "button");
+    assert.equal((await s.owner.post(`/api/status/${each}/stop`, { end: true })).status, 409, "stop alone would end the other work too");
+    await s.owner.post(`/api/status/${each}/stop`, {});
+    assert.equal(said().length, count + 1);
+    // it paused, and asks on a card of its own whether to go on: the work stands still, whatever its steps say
+    const card = s.task("Go on with it?");
+    const q = (await s.service("POST", `/api/service/tasks/${card}/comments`, { body: "Go on with it?", title: "Go on with it?", choices: [{ value: "on", label: "Go on" }, { value: "end", label: "End it" }] })).json.comment.id;
+    await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "I paused it. Shall I go on?", question: { taskId: card, commentId: q } });
+    const runs = () => [svc.message(each)!.meta.clock.since, svc.task(a).work!.since, svc.task(b).work!.since].map((x) => !!x);
+    assert.deepEqual(runs(), [false, false, false]);
+    await s.service("PATCH", `/api/service/status/${each}`, { line: "Still writing." });
+    assert.deepEqual(runs(), [false, false, false]);
+    assert.equal(place(), "menu");
+    h.app.driven.clocks.look(Date.now() + 60 * 60_000);
+    assert.equal(svc.message(each)!.meta.clock.silent, undefined, "nobody calls it silent");
+    await s.owner.post(`/api/tasks/${card}/comments/${q}/answer`, { choice: "on" });
+    assert.deepEqual(runs(), [true, true, true], "it goes on, on the same message");
+    assert.equal(place(), "button");
+    await s.service("PATCH", `/api/service/status/${whole}`, { done: true });
+    await s.owner.post(`/api/status/${each}/stop`, { end: true });
+    assert.deepEqual(said().slice(-1), [[s.me, "@designer stop"]]);
+    // only the end is "stop" alone, for that ends work for good
+    for (const words of [STOP_WORDS.pause, STOP_WORDS.pauseOne("Example app"), STOP_WORDS.pauseOne("")]) assert.ok(words.split(" ").length > 3 && !/^\W*stop\W*$/i.test(words), words);
+    // an agent without a way to stop shows none
+    assert.equal(stopCommand(h.app.db, ["designer", "--off"]), "@designer shows no Stop now.");
+    const none = await post({});
+    assert.equal(stopPlace(svc.message(none)!.meta), null);
+    assert.equal((await s.owner.post(`/api/status/${none}/stop`, {})).status, 409);
+    assert.equal(stopPlace(svc.message(await post({ wholeStop: true }))!.meta), "button");
+    stopCommand(h.app.db, ["designer", "--on"]);
     const outsider = await s.owner.post("/api/users", { email: "person-b@example.com", name: "Person B", password: "example-password-1", role: "member" });
     assert.equal(outsider.status, 200);
     const pb = new Client(h.url);
     await pb.post("/api/login", { email: "person-b@example.com", password: "example-password-1" });
     assert.equal((await pb.post(`/api/status/${whole}/stop`, {})).status, 404);
-    await s.service("PATCH", `/api/service/status/${whole}`, { done: true });
     assert.equal((await s.owner.post(`/api/status/${whole}/stop`, {})).status, 409);
   } finally {
     ws?.terminate();
@@ -310,7 +351,7 @@ test("a person's answer with a button is their own message, and no service reads
     const q2 = await ask("And the list?");
     await carry(q2, "And the list?");
     await answer(q2, { choice: "change", note: "Shorter rows" });
-    assert.equal((await mine())[1].body, "Change it\nShorter rows");
+    assert.equal((await mine())[1].body, "Shorter rows", "their words alone, as if typed");
     const q3 = await ask("And the form?", { ownAnswer: true });
     await carry(q3, "And the form?");
     await answer(q3, { text: "One column, please" });
@@ -369,7 +410,7 @@ test("after a person's answer nothing says any more that it waits for one: its s
   }
 });
 
-test("where Stop is: a button while it runs, the menu while it waits, nothing once it ended; an old page never stops another step", async () => {
+test("where Stop is: a button while it runs, the menu while it waits, nothing once it ended", async () => {
   const h = await startApp();
   try {
     const s = await seed(h);
@@ -381,28 +422,18 @@ test("where Stop is: a button while it runs, the menu while it waits, nothing on
     const post = async (more: object) => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Working.", helpers: rows("running", "waiting"), ...more })).json.messageId as string;
     const [whole, each] = [await post({ wholeStop: true }), await post({})];
     const place = (id: string) => stopPlace(svc.message(id)!.meta);
-    assert.deepEqual(place(whole), { at: "button", whole: true, label: "Stop" });
-    assert.deepEqual(place(each), { at: "button", whole: false, label: "Stop", steps: ["a"] });
+    assert.deepEqual([place(whole), place(each)], ["button", "button"]);
     // the question alone takes the button away, before the agent says that it waits
     const q = (await s.service("POST", `/api/service/tasks/${a}/comments`, { body: "Is it right?", title: "Is it right?", choices: [{ value: "approve", label: "Yes" }, { value: "no", label: "No" }] })).json.comment.id;
-    assert.deepEqual(place(whole), { at: "menu", whole: true, label: "End this work" });
-    assert.deepEqual(place(each), { at: "menu", whole: false, label: "Stop Wireframe layout", steps: ["a"] });
+    assert.deepEqual([place(whole), place(each)], ["menu", "menu"]);
     // and the answer brings it back
     await s.owner.post(`/api/tasks/${a}/comments/${q}/answer`, { choice: "approve" });
-    assert.equal((place(whole) as any).at, "button");
-    assert.equal((place(each) as any).at, "button");
-    // a page that still shows the first step, when the second one runs
-    await s.service("PATCH", `/api/service/tasks/${a}`, { status: "done" });
-    await s.service("PATCH", `/api/service/tasks/${b}`, { status: "working" });
-    await s.service("PATCH", `/api/service/status/${each}`, { helpers: rows("done", "running") });
-    const late = await s.owner.post(`/api/status/${each}/stop`, { steps: ["a"] });
-    assert.equal(late.status, 409);
-    assert.match(late.json.error, /Nothing is running/, "and it says so");
-    assert.equal(svc.task(b).status, "working");
+    assert.deepEqual([place(whole), place(each)], ["button", "button"]);
     // while it waits, its menu's entry reaches the agent as the button does
     await s.service("PATCH", `/api/service/status/${whole}`, { waiting: true });
-    assert.equal((await s.owner.post(`/api/status/${whole}/stop`, {})).status, 200);
-    assert.deepEqual(place(whole), { at: "asked" });
+    assert.equal((await s.owner.post(`/api/status/${whole}/stop`, { end: true })).status, 200);
+    assert.equal(svc.message(whole)!.meta.stop.end, true);
+    assert.equal(place(whole), "asked");
     await s.service("PATCH", `/api/service/status/${whole}`, { done: true });
     assert.equal(place(whole), null);
   } finally {
@@ -429,7 +460,7 @@ test("a card stays while its change is made, and changes in place; asked twice i
     const order = () => inOrder(svc.messages(s.chat) as any[], svc.tasks(s.chat)).list.map((m: any) => m.id);
     assert.deepEqual(order().slice(-2), [work, mid]);
     assert.equal((await s.owner.post(`/api/tasks/${t}/comments/${q1}/answer`, { choice: "left" })).status, 201);
-    assert.equal(svc.message(mid)!.meta.changing, true);
+    assert.ok(svc.message(mid)!.meta.changing > 0, "since the answer");
     const note = svc.insertMessage({ chatId: s.chat, authorType: "user", authorId: s.me, kind: "text", body: "Good.", meta: {} }).id;
     assert.deepEqual(order().slice(-2), [note, mid], "the card is last, a new message above it, and no work beside it");
     const list = async () => (await s.owner.get(`/api/tasks/${t}/comments`)).json.comments as any[];
@@ -501,5 +532,17 @@ test("the line at the top says what the work bubble says", () => {
   const quiet = { worked: 9, since: null, silent: 7 };
   assert.deepEqual(agentNow("a1", [m({ line: "x", clock: quiet })], [], false), { kind: "silent", on: "", clock: quiet });
   assert.equal(agentNow("a1", [m({ line: "x", clock: { worked: 9, since: null } })], [], false), undefined, "it waits for a person");
-  assert.equal(agentNow("a1", [], [{ title: "Design pages", assigneeType: "agent", assigneeId: "a1", status: "working", work: running }], false)?.on, "Design pages");
+  assert.equal(agentNow("a1", [], [{ id: "t", archivedAt: null, openQuestion: null, title: "Design pages", assigneeType: "agent", assigneeId: "a1", status: "working", work: running }], false)?.on, "Design pages");
+});
+
+test("between two steps the chat says what comes next, and a change has one time, from the answer on", () => {
+  const still = { worked: 9, since: null };
+  const rows = [{ id: "a", name: "Map user flows", line: "", state: "done" }, { id: "b", name: "Design pages", line: "", state: "waiting" }];
+  const m = (meta: object) => ({ id: "w", ts: 1, kind: "status" as any, authorId: "a1", meta: { line: "Mapping.", helpers: rows, clock: still, ...meta } });
+  assert.deepEqual(agentNow("a1", [m({})], [], false), { kind: "next", on: "Next: Design pages", says: true });
+  assert.equal(nextStep(m({}).meta, false), "Design pages");
+  for (const more of [{ waiting: true }, { done: true }, { held: { taskId: "t" } }, { answered: true }, { helpers: [rows[0]] }, { helpers: [rows[1]] }, { clock: { worked: 1, since: 5 } }]) assert.equal(nextStep(m(more).meta, false), "", JSON.stringify(more));
+  assert.equal(nextStep(m({}).meta, true), "", "its card waits for an answer");
+  assert.deepEqual(changeNow(100, { worked: 80, since: 40 }, m({ line: "Changing the layout." })), { kind: "working", on: "Changing the layout", says: true, clock: { worked: 0, since: 100 } });
+  assert.equal(changeNow(100, { worked: 80, since: 40 }, m({ line: "The layout is ready for you", waiting: true })).on, "Changing this");
 });

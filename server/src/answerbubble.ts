@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// What a person answers with a button stands in the chat as their own message, like one they typed: the
-// button's words, their own words, and the names of files they sent.
+// What a person answers with a button stands in the chat as their own message, like one they typed: their own
+// words, or the button's when they wrote none, and the names of files they sent.
 //
 // - It's an ordinary text message by the person, with meta.answers: { taskId, commentId } for a question
 //   (taskcomments.ts), with its title as `asked` when it is one of a series that shows in one place

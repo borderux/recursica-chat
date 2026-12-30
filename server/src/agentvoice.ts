@@ -89,8 +89,10 @@
 // - POST /api/status/:messageId/stop → 200 the status body: one stop for the whole work. A message posted with
 //   wholeStop: true gets `stop` { by, byId, at }, by the person's handle and id, in its status body, and the
 //   service hears { type: "status_stop", messageId, chatId, by, byId, at } on its socket; no task or row
-//   changes. Any other message: "stop", as above, for each row that runs, or the first that waits when none
-//   does. 409 when it's done, or nothing is left to stop. A second press changes nothing.
+//   changes. Any other message: its agent has no stop for the whole work, so the person's own message tells it
+//   (STOP_WORDS), with an @mention outside a direct chat. It says "Stop sent" until the agent says
+//   something (heardAfterStop), and what came of it is the agent's to say. Body { end: true }: ended for good, from the menu of work that waits; it goes along in `stop`.
+//   409 when it's done. A second press changes nothing.
 //
 // The server reads requests and nothing more: what a stop or a background means for the helper is the
 // service's to do. Storage: two tables of its own, agent_status (who posted each status message) and
@@ -111,7 +113,9 @@ import { parseButtons } from "./messagebuttons.ts";
 import { mayBring } from "./bringagent.ts";
 import { trainingChoice } from "./trainingchoice.ts";
 import { groupVersions } from "./groupversions.ts";
-import { clocked, openStatuses, settle, silenced, type Sync, type WorkClock } from "./workclock.ts";
+import { groupOfPlan } from "./plangroups.ts";
+import { noStop } from "./agentstop.ts";
+import { clocked, hold, openStatuses, settle, silenced, type Sync, type WorkClock } from "./workclock.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
 export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -132,6 +136,8 @@ export const MAX_HELPER_URL = 2000;
 export const HELPER_STATES = ["running", "waiting", "done", "failed", "stopped"] as const;
 export const HELPER_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 export type HelperState = (typeof HELPER_STATES)[number];
+/** What a person's press says in the chat to an agent without a stop for its whole work (POST /api/status/:messageId/stop). */
+export const STOP_WORDS = { pause: "Please stop for now.", pauseOne: (goal: string) => `Please stop "${goal}" for now.`, end: "stop" } as const;
 export type HelperRequest = "stop" | "background";
 export interface Helper {
   id: string;
@@ -302,16 +308,52 @@ export const syncStatus = (app: App, mid: string, o: Sync): void => writeStatus(
 export function answeredIn(app: App, chatId: string, agentId: string): void {
   for (const id of openStatuses(app.db, chatId)) {
     const m = app.svc.message(id)!;
-    const { clock, parked, waiting } = m.meta;
-    if (m.authorId === agentId && !parked && !clock.silent && (waiting === true || !clock.since)) writeStatus(app, id, { waiting: false, answered: true });
+    const { clock, parked, waiting, held } = m.meta;
+    if (m.authorId === agentId && !parked && !held && !clock.silent && (waiting === true || !clock.since)) writeStatus(app, id, { waiting: false, answered: true });
   }
 }
+
+/** How long after a stop an agent's question may still be its card for going on. */
+const STOP_HEARD_MS = 15 * 60_000;
+/** An agent's works that go on in a chat. */
+const worksOf = (app: App, chatId: string, agentId: string) => openStatuses(app.db, chatId).map((x) => app.svc.message(x)!).filter((m) => m.authorId === agentId && !m.meta.parked);
+const asksOn = (app: App, tid: string) => (app.svc.task(tid)?.openQuestions ?? 0) > 0;
+const tasksOf = (m: { meta: Record<string, any> }): string[] => (m.meta.helpers ?? []).map((h: Helper) => h.taskId).filter(Boolean);
+
+/**
+ * An agent told in the chat to stop (POST /api/status/:messageId/stop) said something: the button is back. When
+ * it asks a question on a task that isn't one of the work's own, its card for going on, the work is held until
+ * that question is answered or closed, whatever its steps say.
+ */
+function heardAfterStop(app: App, chatId: string, agentId: string, questionTask?: string): void {
+  for (const m of worksOf(app, chatId, agentId)) {
+    const sent = m.meta.stopSent;
+    if (!sent || now() - sent.at > STOP_HEARD_MS) continue;
+    const held = questionTask && !sent.end && !tasksOf(m).includes(questionTask) && asksOn(app, questionTask);
+    writeStatus(app, m.id, held ? { stopSent: null, held: { taskId: questionTask } } : { stopSent: { ...sent, heard: true } });
+    if (held) hold(app, tasksOf(m), true);
+  }
+}
+/** A note of a service: each of its agents told to stop has been heard. */
+export function heardFrom(app: App, chatId: string, agentIds: string[]): void {
+  for (const a of agentIds) heardAfterStop(app, chatId, a);
+}
+/** Work held for a card goes on, or a stop nobody answered is a button again (workclock.ts). */
+export function freeWork(app: App, mid: string, what: "held" | "stopSent"): void {
+  const m = app.svc.message(mid);
+  if (!m?.meta[what]) return;
+  writeStatus(app, mid, what === "held" ? { held: null, waiting: false } : { stopSent: { ...m.meta.stopSent, heard: true } });
+  if (what === "held") hold(app, tasksOf(m), false);
+}
+
+/** What people read in a status message, without its clocks. */
+const readable = (x: Record<string, any>) => JSON.stringify([x.line, x.done, !!x.waiting, !!x.held, (x.helpers ?? []).map((h: Helper) => [h.name, h.line, h.state])]);
 
 /**
  * Writes a status message's line, helpers (with their kept requests), done and waiting, and sends
  * message_updated if anything changed. Its clocks go with it, and once it's done it stays where the chat ends now.
  */
-function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean; answered?: boolean }, o: Sync = { at: now(), heard: true }): void {
+function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean; answered?: boolean; stopSent?: object | null; held?: object | null }, o: Sync = { at: now(), heard: true }): void {
   let m = app.svc.message(mid);
   if (!m || (m.kind as string) !== "status") return;
   const requests = requestsOf(app.db, mid);
@@ -322,6 +364,15 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
   });
   let meta: Record<string, any> = { ...m.meta, line: patch.line ?? m.meta.line, helpers, done: patch.done ?? m.meta.done === true };
   if (patch.waiting !== undefined) meta.waiting = patch.waiting;
+  for (const k of ["stopSent", "held"] as const) {
+    if (patch[k]) meta[k] = patch[k];
+    else if (patch[k] === null || meta.done) delete meta[k];
+  }
+  // nothing to press where nothing would stop (agentstop.ts)
+  if (meta.wholeStop !== true && noStop(app.db, m.authorId)) meta.noStop = true;
+  else delete meta.noStop;
+  // the time under it is its last change's, not the clock's
+  if (readable(meta) !== readable(m.meta)) meta.changedAt = o.at;
   if (patch.answered) meta.answered = true;
   else if (patch.line !== undefined || meta.done) delete meta.answered;
   meta = withClocks(app, meta, m.meta, o);
@@ -456,6 +507,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         if (buttons && "refused" in buttons) throw new Refusal(400, buttons.refused);
         // stored and shown only, as the agent: insertMessage routes nothing, so nobody wakes
         const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: q ? { question: q } : buttons ? { buttons } : {} });
+        heardAfterStop(app, chat.id, agent.id, q ? (q as { taskId: string }).taskId : undefined);
         return c.json({ messageId: m.id }, 201);
       }),
     ),
@@ -500,7 +552,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         checkTasks(chat.id, helpers);
         const waiting = parseWaiting(b.waiting);
         if (b.wholeStop !== undefined && typeof b.wholeStop !== "boolean") throw new Refusal(400, "wholeStop is true or false");
-        let meta: Record<string, any> = { line, helpers, done: false, ...(waiting === undefined ? {} : { waiting }), ...(b.wholeStop ? { wholeStop: true } : {}) };
+        let meta: Record<string, any> = { line, helpers, done: false, ...(waiting === undefined ? {} : { waiting }), ...(b.wholeStop ? { wholeStop: true } : noStop(db, agent.id) ? { noStop: true } : {}) };
         if (b.planId !== undefined && b.planId !== null) {
           const known = typeof b.planId === "string" && b.planId && db.prepare("SELECT 1 FROM tasks WHERE plan_id = ? AND chat_id = ? LIMIT 1").get(b.planId, chat.id);
           if (!known) throw new Refusal(400, "planId isn't a plan in this chat");
@@ -626,30 +678,31 @@ export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesCh
       if (!r || !m || !can.seesChat(u, r.chat_id)) throw new Refusal(404, "no such status message");
       if (!svc.isMember(r.chat_id, "user", u.id)) throw new Refusal(403, "Only people in this chat can stop this work.");
       if (m.meta.done === true) throw new Refusal(409, "This work has ended already.");
+      const { end } = (await c.req.json().catch(() => ({}))) as { end?: unknown };
       if (m.meta.wholeStop === true) {
-        if (!m.meta.stop) {
-          const stop = { by: personHandle(db as any, u.id) ?? "", byId: u.id, at: now() };
+        if (!m.meta.stop || (end === true && !m.meta.stop.end)) {
+          const stop = { by: personHandle(db as any, u.id) ?? "", byId: u.id, at: now(), ...(end === true ? { end: true } : {}) };
           svc.updateMessageMeta(m.id, { stop });
           app.driven.statusStopped(r.service_id, { messageId: m.id, chatId: r.chat_id, ...stop });
         }
         return c.json(statusBody(app, m.id));
       }
-      const open = ((m.meta.helpers ?? []) as Helper[]).filter((h) => !helperFinished(h.state) && h.request !== "stop");
-      const running = open.filter((h) => h.state === "running");
-      // the steps the person saw, so a press on an old page never stops another one
-      const { steps } = (await c.req.json().catch(() => ({}))) as { steps?: unknown };
-      const list = Array.isArray(steps) ? open.filter((h) => steps.includes(h.id)) : running.length ? running : open.slice(0, 1);
-      if (!list.length) throw new Refusal(409, "Nothing is running that can be stopped here.");
-      const headers = new Headers({ "content-type": "application/json" });
-      for (const n of ["cookie", "authorization", "origin"]) {
-        const v = c.req.header(n);
-        if (v) headers.set(n, v);
-      }
-      for (const h of list) {
-        const res = await api.request(`/api/status/${m.id}/helpers/${encodeURIComponent(h.id)}`, { method: "POST", headers, body: JSON.stringify({ action: "stop" }) }, c.env);
-        // one that ended meanwhile needs no stop
-        if (res.status !== 200 && res.status !== 409) return c.json({ error: ((await res.json().catch(() => ({}))) as any)?.error ?? "it couldn't be stopped" }, res.status as any);
-      }
+      if (noStop(db, m.authorId)) throw new Refusal(409, "This agent has no way to stop its work.");
+      // its agent has no stop for the whole work: it's told in the chat, in the person's name, as if they had typed it
+      const chat = svc.chat(r.chat_id)!;
+      const agent = svc.agent(m.authorId);
+      if (!agent || !svc.isMember(chat.id, "agent", agent.id)) throw new Refusal(409, "Its agent isn't in this chat any more, so nothing was stopped.");
+      // a second press says nothing new until the agent has said something
+      if (m.meta.stopSent && !m.meta.stopSent.heard) return c.json(statusBody(app, m.id));
+      // "stop" alone ends all of its work here, so with more than one the person's message names what it's for
+      const several = worksOf(app, chat.id, agent.id).length > 1;
+      if (end === true && several) throw new Refusal(409, `${agent.name} has more than one piece of work in this chat, so this can't end only one. Write which one should end.`);
+      // an @ in the goal's name would call somebody
+      const goal = several && m.meta.planId ? groupOfPlan(db, m.meta.planId)?.name.replace(/[@"]/g, "").trim() : "";
+      const words = end === true ? STOP_WORDS.end : goal ? STOP_WORDS.pauseOne(goal) : STOP_WORDS.pause;
+      const body = chat.kind !== "dm" || svc.chatAgents(chat.id).length > 1 ? `@${agent.handle} ${words}` : words;
+      writeStatus(app, m.id, { stopSent: { byId: u.id, at: now(), ...(end === true ? { end: true } : {}) } });
+      svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body, meta: { stops: m.id } });
       return c.json(statusBody(app, m.id));
     }),
   );

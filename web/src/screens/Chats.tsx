@@ -28,7 +28,7 @@ import { agentNow, type Now } from "../agentsnow.ts";
 import { goesOn, inOrder, withMessage } from "../worklast.ts";
 import { AnswersInChat, answersIn, UndoBring } from "../ui/answersinchat.tsx";
 import { Silent, WorkClock } from "../ui/workclock.tsx";
-import { ChatWork } from "../ui/changing.tsx";
+import { ChatWork } from "../ui/chatwork.ts";
 import type { Waits } from "../waitingforyou.ts";
 import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
 import { isPhone, usePhone } from "../phone.ts";
@@ -617,14 +617,14 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
   const small = usePhone(); // only the agent, the step and the time; a tap does what "Watch" does
   // an agent that is free but has a card in Needs you waits for an answer: it isn't "ready" (waitingforyou.ts)
   // and one whose service works for it says so, from the same clock as its work in the chat (agentsnow.ts)
-  const now = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) && !(doing.get(a.id)?.kind === "silent" && waiting.has(a.id)) ? doing.get(a.id) : undefined);
+  const now = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) && !(["silent", "next"].includes(doing.get(a.id)?.kind ?? "") && waiting.has(a.id)) ? doing.get(a.id) : undefined);
   const waits = (a: Agent) => (["idle", "sleeping"].includes(vis(a.status)) && !now(a) ? waiting.get(a.id) : undefined);
   // a gateway approval doesn't change the agent's state, so look at what's pending too
   const agents = raw.map((a) =>
     pending.some((p) => p.agentId === a.id) && a.status.state !== "waiting_approval" ? { ...a, status: { ...a.status, state: "waiting_approval" as const } } : a,
   );
   const order = { working: 0, waiting: 1, blocked: 2, idle: 3, sleeping: 4 };
-  const rank = (a: Agent) => (now(a)?.kind === "working" ? order.working : now(a) ? order.blocked : waits(a) ? order.waiting : order[vis(a.status)]);
+  const rank = (a: Agent) => (["working", "next"].includes(now(a)?.kind ?? "") ? order.working : now(a) ? order.blocked : waits(a) ? order.waiting : order[vis(a.status)]);
   const list = [...agents].sort((a, b) => rank(a) - rank(b)).filter((a) => !onlyNews || rank(a) <= order.blocked);
   if (!list.length) return null;
   return (
@@ -633,8 +633,8 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
       {list.map((a) => {
         const w = waits(a);
         const d = now(a);
-        const v = d ? (d.kind === "working" ? "working" : "blocked") : w ? "waiting" : vis(a.status);
-        const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on ? (small ? d.on : `working on ${d.on}`) : "working") :
+        const v = d ? (d.kind === "silent" ? "blocked" : "working") : w ? "waiting" : vis(a.status);
+        const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on ? (small || d.says ? d.on : `working on ${d.on}`) : "working") :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
         const open = () => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`);
         return (
@@ -745,7 +745,7 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
-        {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} changing={m.meta.changing === true} bubble={content} rows={<AnswerRows m={m} />} /> : content}
+        {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} changing={!!m.meta.changing} bubble={content} rows={<AnswerRows m={m} />} /> : content}
         {!q && a && m.authorType === "agent" && <AnswerRows m={m} />}
         {!q && a && <MessageButtons m={m} />}
         {a && <UndoBring m={m} here={!!chat(m.chatId)?.members.some((x) => x.type === "agent" && x.id === m.meta?.brought?.agentId)} />}

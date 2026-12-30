@@ -2,12 +2,14 @@
 // Agent voice in a chat's thread (web/src/agentvoice.ts, server/src/agentvoice.ts): a status message as
 // the agent's own, with its helpers, their links and their Stop, and a service's note as the agent.
 // Their text shows each time marker in the reader's zone, as everywhere else (localtime.ts).
-import { Fragment, useMemo, useState, type ReactNode, useEffect } from "react";
+import { Fragment, useContext, useMemo, useState, type ReactNode, useEffect } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
+import { goesOn } from "../worklast.ts";
+import { ChatWork } from "./chatwork.ts";
 import { MoreMenu } from "./moremenu.tsx";
-import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
@@ -129,8 +131,9 @@ function Folded({ line, clock, rows, more, className = "" }: { line: ReactNode; 
     <>
       <div className="voice-one">
         <button type="button" className="voice-fold" aria-expanded={open} onClick={() => setOpen((x) => !x)} data-steps>
-          <span className="voice-line">{line}</span>
-          <Icon n={open ? "down" : "right"} size="sm" />
+          <span className="voice-line">
+            {line} <Icon n={open ? "down" : "right"} size="sm" />
+          </span>
           <WorkClock c={clock} />
         </button>
         {more}
@@ -156,22 +159,26 @@ export function StopWork({ m }: { m: Message }) {
   const { fail } = useStore();
   const [busy, setBusy] = useState(false);
   const [asks, setAsks] = useState(false);
+  const { msgs } = useContext(ChatWork);
   const place = stopPlace(m.meta);
-  useEffect(() => setAsks(false), [place?.at]);
+  useEffect(() => setAsks(false), [place]);
   if (!place) return null;
-  if (place.at === "asked") return <span className="small muted voice-stop">Stopping</span>;
-  const stop = () => {
+  if (place === "sent") return <span className="small muted voice-stop">Stop sent</span>;
+  // "stop" ends all of its work here, so it isn't offered for one of several
+  if (place === "menu" && m.meta.wholeStop !== true && msgs.filter((x) => x.authorId === m.authorId && goesOn(x)).length > 1) return null;
+  if (place === "asked") return <span className="small muted voice-stop">Stopping</span>;
+  const stop = (end: boolean) => {
     setBusy(true);
     setAsks(false);
     api
-      .post(`/api/status/${m.id}/stop`, place.steps ? { steps: place.steps } : {})
+      .post(`/api/status/${m.id}/stop`, end ? { end } : {})
       .catch(fail)
       .finally(() => setBusy(false));
   };
-  if (place.at === "menu")
+  if (place === "menu")
     return (
       <span className="voice-stop" data-stop-menu>
-        <MoreMenu label={place.label} icon="x" onPick={() => (place.whole ? setAsks(true) : stop())} />
+        <MoreMenu label="End this work" icon="x" onPick={() => setAsks(true)} />
         {asks && (
           <Modal
             title="End this work?"
@@ -181,7 +188,7 @@ export function StopWork({ m }: { m: Message }) {
                 <button type="button" className="btn" onClick={() => setAsks(false)}>
                   Keep it
                 </button>
-                <button type="button" className="btn primary" disabled={busy} onClick={stop} data-end-work>
+                <button type="button" className="btn primary" disabled={busy} onClick={() => stop(true)} data-end-work>
                   End this work
                 </button>
               </>
@@ -193,7 +200,7 @@ export function StopWork({ m }: { m: Message }) {
       </span>
     );
   return (
-    <button type="button" className="btn sm voice-stop" disabled={busy} onClick={stop} data-stop-work>
+    <button type="button" className="btn sm voice-stop" disabled={busy} onClick={() => stop(false)} data-stop-work>
       Stop
     </button>
   );
@@ -207,11 +214,13 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
   const shown = shownLine(view.line, view.done);
   const clock = m.meta?.clock as Clock | undefined;
   const stopper = <StopWork m={m} />;
-  const line = <WithTimes text={shown.text} />;
+  const { tasks } = useContext(ChatWork);
+  const next = nextStep(m.meta ?? {}, tasks.some((t) => t.assigneeId === m.authorId && t.status === "needs_you"));
+  const line = <WithTimes text={next ? `Next: ${next}` : shown.text} />;
   const runs = !!clock?.since;
   const silent = clock?.silent && !runs ? clock.silent : 0;
   // it goes on, or nobody hears it: its steps show; ended, or waiting for a person: one line
-  const whole = open || !clock || (!view.done && !m.meta?.parked && (runs || !!silent));
+  const whole = open || !clock || (!view.done && !m.meta?.parked && (runs || !!silent || !!next));
   // one clock at a time: the running step's, else the whole work's
   const ticking = view.rows.some((h) => h.clock?.since);
   return (
@@ -224,7 +233,7 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
             <>
               <div className="voice-one">
                 <span className={"voice-line" + (shown.ellipsis && !clock ? " voice-going" : "")}>{line}</span>
-                {!ticking && <WorkClock c={clock} />}
+                {!ticking && !next && <WorkClock c={clock} />}
                 {stopper}
               </div>
               {view.rows.length > 0 && <Rows rows={view.rows} />}
@@ -241,7 +250,7 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
         </div>
         {last && (
           <span className="meta">
-            <time>{hhmm(m.ts)}</time>
+            <time>{hhmm(Math.max(m.ts, Number(m.meta?.changedAt) || 0))}</time>
           </span>
         )}
       </div>

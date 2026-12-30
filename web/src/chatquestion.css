@@ -18,3 +18,5 @@
 .cq .bt-answer {
   margin: 0;
 }
+/* a card with a picture or menus keeps its width when either changes */
+.cq:has(.q-pic, .q-menus) { width: 640px; max-width: 100%; }

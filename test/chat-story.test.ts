@@ -74,8 +74,8 @@ test("a chat's status messages, oldest first, with their current rows; nothing e
     );
     const m0 = r.json.messages[2];
     assert.deepEqual([m0.kind, m0.authorType, m0.authorId, m0.chatId, m0.body], ["status", "agent", s.designer.id, s.chat.id, "I drafted the landing page"]);
-    const { clock, startedAt, ...meta } = m0.meta;
-    assert.deepEqual([clock.since, startedAt > 0], [null, true]);
+    const { clock, startedAt, changedAt, ...meta } = m0.meta;
+    assert.deepEqual([clock.since, startedAt > 0, changedAt > 0], [null, true, true]);
     delete meta.helpers[0].clock;
     assert.deepEqual(meta, { line: "I drafted the landing page", helpers: [{ id: "draft", name: "Draft", line: "All sections", state: "done" }], done: true });
     const all = JSON.stringify(r.json);

@@ -58,6 +58,17 @@ export function statusView(meta: Record<string, any> | undefined): { line: strin
 }
 
 /**
+ * The step that comes next, once one has ended and the agent hasn't begun another: "" while one runs, while the
+ * work waits for a person, and when nothing is left. `asks`: a card of the agent waits for an answer.
+ */
+export function nextStep(meta: Record<string, any>, asks: boolean): string {
+  if (!meta.clock || meta.clock.since || meta.clock.silent || meta.done === true || meta.waiting === true || meta.held || meta.answered || meta.parked || asks) return "";
+  const { rows } = statusView(meta);
+  if (rows.some((r) => r.state === "running") || !rows.some((r) => r.state === "done")) return "";
+  return rows.find((r) => r.state === "waiting")?.name ?? "";
+}
+
+/**
  * A status line as it shows: while the work goes on, it ends in an ellipsis in place of its full stop
  * ("I'm waiting for a person to approve the map…", never "map.…"); a line that ends in ?, ! or … keeps
  * its own mark and gets none. Done, it shows as written.
@@ -114,24 +125,14 @@ export function stopOf(meta: Record<string, any>): "stop" | "stopping" | "" {
   return meta.wholeStop === true || can.length ? "stop" : "";
 }
 
-/**
- * Where a work's stop is: a button while it runs, an entry in its menu while it waits for a person or its agent
- * is silent, else none. `steps`: what the press means, for an agent that can't end the whole work at once
- * (server/src/agentvoice.ts): the steps that ran when it was shown, or the first one still open.
- */
-export function stopPlace(meta: Record<string, any>): { at: "button" | "menu"; whole: boolean; label: string; steps?: string[] } | { at: "asked" } | null {
+/** Where a work's stop is: a button while it runs, an entry in its menu that ends it while it waits for a person or its agent is silent; that it was asked for, or said to its agent; or none. */
+export function stopPlace(meta: Record<string, any>): "button" | "menu" | "asked" | "sent" | null {
+  if (meta.noStop === true) return null;
+  if (meta.stopSent && !meta.stopSent.heard && meta.done !== true) return "sent";
   const state = stopOf(meta);
-  if (!state) return null;
-  if (state === "stopping") return { at: "asked" };
-  const whole = meta.wholeStop === true;
+  if (state !== "stop") return state ? "asked" : null;
   // a server without clocks says nothing about waiting: the button, as before
-  const runs = !meta.clock || !!meta.clock.since;
-  const open = statusView(meta).rows.filter((h) => helperControls(h, false));
-  const running = open.filter((h) => h.state === "running");
-  const steps = running.length ? running : open.slice(0, 1);
-  const of = whole ? {} : { steps: steps.map((h) => h.id) };
-  if (runs) return { at: "button", whole, label: "Stop", ...of };
-  return { at: "menu", whole, label: whole ? "End this work" : steps.length === 1 ? `Stop ${steps[0].name}` : "Stop these steps", ...of };
+  return !meta.clock || meta.clock.since ? "button" : "menu";
 }
 
 /** A step that began and doesn't run now, such as while its agent waits for an answer. */

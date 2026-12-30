@@ -63,7 +63,7 @@ const KINDS: Kind[] = [
       await page.type(`${card} textarea`, "Make the headline shorter.");
       await page.click(`${card} form button`);
     },
-    line: "Ask for a change Make the headline shorter.",
+    line: "Make the headline shorter.",
     short: new RegExp(`^Ask for a change\\. ${WHO} "Make the headline shorter\\."$`),
     closes: "done",
   },

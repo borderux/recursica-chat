@@ -4,7 +4,7 @@
 //
 // - `stays: true`, a service's to give with a question: after an answer that asks for something else, any but
 //   a choice with the value "approve" or `ends`, the message that carries the question says
-//   meta.changing: true. While the task is worked on, the web app keeps the card there, out of use, with the
+//   meta.changing: the time of the answer. While the task is worked on, the web app keeps the card there, out of use, with the
 //   work's clock and its Stop, and shows no other work of that agent beside it.
 // - `replaces: <question id>`, on the next question on the same task by the same agent: the message that
 //   carried the old question carries this one, so the card changes in its place and no new message is needed.
@@ -57,15 +57,15 @@ const carriers = (db: DB, chatId: string, where: string, value: string) =>
   db.prepare(`SELECT id FROM messages m WHERE m.chat_id = ? AND CASE WHEN json_valid(m.meta) THEN ${where} END`).all(chatId, value) as { id: string }[];
 
 /** A person asked for a change on a card that stays. */
-export function changing(app: App, chatId: string, questionId: string, choices: unknown, picked: { value: string; ends?: true }): void {
+export function changing(app: App, chatId: string, questionId: string, choices: unknown, picked: { value: string; ends?: true }, at: number): void {
   if (!keptIn(choices).stays || picked.value === "approve" || picked.ends) return;
-  for (const { id } of carriers(app.db, chatId, "json_extract(m.meta, '$.question.commentId') = ?", questionId)) app.svc.updateMessageMeta(id, { changing: true });
+  for (const { id } of carriers(app.db, chatId, "json_extract(m.meta, '$.question.commentId') = ?", questionId)) app.svc.updateMessageMeta(id, { changing: at });
 }
 
 /** A new question on the task: it takes the old one's place, or the card that waited for one goes. */
 export function takePlace(app: App, t: { id: string; chatId: string }, questionId: string, replaces: string | undefined, at: number): void {
   const { db, svc } = app;
-  for (const { id } of carriers(db, t.chatId, "json_extract(m.meta, '$.changing') = 1 AND json_extract(m.meta, '$.question.taskId') = ?", t.id)) svc.updateMessageMeta(id, { changing: undefined });
+  for (const { id } of carriers(db, t.chatId, "json_extract(m.meta, '$.changing') IS NOT NULL AND json_extract(m.meta, '$.question.taskId') = ?", t.id)) svc.updateMessageMeta(id, { changing: undefined });
   if (!replaces) return;
   // nobody had answered the old one, and nobody can any more
   db.prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)").run(JSON.stringify({ at }), replaces, replaces);

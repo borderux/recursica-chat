@@ -43,6 +43,8 @@ export const SILENT_MS = 60_000;
 /** This long silent, and the work counts as stopped. */
 export const PARK_MS = 10 * 60_000;
 export const LOOK_MS = 10_000;
+/** This long without a word from the agent, and "Stop sent" is a button again. */
+export const STOP_WAITS_MS = 3 * 60_000;
 const MAX_SIGNS = 200;
 
 export interface WorkClock {
@@ -57,7 +59,7 @@ export function workClockTable(db: DB): void {
   const at = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
   db.exec(`CREATE TABLE IF NOT EXISTS work_clock (
       task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-      worked INTEGER NOT NULL DEFAULT 0, since INTEGER, silent INTEGER
+      worked INTEGER NOT NULL DEFAULT 0, since INTEGER, silent INTEGER, held INTEGER
     );
     CREATE TRIGGER IF NOT EXISTS work_clock_new AFTER INSERT ON tasks WHEN NEW.status = 'working' AND NEW.assignee_type = 'agent' BEGIN
       INSERT OR IGNORE INTO work_clock(task_id, since) VALUES (NEW.id, ${at});
@@ -65,10 +67,10 @@ export function workClockTable(db: DB): void {
     CREATE TRIGGER IF NOT EXISTS work_clock_runs AFTER UPDATE OF status ON tasks WHEN NEW.status = 'working' AND NEW.assignee_type = 'agent' BEGIN
       INSERT OR IGNORE INTO work_clock(task_id) VALUES (NEW.id);
       UPDATE work_clock SET worked = 0 WHERE task_id = NEW.id AND OLD.status IN ('done', 'cancelled');
-      UPDATE work_clock SET since = ${at}, silent = NULL WHERE task_id = NEW.id AND since IS NULL;
+      UPDATE work_clock SET since = ${at}, silent = NULL WHERE task_id = NEW.id AND since IS NULL AND held IS NULL;
     END;
     CREATE TRIGGER IF NOT EXISTS work_clock_stops AFTER UPDATE OF status ON tasks WHEN NEW.status != 'working' BEGIN
-      UPDATE work_clock SET worked = worked + CASE WHEN since IS NULL THEN 0 ELSE MAX(0, ${at} - since) END, since = NULL, silent = NULL WHERE task_id = NEW.id;
+      UPDATE work_clock SET worked = worked + CASE WHEN since IS NULL THEN 0 ELSE MAX(0, ${at} - since) END, since = NULL, silent = NULL, held = NULL WHERE task_id = NEW.id;
     END;`);
   ready.add(db);
 }
@@ -80,6 +82,17 @@ export function workClockOf(db: DB, t: { id: string; assignee_id?: string }): Wo
   workClockTable(db);
   const r = db.prepare("SELECT * FROM work_clock WHERE task_id = ?").get(t.id) as any;
   return r && t.assignee_id && driverOf(db, t.assignee_id) ? out(r) : undefined;
+}
+
+/** Holds the clocks of these tasks, or lets them go on, whatever their agent sets meanwhile. */
+export function hold(app: App, ids: string[], on: boolean, at = now()): void {
+  for (const id of ids) {
+    const t = app.svc.task(id);
+    if (!t) continue;
+    if (on) app.db.prepare("UPDATE work_clock SET worked = worked + CASE WHEN since IS NULL THEN 0 ELSE MAX(0, ? - since) END, since = NULL, silent = NULL, held = 1 WHERE task_id = ?").run(at, id);
+    else app.db.prepare("UPDATE work_clock SET since = CASE WHEN ? THEN ? END, held = NULL WHERE task_id = ? AND held IS NOT NULL").run(t.status === "working" ? 1 : 0, at, id);
+    app.bus.emitEvent({ type: "task", chatId: t.chatId, task: app.svc.task(id) });
+  }
 }
 
 /** The clock after it runs or not, from `at` on. The same again changes nothing. */
@@ -114,7 +127,7 @@ export function clocked(meta: Record<string, any>, before: Record<string, any>, 
     else {
       const c = was?.clock;
       // a card that was deleted isn't worked on
-      const on = !done && h.state === "running" && !h.taskId;
+      const on = !done && h.state === "running" && !h.taskId && !meta.held;
       clock = on && c?.silent && !heard ? c : on || c ? turned(c, on, at) : undefined;
     }
     if (clock?.since) runs = true;
@@ -122,7 +135,7 @@ export function clocked(meta: Record<string, any>, before: Record<string, any>, 
     return clock ? { ...h, clock } : h;
   });
   const own: WorkClock | undefined = before.clock;
-  const on = !done && meta.waiting !== true && (runs || !rows.length);
+  const on = !done && meta.waiting !== true && !meta.held && (runs || !rows.length);
   let clock: WorkClock;
   // every row that would run is silent: so is the whole
   if (!done && !runs && quiet) clock = own?.silent ? own : own?.since ? silenced(own, quiet) : { worked: own?.worked ?? 0, since: null, silent: quiet };
@@ -163,6 +176,8 @@ export class WorkClocks {
   #app: App;
   /** Writes a status message's meta with its clocks anew (agentvoice.ts), and says so when it changed. */
   #sync: (mid: string, o: Sync) => void;
+  /** Lets work go on that was held for a card (agentvoice.ts), and takes back a "Stop sent" nobody answered. */
+  #free: (mid: string, what: "held" | "stopSent") => void;
   #timer: ReturnType<typeof setInterval> | null = null;
   #off: (() => void) | null = null;
   #start = now();
@@ -174,11 +189,14 @@ export class WorkClocks {
   /** Each service's open sockets, and when its last one closed. */
   #sockets = new Map<string, { open: number; closed: number }>();
 
-  constructor(app: App, sync: (mid: string, o: Sync) => void) {
+  constructor(app: App, sync: (mid: string, o: Sync) => void, free: (mid: string, what: "held" | "stopSent") => void) {
     this.#app = app;
+    this.#free = free;
     this.#sync = sync;
     workClockTable(app.db);
     this.#off = app.bus.onEvent((e: any) => {
+      const over = e.type === "task_deleted" ? e.taskId : e.type === "task" && !e.task?.openQuestions ? e.task?.id : "";
+      if (over && app.db.isOpen) for (const mid of openStatuses(app.db, e.chatId)) if (app.svc.message(mid)?.meta.held?.taskId === over) this.#free(mid, "held");
       const id = e.type === "task" && e.task?.work ? e.task.id : e.type === "task_deleted" ? e.taskId : "";
       if (!id || !app.db.isOpen) return;
       for (const mid of openStatuses(app.db, e.chatId)) if ((app.svc.message(mid)?.meta.helpers ?? []).some((h: Row) => h.taskId === id)) this.#sync(mid, { at: this.#at ?? now(), heard: false });
@@ -268,6 +286,8 @@ export class WorkClocks {
       }
     }
     for (const mid of openStatuses(db)) {
+      const sent = svc.message(mid)!.meta.stopSent;
+      if (sent && !sent.heard && at - sent.at > STOP_WAITS_MS) this.#free(mid, "stopSent");
       const m = svc.message(mid)!;
       const sid = driverOf(db, m.authorId);
       const c = m.meta.clock as WorkClock;

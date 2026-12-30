@@ -67,7 +67,7 @@ import { markWork } from "./questioncards.ts";
 import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
-import { parseQuiet, registerServiceAgentVoice, syncStatus } from "./agentvoice.ts";
+import { freeWork, heardFrom, parseQuiet, registerServiceAgentVoice, syncStatus } from "./agentvoice.ts";
 import { registerServiceAlive, WorkClocks } from "./workclock.ts";
 import { registerServiceBring } from "./bringagent.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
@@ -141,7 +141,7 @@ export class DrivenAgents {
     this.app = app;
     requestTables(app);
     this.questions = new QuestionsInChat(app);
-    this.clocks = new WorkClocks(app, (mid, o) => syncStatus(app, mid, o));
+    this.clocks = new WorkClocks(app, (mid, o) => syncStatus(app, mid, o), (mid, what) => freeWork(app, mid, what));
     this.requests.setMaxListeners(0);
     app.svc.divert = (d) => this.take(d);
     app.svc.instruction = (deliveryId) => {
@@ -477,6 +477,7 @@ export class DrivenAgents {
         const delivery = agent
           ? svc.deliver({ agentId: agent.id, chatId: chat.id, fromType: "service", fromId: s.id, text, hop: 0, goalId: String(b.goalId ?? "") || id("goal_"), sourceMessageId: message?.id })
           : null;
+        if (message && !quiet) heardFrom(this.app, chat.id, drivenAgents(db, s.id).map((a) => a.id));
         // the turn waits until this has run before it reads the mark (runDelivery in agents/runtime.ts)
         if (delivery && (b.private || b.fresh))
           db.prepare("INSERT INTO service_instructions(delivery_id, service_id, private, fresh, created_at) VALUES(?,?,?,?,?)").run(delivery.id, s.id, b.private ? 1 : 0, b.fresh ? 1 : 0, now());

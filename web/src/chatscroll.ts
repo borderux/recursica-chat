@@ -17,6 +17,8 @@ export interface ScrollBox {
   rowTop(id: string): number | null;
   /** The first message row that shows at least in part, or null when there is none. */
   firstShown(): { id: string; top: number } | null;
+  /** The question's card at the end of the list that waits for an answer: its question's id, and where it begins. */
+  asks?(): { id: string; top: number } | null;
 }
 
 /** A spot the reader scrolled up to: a message, and how far below the list's top edge its row sat. */
@@ -50,6 +52,10 @@ export class ChatScroll {
    */
   readonly stick: { current: boolean };
 
+  /** The question whose card the reader has moved in, or answered: from then on the list's end is its end. */
+  private read = "";
+  private asked = "";
+
   readonly chatId: string;
   private memory: ScrollMemory;
 
@@ -78,7 +84,15 @@ export class ChatScroll {
   settle(): void {
     const b = this.box;
     if (!b) return;
-    if (this.pinned) this.set(b, b.scrollHeight - b.clientHeight);
+    const card = b.asks?.() ?? null;
+    if (card && card.id !== this.asked) {
+      this.asked = card.id;
+      // a card that changed in its place under the reader's eyes begins anew too
+      if (!this.pinned && !this.held && b.scrollTop >= card.top - NEAR_BOTTOM) this.pinned = true;
+    }
+    const end = b.scrollHeight - b.clientHeight;
+    // a card higher than the list shows its beginning: the question, and what it's about
+    if (this.pinned) this.set(b, card && card.id !== this.read ? Math.min(end, card.top - 8) : end);
     else if (this.held) {
       const top = b.rowTop(this.held.id);
       // the message isn't among the ones loaded now: the oldest loaded is the nearest to it
@@ -93,6 +107,7 @@ export class ChatScroll {
     const ours = this.moved !== null && Math.abs(b.scrollTop - this.moved) < 1;
     this.moved = null;
     if (ours) return;
+    this.read = this.asked;
     this.held = null;
     this.pinned = nearBottom(b);
     this.remember();

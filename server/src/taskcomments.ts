@@ -590,10 +590,10 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (questionInChat(app, app.svc.task(taskId).chatId, taskId, questionId)) {
     const names = files?.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
     const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : label;
-    sayAnswer(app, app.svc.task(taskId).chatId, userId, note === undefined ? said : `${said}\n${note}`, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
+    sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
   }
   // its card stays while the change is made (questionstays.ts)
-  changing(app, app.svc.task(taskId).chatId, questionId, q.choices, "ends" in picked && picked.ends ? { value: picked.value, ends: true } : { value: picked.value });
+  changing(app, app.svc.task(taskId).chatId, questionId, q.choices, "ends" in picked && picked.ends ? { value: picked.value, ends: true } : { value: picked.value }, at);
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts) or the next question of its series comes (questionseries.ts)
   // a changed answer moves nothing: the task didn't wait for it
   if (!prior && !("note" in picked && picked.note) && !moreToCome(q.series, picked) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
