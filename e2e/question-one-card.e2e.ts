@@ -217,7 +217,7 @@ test("work keeps its task list; while its question waits, the question has its w
   say(chat, `A question for you: ${title}`, { taskId: draft, commentId: q, title });
   await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
   await page.waitForSelector(`[data-open-question="${q}"]`, { timeout: 15_000 });
-  assert.match(await thread(), /Week plan\s*0 of 2 done/, "real work has its list");
+  assert.match(await thread(), /Week plan\s*Draft the page[\s\S]*Check the page/, "real work has its list");
 
   await page.goto(`${h.url}/board?chat=${chat}&task=${draft}`, { waitUntil: "networkidle0" });
   await page.waitForSelector(`${OVERLAY} [data-open-question="${q}"]`, { timeout: 15_000 });

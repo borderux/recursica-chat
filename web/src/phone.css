@@ -17,6 +17,20 @@
 .list .filters { flex-wrap: wrap; }
 /* the board's four columns fit side by side from 1024px on */
 @media (min-width: 1024px) and (max-width: 1240px) { .board-cols:not(.board-one) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* a question's answers: each explanation under its answer, over the card's width */
+@media (max-width: 1023px) {
+  .q-options tr { display: grid; }
+  .q-options th { width: auto; }
+  .q-options td { border-top: 0; padding-top: 0; }
+  .q-rec { min-height: 44px; }
+  .meta .linkbtn, .voice-ctl .linkbtn { min-height: 44px; margin-block: -14px; padding-inline: 4px; }
+  /* an agent's session: what it does, and under that its process */
+  .term-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .term-wrap .drawer-p { border-left: 0; border-top: 1px solid var(--line); }
+  .term-wrap .drawer-p > * { flex: none; }
+  /* the picture beside the sign-in form: styles.css hides it here, but its own style said otherwise */
+  .center-card > .side { display: none !important; }
+}
 /* "Story" and "Watch" as icons, so that the chat's name has room */
 @media (max-width: 1023px) {
   .convo-head .right > :is(.story-btn, .watch-btn) { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; background: transparent; }
@@ -42,7 +56,7 @@
 
 /* ================= phones: one pane at a time ================= */
 @media (max-width: 760px) {
-  .app-root { flex-direction: column-reverse; height: 100dvh; width: 100%; overflow: hidden; }
+  .app-root { flex-direction: column-reverse; height: var(--seen, 100dvh); width: 100%; overflow: hidden; }
   /* the rail is a bar at the bottom */
   .app-root > .rail-fixed {
     width: auto; height: auto; flex-direction: row; justify-content: space-around; gap: 0; border-right: 0; border-top: 1px solid var(--line);
@@ -70,6 +84,12 @@
   .app-root.has-detail > .main:not(.solo) > .list { display: none; }
   .app-root:not(.has-detail) > .main:not(.solo):has(> .list) > :not(.list) { display: none; }
   .main.drawer > .convo, .main:has(> .story-p) > .convo { display: none; }
+  /* the story has its own close, and that leads back to the chat */
+  .app-root:has(.story-p) > .phone-bar { display: none !important; }
+  .story-head { padding-top: calc(12px + env(safe-area-inset-top)); }
+  /* the chat's info: "Back" is its close */
+  .main.drawer > .drawer-p > :first-child:has(> [aria-label="Close"]:only-child) { visibility: hidden; height: 12px; padding: 0 !important; }
+  .drawer-p .group .it { flex-wrap: nowrap; }
   .list { border-right: 0; }
   .list-top { padding: calc(16px + env(safe-area-inset-top)) 16px 6px; }
 
@@ -97,6 +117,7 @@
   .bub { max-width: 100%; min-width: 0; }
   .composer { margin: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
   .composer .round, .composer .round.plus { width: 44px; height: 44px; }
+  .start-idea { min-height: 44px; }
   .suggest { padding: 4px 12px 0; }
   .todo .who:not(.small) { flex: none; }
   .main.solo > .convo > .convo-head { flex-wrap: wrap; }
@@ -109,9 +130,14 @@
   .convo.add-agent .row:has(> h2) { flex-wrap: wrap; }
   .convo.add-agent :has(> .stylepick) { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)) !important; }
 
+  /* the sign-in page */
+  .center-card { grid-template-columns: minmax(0, 1fr); min-height: 100dvh; }
+  .center-card > :first-child { padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom)) !important; min-height: 100dvh !important; }
+  .center-card h1 { font-size: 36px !important; }
+
   /* windows: over the whole width, and a sheet stays above the keyboard */
-  .overlay { padding: 10px; }
-  .modal { width: 100% !important; max-height: calc(100dvh - 20px); }
+  .overlay { padding: 10px; bottom: auto; height: var(--seen, 100dvh); }
+  .modal { width: 100% !important; max-height: calc(var(--seen, 100dvh) - 20px); }
   .modal-h { padding: 12px 8px 12px 16px; }
   .modal-b { padding: 14px 16px; }
   .modal-f { padding: 10px 16px; flex-wrap: wrap; }
@@ -120,7 +146,7 @@
   .board-screen { height: auto; min-height: 0; }
   .board-top { padding: calc(12px + env(safe-area-inset-top)) 16px 8px; }
   .overlay:has(.board-sheet) { padding: 0; place-items: end stretch; }
-  .overlay:has(.board-sheet) .modal { border-radius: 18px 18px 0 0; max-height: 88dvh; }
+  .overlay:has(.board-sheet) .modal { border-radius: 18px 18px 0 0; max-height: calc(var(--seen, 100dvh) * .88); }
 
   /* an open card: the whole screen */
   .overlay:has(> .modal > .modal-b > .bt) { padding: 0; place-items: stretch; }

@@ -56,26 +56,29 @@ after(async () => {
   await h?.close();
 });
 
-/** The elements that stick out of the window, or out of the card they're in. */
+/** The elements that stick out of the window, or out of the card they're in. The width is the one set, not
+    window.innerWidth: a phone's browser makes its window as wide as a page that is too wide. */
+let set = 0;
 const tooWide = () =>
-  page.evaluate((scrolls) => {
+  page.evaluate((scrolls, set) => {
     const out: string[] = [];
     const name = (e: Element) => `${e.tagName.toLowerCase()}${typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\s+/).join(".") : ""} "${((e as HTMLElement).innerText ?? "").replace(/\s+/g, " ").slice(0, 40)}"`;
-    if (document.documentElement.scrollWidth > window.innerWidth) out.push(`the page itself: ${document.documentElement.scrollWidth}`);
+    if (Math.max(document.documentElement.scrollWidth, window.innerWidth) > set) out.push(`the page itself: ${Math.max(document.documentElement.scrollWidth, window.innerWidth)}`);
     for (const e of document.querySelectorAll<HTMLElement>("#root *")) {
       const r = e.getBoundingClientRect();
       const css = getComputedStyle(e);
       if (!r.width || !r.height || css.visibility === "hidden" || e.closest("svg")) continue;
       const box = e.closest(".board-card, .card, .modal, .group");
       if (box && box !== e && !e.closest(".q-tip") && r.right > box.getBoundingClientRect().right + 1 && !e.parentElement?.closest(scrolls)?.closest(".board-card, .card, .modal, .group")) out.push(`out of its card: ${name(e)}`);
-      else if (r.right > window.innerWidth + 1 && !e.parentElement?.closest(scrolls)) out.push(`${Math.round(r.right)}: ${name(e)}`);
+      else if (r.right > set + 1 && !e.parentElement?.closest(scrolls)) out.push(`${Math.round(r.right)}: ${name(e)}`);
       // words cut off with nothing to say so
       if (e.matches("button, a.btn, .filters span") && css.overflow !== "visible" && e.scrollWidth > e.clientWidth + 1 && css.textOverflow !== "ellipsis") out.push(`cut off: ${name(e)}`);
     }
     return out.slice(0, 8);
-  }, SCROLLS);
+  }, SCROLLS, set);
 
 const at = async (width: number) => {
+  set = width;
   const phone = width < 1000;
   await page.setViewport({ width, height: phone ? 844 : 768, isMobile: phone, hasTouch: phone, deviceScaleFactor: 1 });
 };
@@ -117,6 +120,79 @@ test("every other screen", async () => {
     ["memory of a chat", `/memory?f=chat&id=${ids.chat}`],
     ["metrics", "/metrics"],
     ["settings", "/settings"],
-    ...["server", "engines", "models", "apps", "mcp", "triggers", "log"].map((s): [string, string] => [`settings ${s}`, `/settings/${s}`]),
+    ...["server", "engines", "models", "slack", "apps", "mcp", "triggers", "log"].map((s): [string, string] => [`settings ${s}`, `/settings/${s}`]),
   ]);
+});
+
+test("a chat on a phone: the task list's open tasks first, the done ones as one line, Archive under the three dots, thumb sizes", async () => {
+  await at(390);
+  await page.goto(`${h.url}/chats/${ids.chat}`, { waitUntil: "networkidle0" });
+  const card = await page.waitForSelector(".plan-card");
+  const titles = () => page.$$eval(".plan-card .todo li", (l) => l.map((e) => (e as HTMLElement).innerText.split("\n")[0]));
+  assert.deepEqual(await titles(), ["Pick how every page of the shift overview shows that it is offline", "Draft the overview page with its table and its empty state", "Write the words"]);
+  assert.equal(await page.$eval(".plan-done", (e) => (e as HTMLElement).innerText.trim()), "1 done");
+  assert.doesNotMatch(await page.$eval(".plan-card", (e) => (e as HTMLElement).innerText), /Archive/);
+  await page.tap(".plan-done");
+  assert.equal((await titles()).at(-1), "Collect the inputs");
+  await page.tap('.plan-card button[aria-label="More"]');
+  await page.waitForSelector(".plan-menu [role=menuitem]");
+  assert.deepEqual(await tooWide(), [], "the menu fits");
+  assert.match(await page.$eval(".plan-menu", (e) => (e as HTMLElement).innerText), /^\s*Archive task list\s*$/);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".plan-menu", { hidden: true });
+  assert.ok(card);
+  const low = await page.$$eval("#root button, #root a.btn, #root select, #root textarea", (l) => l.filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < (e.tagName === "TEXTAREA" ? 30 : 44)).map((e) => `${e.className} ${e.getAttribute("aria-label") ?? (e as HTMLElement).innerText}`));
+  assert.deepEqual(low, [], "big enough for a thumb");
+  assert.equal(await page.$(".rail-fixed a[aria-label=Board]").then((e) => e?.isVisible() ?? false), false, "the bar makes room for the chat");
+  const answer = await page.$eval(".q-options td", (e) => e.getBoundingClientRect().width / e.closest(".q-options")!.getBoundingClientRect().width);
+  assert.ok(answer > 0.9, "an answer's explanation has the card's width");
+  const names = await page.$$eval(".convo-head button", (l) => l.filter((e) => e.getClientRects().length).map((e) => e.getAttribute("aria-label") || (e as HTMLElement).textContent?.trim()));
+  assert.ok(names.length && names.every(Boolean), `every icon has a name: ${names}`);
+  await page.tap(".phone-bar button");
+  await page.waitForSelector(".row-chat", { visible: true });
+  assert.ok(page.url().endsWith("/chats"), "Back is the list, and it stays the list");
+});
+
+test("the story on a phone and a tablet: it fits, and its close leads back to the chat", async () => {
+  for (const width of [390, 768]) {
+    await at(width);
+    await page.goto(`${h.url}/chats/${ids.chat}`, { waitUntil: "networkidle0" });
+    await (await page.waitForSelector(".story-btn"))!.tap();
+    await page.waitForSelector(".story-p", { visible: true });
+    assert.deepEqual(await tooWide(), [], `the story at ${width}`);
+    await page.tap('.story-p button[aria-label="Close the story"]');
+    await page.waitForSelector(".composer textarea", { visible: true });
+    assert.ok(page.url().endsWith(`/chats/${ids.chat}`));
+  }
+});
+
+test("an iPhone's keyboard, which covers the page: the field stays above it, in a chat and in a card", async () => {
+  await at(390);
+  const [chat, card] = [[`/chats/${ids.chat}`, ".composer textarea"], [`/board?task=${ids.task}`, ".overlay .modal-f"]];
+  for (const [path, field] of [chat, card]) {
+    await page.goto(h.url + path, { waitUntil: "networkidle0" });
+    await page.waitForSelector(field, { visible: true });
+    // as Safari says it: the window keeps its height, the visible part doesn't
+    const keyboard = (height: number | null) =>
+      page.evaluate((height) => {
+        const v = window.visualViewport!;
+        if (height === null) delete (v as any).height;
+        else Object.defineProperty(v, "height", { value: height, configurable: true });
+        v.dispatchEvent(new Event("resize"));
+      }, height);
+    const bottom = () => page.$eval(field, (e) => e.getBoundingClientRect().bottom);
+    assert.ok((await bottom()) > 500, "at the bottom of the whole screen");
+    await keyboard(500);
+    assert.ok((await bottom()) <= 500, `${field} is above the keyboard: ${await bottom()}`);
+    await keyboard(null);
+    assert.ok((await bottom()) > 500, "and back");
+  }
+});
+
+test("an agent's session on a phone: its text has the whole width, with the process under it", async () => {
+  await at(390);
+  await page.goto(`${h.url}/agents/${ids.agent}/watch`, { waitUntil: "networkidle0" });
+  const [term, process] = await page.$$eval(".term-wrap > *", (l) => l.map((e) => ({ w: e.getBoundingClientRect().width, top: e.getBoundingClientRect().top, h: e.getBoundingClientRect().height })));
+  assert.equal(term.w, 390);
+  assert.ok(term.h > 200 && process.h > 120 && process.top >= term.top + term.h - 1, JSON.stringify([term, process]));
 });
