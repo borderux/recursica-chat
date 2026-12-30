@@ -448,6 +448,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         });
       markRead();
     }
+    // work that ends takes its place at the end of the chat, with a later time: it's read here too
+    if (e.type === "message_updated" && e.chatId === chatId && msgs.some((x) => x.id === e.message.id && x.ts < e.message.ts)) markRead();
     if (e.type === "message_updated" && e.chatId === chatId) setMsgs((l) => (l.some((x) => x.id === e.message.id) ? withMessage(l, e.message) : l));
     if (e.type === "typing" && e.chatId === chatId)
       setTyping((t) => {

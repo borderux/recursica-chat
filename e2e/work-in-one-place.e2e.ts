@@ -289,6 +289,7 @@ test("done: one line with the whole time, which keeps its place; a click opens t
   assert.match(await inner(`${at} .bub`), /^Both pages are designed\. (\d+:)?\d+:\d\d$/);
   assert.equal(await page.$(`${at} [data-stop-work]`), null);
   assert.equal(await last(), work);
+  await waitFor(async () => (await owner.get("/api/chats")).json.chats.find((c: any) => c.id === chat).unread === 0, "somebody looks at it, so it's read", 10_000, 100);
   await shot("8-work-is-done");
   await page.click(`${at} [data-steps]`);
   assert.equal((await page.$$(`${at} .voice-helpers li`)).length, 5);
