@@ -86,7 +86,7 @@ export function SearchScreen({ q: initial }: { q: string }) {
           {r && show("agents") && r.agents.length > 0 && (
             <>
               <div className="sect">Agents</div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+              <div className="found-agents" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
                 {r.agents.map((a) => (
                   <div key={a.id} className="group row" style={{ padding: "12px 14px", gap: 10, cursor: "pointer" }} onClick={() => go(`/agents/${a.id}`)}>
                     <AgentAv a={agent(a.id) ?? a} size={40} />

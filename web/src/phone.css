@@ -105,6 +105,7 @@
   .group .it > .grow { flex: 1 1 160px; }
   .group .it > .right { flex-wrap: wrap; max-width: 100%; }
   .convo.add-agent > .col { padding: 20px 16px !important; }
+  .found-agents { grid-template-columns: minmax(0, 1fr) !important; }
   .convo.add-agent .row:has(> h2) { flex-wrap: wrap; }
   .convo.add-agent :has(> .stylepick) { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)) !important; }
 
@@ -167,3 +168,5 @@
   .board-all { width: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
 }
 @media (max-width: 760px) { .board-cards { grid-template-columns: minmax(0, 1fr); } }
+/* the archived tasks stand beside the title, so they never get a row of their own */
+@media (min-width: 1024px) { .board-top > .board-filters { order: 1; } }
