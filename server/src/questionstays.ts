@@ -77,6 +77,6 @@ export function takePlace(app: App, t: { id: string; chatId: string }, questionI
     if (m.body.trim() === title(replaces) && title(questionId)) db.prepare("UPDATE messages SET body = ? WHERE id = ?").run(title(questionId), id);
     // it's the newest thing said, below what people wrote meanwhile
     settle(db, m, at);
-    svc.updateMessageMeta(id, { question: { ...m.meta.question, commentId: questionId } });
+    svc.updateMessageMeta(id, { question: { ...m.meta.question, commentId: questionId }, askedAt: undefined });
   }
 }

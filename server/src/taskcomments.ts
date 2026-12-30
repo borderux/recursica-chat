@@ -79,7 +79,7 @@
 // again: `pick` (questionpick.ts). Small menus on the card, a choice's `menu` and `now`: questionmenus.ts.
 // A question its agent closes because nobody answered in time, `closed`: questionclosed.ts.
 // A choice that opens a list or a text field on the card, `list`, `field` and `said`: choiceinputs.ts.
-import { questionInChat, sayAnswer } from "./answerbubble.ts";
+import { bringQuestion, questionInChat, sayAnswer } from "./answerbubble.ts";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -507,7 +507,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   if (noteFor) {
     moveOnAnswer(app, taskId, noteFor, at);
     const asked = (app.db.prepare("SELECT answer_to FROM task_comments WHERE id = ?").get(noteFor) as any)?.answer_to;
-    if (!card.told && asked && questionInChat(app, task.chatId, taskId, asked)) sayAnswer(app, task.chatId, author.id, body, { taskId, commentId: asked });
+    if (!card.told && asked && questionInChat(app, task.chatId, taskId, asked)) bringQuestion(app, task.chatId, taskId, asked), sayAnswer(app, task.chatId, author.id, body, { taskId, commentId: asked });
   }
   return announce(app, taskId, cid);
 }
@@ -611,6 +611,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (questionInChat(app, app.svc.task(taskId).chatId, taskId, questionId)) {
     const names = !grouped && files.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
     const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : label;
+    bringQuestion(app, app.svc.task(taskId).chatId, taskId, questionId);
     sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
   }
   // its card stays while the change is made (questionstays.ts)

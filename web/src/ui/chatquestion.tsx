@@ -56,13 +56,12 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows, changing }:
   // its agent makes the change asked for on it: the card stays, out of use (server/src/questionstays.ts)
   const held = view.kind === "question" && staysFor(view.q, list, status, changing);
   const asked = view.kind === "question" || view.kind === "note" ? view.q : undefined;
-  // answered, and the person's own bubble has the answer: what was asked stays, and no card
+  // answered, and the person's own bubble has the answer: the question alone stays, and what it was about opens from it
   if (view.kind === "question" && view.q.answer && !held && answers.has(view.q.id))
     return (
       <>
-        {!onlyAsks(said, view.q) && bubble}
         {rows}
-        <AskedBubble q={view.q} said={!onlyAsks(said, view.q) && said.includes(view.q.title || view.q.body)} />
+        <AskedBubble q={view.q} said={onlyAsks(said, view.q) ? null : bubble} />
         {view.q.pick && (
           <div className="cq">
             <ChangePick q={view.q} onAnswered={merge} reload={() => void load()} />

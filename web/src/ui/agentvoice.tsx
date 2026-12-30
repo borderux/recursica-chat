@@ -9,7 +9,7 @@ import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
 import { goesOn } from "../worklast.ts";
 import { ChatWork, GroupAbove } from "./chatwork.tsx";
 import { MoreMenu } from "./moremenu.tsx";
-import { answered, answerRows, helperCard, helperHref, helperStateLabel, inRows, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, STOPPING, stopping, voiceOf } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperHref, helperStateLabel, inRows, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, STOPPING, stopping, stoppedWords, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
@@ -224,14 +224,15 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
   // stopped, but its service still works on it: that shows, and "Stopped" only after it
   const winds = m.meta?.stopped === true && winding?.has(m.authorId) && !msgs.some((x) => x.authorId === m.authorId && (x.kind as string) === "status" && x.ts > m.ts);
   const still = winds || stopping(m.meta);
+  const ended = m.meta?.stopped === true ? stoppedWords(shown.text, !!winds) : undefined;
   const stopper = (
     <>
-      {m.meta?.stopped === true && <span className="small muted voice-stop" data-stopped={winds ? undefined : true}>{winds ? STOPPING : "Stopped"}</span>}
+      {ended?.mark && <span className="small muted voice-stop" data-stopped={winds ? undefined : true}>{ended.mark}</span>}
       <StopWork m={m} />
     </>
   );
   const next = nextStep(m.meta ?? {}, tasks.some((t) => t.assigneeId === m.authorId && t.status === "needs_you"));
-  const said = next ? `Next: ${next}` : shown.text;
+  const said = next ? `Next: ${next}` : (ended?.line ?? shown.text);
   const line = <WithTimes text={said} />;
   const runs = !!clock?.since;
   const silent = clock?.silent && !runs ? clock.silent : 0;

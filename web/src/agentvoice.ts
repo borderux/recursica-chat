@@ -141,6 +141,11 @@ export function stopPlace(meta: Record<string, any>): "button" | "menu" | "asked
 /** Asked to stop, and it hasn't yet: no clock counts on. Not once nobody hears its agent: that shows then. */
 export const stopping = (meta: Record<string, any> | undefined): boolean => !meta?.clock?.silent && ["asked", "sent"].includes(stopPlace(meta ?? {}) ?? "");
 export const STOPPING = "Stopping…";
+/** What stopped work says: its line, and the word beside it unless the line is that word already. `winds`: its service still works on it. */
+export function stoppedWords(line: string, winds: boolean): { line: string; mark: string } {
+  const mark = winds ? STOPPING : "Stopped";
+  return /^stopped\W*$/i.test(line.trim()) ? { line: mark, mark: "" } : { line, mark };
+}
 
 /** A step that began and doesn't run now, such as while its agent waits for an answer. */
 export const pausedRow = (h: Pick<StatusHelper, "state" | "clock">): boolean => h.state === "running" && !!h.clock && h.clock.since === null;

@@ -2,7 +2,8 @@
 // Where an agent's work stands in the chat (server/src/workclock.ts keeps the place of finished work):
 // - work that goes on is always last, however long ago it began: a new message from anyone goes above it;
 // - two agents' works are both at the end, in the order they began, whatever changes in them;
-// - an agent's question that waits for an answer comes after them: a person has to do something;
+// - every question that waits for an answer comes after them, in the order they were asked: a person has to do
+//   something. Once answered it stands directly above its answer (server/src/answerbubble.ts);
 // - work that ended stands where the chat ended then, by its `ts`, and never moves.
 // Pure, so the tests can run it.
 import type { Message, Task } from "./api.ts";
@@ -18,17 +19,16 @@ export const goesOn = (m: Pick<M, "kind" | "meta">): boolean => agentVoiceOn() &
 /** When a status message's work began. */
 export const began = (m: Pick<M, "ts" | "meta">): number => Number(m.meta?.startedAt) || m.ts;
 
-/** The messages that carry a question waiting for an answer: the newest of each agent. */
+/** The messages that carry a question waiting for an answer, oldest first: one for each card. */
 export function openQuestions<X extends M>(msgs: X[], tasks: T[]): X[] {
-  const newest = new Map<string, X>();
+  const open = new Set<X>();
   for (const t of tasks) {
     if (t.status !== "needs_you" || t.archivedAt || t.stopped || !t.openQuestion) continue;
     const of = msgs.filter((m) => m.authorType === "agent" && questionOf(m.meta)?.taskId === t.id && questionOf(m.meta)?.commentId);
     const m = of.filter((x) => questionOf(x.meta)?.commentId === t.openQuestion!.id).at(-1) ?? of.at(-1);
-    const had = m && newest.get(m.authorId);
-    if (m && (!had || m.ts > had.ts)) newest.set(m.authorId, m);
+    if (m) open.add(m);
   }
-  return [...newest.values()].sort((a, b) => a.ts - b.ts);
+  return [...open].sort((a, b) => a.ts - b.ts);
 }
 
 /** Whether a card stays where it is while its agent makes the change asked for on it (server/src/questionstays.ts). */

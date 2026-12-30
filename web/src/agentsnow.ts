@@ -37,7 +37,10 @@ export function agentNow(
   const works = msgs.filter((m) => m.authorId === agentId && goesOn(m)).sort((a, b) => began(b) - began(a));
   const change = msgs.findLast((m) => m.authorId === agentId && isChanging(m, tasks));
   if (change) return changeNow(Number(change.meta.changing), tasks.find((t) => t.id === change.meta.question?.taskId)?.work, works[0]);
-  const cards = tasks.filter((t) => t.assigneeType === "agent" && t.assigneeId === agentId && t.status === "working" && t.work);
+  // a stop leaves its card at Working, for "Go on": nobody works on it until something begins after the stop
+  const last = msgs.filter((m) => m.authorId === agentId && (m.kind as string) === "status").sort((a, b) => a.ts - b.ts).at(-1);
+  const ended = last?.meta.stopped === true ? Math.max(last.ts, Number(last.meta.changedAt) || 0) : 0;
+  const cards = tasks.filter((t) => t.assigneeType === "agent" && t.assigneeId === agentId && t.status === "working" && t.work && (t.work.since ?? t.work.silent ?? 0) >= ended);
   for (const m of works) {
     if (!(m.meta.clock as WorkClock).since || stopping(m.meta)) continue;
     const v = statusView(m.meta);
