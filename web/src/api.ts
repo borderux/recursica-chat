@@ -595,7 +595,7 @@ export interface Task {
   stopped?: { summary: string; reason: string; retry: boolean; at: number; retried: null; missing?: MissingAgent } | null;
   /** A person clicked Try again, or added the agent it needed (`added`): who, when, and `waiting` while the task waits for its agent to start (server/src/taskstopped.ts). */
   retrying?: { by: { type: "user"; id: string; name: string }; at: number; waiting: boolean; added?: string } | null;
-  finished?: { how: "done" | "cancelled" | "approved" | "answered"; by: { type: "user" | "agent"; id: string; name: string }; at: number } | null;
+  finished?: { how: "done" | "cancelled" | "approved" | "answered"; by: { type: "user" | "agent"; id: string; name: string }; at: number; pressed?: string } | null;
   /** What the person who added it from the Board wrote about it, and the plan group they added it to: "" when none (server/src/newtask.ts). */
   description?: string;
   planGroupId?: string;

@@ -410,15 +410,18 @@ export function openQuestionOf(db: DB, taskId: string): { id: string; title?: st
 }
 
 /** The answer to the task's latest question, by a person: who, the value chosen, when (taskfinished.ts). Null while that question has none, whatever an earlier one has. */
-export function lastAnswerOf(db: DB, taskId: string): { userId: string; choice: string; at: number } | null {
+export function lastAnswerOf(db: DB, taskId: string): { userId: string; choice: string; label?: string; at: number } | null {
   table(db);
   const a = db
     .prepare(
-      "SELECT a.author_id, a.choice, a.created_at FROM task_comments a WHERE a.author_type = 'user' AND a.answer_to = " +
+      "SELECT a.author_id, a.choice, a.created_at, (SELECT b.choices FROM task_comments b WHERE b.id = a.answer_to) AS asked FROM task_comments a WHERE a.author_type = 'user' AND a.answer_to = " +
         "(SELECT q.id FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1)",
     )
     .get(taskId) as any;
-  return a ? { userId: a.author_id, choice: a.choice ?? "", at: a.created_at } : null;
+  if (!a) return null;
+  const asked = storedChoices(a.asked);
+  const label = namedChoices(asked, keptOf(asked))?.find((c) => c.value === a.choice)?.label;
+  return { userId: a.author_id, choice: a.choice ?? "", ...(label ? { label } : {}), at: a.created_at };
 }
 
 /** How many of a task's comments aren't deleted: the task JSON's commentCount. Questions and their answers aren't comments to people, so they don't count. */
