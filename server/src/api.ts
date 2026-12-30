@@ -30,7 +30,6 @@ import { isSlackUrl, slackOff, slackSetting, SLACK_OFF } from "./slack.ts";
 import { registerArchive, TASK_STATUSES } from "./archive.ts";
 import { registerBoard } from "./board.ts";
 import { assigneeRefusal, registerNewTask } from "./newtask.ts";
-import { registerPlanGroupNamings } from "./plangroupnaming.ts";
 import { registerPlanRenames } from "./planrenames.ts";
 import { registerTaskSettings } from "./tasksettings.ts";
 import { agentDirectMessages, DM_CLOSED, NEW_DM_OFF, personMayWrite } from "./agentdms.ts";
@@ -38,6 +37,8 @@ import { registerTaskRules } from "./taskrules.ts";
 import { registerTaskRetry } from "./taskstopped.ts";
 import { registerUploads } from "./uploads.ts";
 import { membersOnly } from "./designfiles.ts";
+import { registerUndoBring, tookOut } from "./bringagent.ts";
+import { openStatuses } from "./workclock.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
 import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
@@ -343,6 +344,8 @@ export function buildApi(app: App): Hono<Env> {
       agentDirectMessages: agentDirectMessages(),
       // the agents a service drives speak as themselves (agentvoice.ts)
       agentVoice: agentVoice(),
+      // the server's time, which the clocks of running work go by (workclock.ts)
+      now: Date.now(),
       // a goal's versions, and "Save version" (groupversions.ts)
       ...(groupVersions() ? { groupVersions: true } : {}),
       // Slack, on or off for the server (slack.ts)
@@ -1543,7 +1546,6 @@ export function buildApi(app: App): Hono<Env> {
   registerArchive(api, app, isAdmin);
   registerBoard(api, app);
   registerNewTask(api, app); // a task a person adds from the Board, and the form's choices (newtask.ts)
-  registerPlanGroupNamings(api, app); // naming a plan group a person's message started (plangroupnaming.ts)
   registerPlanRenames(api, app); // renaming a plan or a plan group (planrenames.ts)
   registerTaskSettings(api, app, { isAdmin, seesChat });
   registerTaskRules(api, app, { isAdmin, seesChat });
@@ -1552,6 +1554,7 @@ export function buildApi(app: App): Hono<Env> {
   registerTaskStatusBy(api, app); // before the PATCH /api/tasks/:id route: records who set a status
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)
   registerAgentVoicePeople(api, app, { seesChat }); // stop or background a helper on a status message (agentvoice.ts)
+  registerUndoBring(api, app, { seesChat }); // take out again an agent that another one brought (bringagent.ts)
   registerMessageButtonPress(api, app, { seesChat }); // press a button under an agent's message (messagebuttons.ts)
   registerGroupVersions(api, app, { seesChat }); // a goal's versions, and "Save version" (groupversions.ts)
   registerModelMetrics(api); // how each model performed, from the model gateway's summaries (modelmetrics.ts)
@@ -2588,6 +2591,7 @@ export function buildApi(app: App): Hono<Env> {
     const type = b.type === "agent" ? "agent" : "user";
     const mid = type === "agent" ? svc.agent(String(b.id))?.id : userById(String(b.id))?.id;
     if (!mid) throw bad("not found");
+    if (type === "agent") tookOut(db, chat.id, mid, u.id, !!b.remove); // no agent brings it back (bringagent.ts)
     if (b.remove) svc.removeMember(chat.id, type, mid);
     else {
       svc.addMember(chat.id, type, mid);
@@ -2602,7 +2606,9 @@ export function buildApi(app: App): Hono<Env> {
     const before = c.req.query("before") ? Number(c.req.query("before")) : undefined;
     const raw = svc.messagesWithReactions(chat.id, u.id, before, Math.min(Number(c.req.query("limit") ?? 100), 200));
     const messages = RANK[u.role] >= RANK.admin ? raw : raw.filter((m) => !m.meta?.ownerOnly);
-    return c.json({ messages });
+    // the work that goes on shows last in the chat, however long ago it began (workclock.ts)
+    const work = before === undefined ? openStatuses(db, chat.id).filter((x) => !messages.some((m) => m.id === x)).map((x) => svc.message(x)!) : [];
+    return c.json({ messages, ...(work.length ? { work } : {}) });
   });
   api.post("/api/chats/:id/files", async (c) => {
     const u = c.get("user");

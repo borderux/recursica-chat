@@ -16,11 +16,11 @@ import { setSlack } from "./slack.ts";
 import { SearchScreen } from "./screens/Search.tsx";
 import { MetricsScreen } from "./screens/Metrics.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
-import { PlanGroupNaming } from "./ui/plangroupnaming.tsx";
 import { NeedsRedirect, TasksRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
+import { setServerTime } from "./workclock.ts";
 import { setGroupVersions } from "./groupversions.ts";
 import { AppLinks, setAppLinks } from "./ui/applinks.tsx";
 import { PhoneBack, PhoneMore } from "./ui/phonenav.tsx";
@@ -39,6 +39,8 @@ interface Boot {
   agentDirectMessages?: boolean;
   /** the agents a service drives speak as themselves (server/src/agentvoice.ts) */
   agentVoice?: boolean;
+  /** the server's time (server/src/workclock.ts) */
+  now?: number;
   /** a plan group's versions, and "Save version" (server/src/groupversions.ts) */
   groupVersions?: boolean;
   /** Slack, on or off for the server (server/src/slack.ts) */
@@ -62,6 +64,7 @@ export function App() {
         setErr("");
         setAgentDirectMessages(b.agentDirectMessages);
         setAgentVoice(b.agentVoice);
+        setServerTime(b.now);
         setGroupVersions(b.groupVersions);
         setSlack(b.slack);
         setAppLinks(b.appLinks);
@@ -229,7 +232,6 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
       </RailFrame>
       {children}
       <Reconnecting />
-      <PlanGroupNaming />
       {lowCredits && !noteHidden && (
         <div className="credit-note" role="status">
           <span>{lowCredits.empty ? "AI credits are used up." : `AI credits are running low: ${Math.round(lowCredits.usedPct)}% used.`}</span>

@@ -69,8 +69,8 @@ test("titles take the name a person saves, later plans take it too, a rename fol
     const other = await review("POST", `/api/service/chats/${chat.id}/plans`, { agent: "reviewer", title: "Review of Week page", steps: ["Review Week page"], planGroup: { key: "design:week-page" } });
     assert.equal(other.status, 201, JSON.stringify(other.json));
 
-    // the person edits the suggestion before saving: the titles take the name saved, the plan card's steps too
-    const named = await a.post(`/api/plan-groups/${gid}/naming`, { name: "Acme week" });
+    // the person renames it: the titles take the new name, the plan card's steps too
+    const named = await a.patch(`/api/plan-groups/${gid}`, { name: "Acme week" });
     assert.equal(named.status, 200, JSON.stringify(named.json));
     assert.equal(card(p1).body, "Brief: Acme week");
     assert.deepEqual(titles(p1), ["Write the brief of Acme week", "Check the sources", "Approve the brief of Acme week"]);
@@ -84,7 +84,7 @@ test("titles take the name a person saves, later plans take it too, a rename fol
     const p2 = second.json.plan.id;
     assert.equal(second.json.plan.title, "Map: Acme week");
     assert.deepEqual(second.json.tasks.map((t: any) => t.title), ["Map the screens of Acme week"], "the answer has the titles as posted");
-    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM plan_group_namings").get() as any).n, 1, "no second question");
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM plan_group_namings").get() as any).n, 1, "one start for the group");
 
     // someone changes one card's title and the plan's title by hand: those stay theirs
     const mine = (db.prepare("SELECT id FROM tasks WHERE plan_id = ? AND title = ?").get(p1, "Approve the brief of Acme week") as any).id;
@@ -111,7 +111,7 @@ test("titles take the name a person saves, later plans take it too, a rename fol
   }
 });
 
-test("keeping the suggestion changes nothing, and a plan put in a group afterwards takes its name", async () => {
+test("a group's first name changes nothing, and a plan put in a group afterwards takes its name", async () => {
   const h = await startApp();
   try {
     const owner = await setupOwner(h);
@@ -131,7 +131,6 @@ test("keeping the suggestion changes nothing, and a plan put in a group afterwar
     const first = await call("POST", `/api/service/chats/${chat.id}/plans`, { agent: "designer", title: "Sign-up study", steps: ["Read Sign-up study's notes"], planGroup: group });
     assert.equal(first.status, 201, JSON.stringify(first.json));
     const gid = first.json.planGroup.id;
-    assert.equal((await a.post(`/api/plan-groups/${gid}/naming`, { keep: true })).status, 200);
     assert.deepEqual(titles(first.json.plan.id), ["Read Sign-up study's notes"]);
 
     // posted with no group, then put in it with the old name: it takes the group's

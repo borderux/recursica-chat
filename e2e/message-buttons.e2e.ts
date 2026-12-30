@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The buttons under an agent's message, in the browser: under the answer, one line after a press, live for
+// The buttons under an agent's message, in the browser: under the answer, the person's own message after a press, live for
 // everyone, nothing on the Board, and gone when the service takes them away. And "Save version" above the
 // message box, with the goal's versions in a task's window (groupversions.ts). Generic names only.
 // Run: npm run build && node --test e2e/message-buttons.e2e.ts
@@ -43,16 +43,18 @@ after(async () => {
 });
 const say = async (words: string, buttons: unknown) => (await service("POST", `/api/service/chats/${chat}/agent-messages`, { agent: "designer", text: words, buttons })).messageId as string;
 
-test("a button under the answer: one press, one line, the same after a reload, and no task", async () => {
+test("a button under the answer: one press, the person's own message, the same after a reload, and no task", async () => {
   const id = await say("The file has two parts.", [{ value: "save", label: "Save it" }]);
   const at = `[data-msg-id="${id}"]`;
   await page.waitForSelector(`${at} button[data-press="save"]`, { timeout: 10_000 });
   assert.equal(await text(`${at} [data-message-buttons]`), "Save it");
   await page.click(`${at} button[data-press="save"]`);
-  await page.waitForSelector(`${at} [data-button-pressed]`, { timeout: 10_000 });
+  const mine = `.m.me [data-answers="${id}"]`;
+  await page.waitForSelector(mine, { timeout: 10_000 });
   await page.reload({ waitUntil: "networkidle0" });
-  await page.waitForSelector(`${at} [data-button-pressed]`, { timeout: 10_000 });
-  assert.equal(await text(`${at} [data-button-pressed]`), "Save it, chosen by Person A");
+  await page.waitForSelector(mine, { timeout: 10_000 });
+  assert.equal(await text(mine), "Save it");
+  assert.equal(await page.$(`${at} [data-button-pressed]`), null, "said once");
   assert.equal(await page.$(`${at} button[data-press]`), null);
   assert.match(await text(at), /The file has two parts\./);
   await page.goto(`${h.url}/board?chat=${chat}`, { waitUntil: "networkidle0" });

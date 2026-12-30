@@ -25,8 +25,6 @@ export type BusEvent =
   | { type: "person"; userId: string; deactivated?: boolean; left?: boolean }
   // a plan joined a plan group, or the group changed, as seen from the plan's chat (plangroups.ts)
   | { type: "plan_group"; chatId: string; groupId: string }
-  // a person is asked to name a plan group, or answered: to that person only (plangroupnaming.ts)
-  | { type: "plan_group_naming"; userId: string; naming: unknown }
   // an earlier message that named a person who wasn't in its chat, now that they are: to that person only (notinchat.ts)
   | { type: "mention"; chatId: string; userId: string; message: unknown }
   | { type: "task_deleted"; chatId: string; taskId: string }

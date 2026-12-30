@@ -4,12 +4,14 @@
 // through the task's own route, so the chat and the card hold one answer: the first one counts, both
 // show it, and the task leaves Needs you at once. A choice that waits for a note opens the note box; an
 // open question gets the Answer box while its task needs its person. What shows is chatquestion.ts's.
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { api, type Agent, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
 import { mergeComment, useTaskComments } from "./taskcomments.tsx";
 import { QuestionCard } from "./questioncard.tsx";
+import { ChangePick } from "./questionpick.tsx";
+import { AnswersInChat, AskedBubble } from "./answersinchat.tsx";
 import { AnswerBox, NoteBox } from "./answerboxes.tsx";
 import { boardUrl, NO_FILTERS } from "../board.ts";
 import { chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
@@ -49,7 +51,22 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows }: { q: Chat
   const view = chatQuestionView(q, list, status);
   const href = boardUrl({ ...NO_FILTERS, allDone: false }, q.taskId);
   const merge = (x: Parameters<typeof mergeComment>[1]) => setList((l) => mergeComment(l ?? [], x));
+  const answers = useContext(AnswersInChat);
   const asked = view.kind === "question" || view.kind === "note" ? view.q : undefined;
+  // answered, and the person's own bubble has the answer: what was asked stays, and no card
+  if (view.kind === "question" && view.q.answer && answers.has(view.q.id))
+    return (
+      <>
+        {!onlyAsks(said, view.q) && bubble}
+        {rows}
+        <AskedBubble q={view.q} said={!onlyAsks(said, view.q) && said.includes(view.q.title || view.q.body)} />
+        {view.q.pick && (
+          <div className="cq">
+            <ChangePick q={view.q} onAnswered={merge} reload={() => void load()} />
+          </div>
+        )}
+      </>
+    );
   return (
     <>
     {!(asked && onlyAsks(said, asked)) && bubble}

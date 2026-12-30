@@ -89,7 +89,7 @@ export function PeopleScreen() {
                   </div>
                   <PersonRoles u={u} />
                 </div>
-                {u.deactivated && <span className="status waiting">Deactivated</span>}
+                {u.deactivated && <span className="status">Deactivated</span>}
                 <PersonRolesButton u={u} label={who(u.id)} />
                 {isAdmin && u.role !== "owner" && u.id !== me.id && (
                   <button className="btn sm soft" onClick={() => setActive(u.id, !!u.deactivated)} aria-label={`${u.deactivated ? "Reactivate" : "Deactivate"} ${who(u.id)}`}>

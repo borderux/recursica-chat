@@ -79,6 +79,7 @@
 // again: `pick` (questionpick.ts). Small menus on the card, a choice's `menu` and `now`: questionmenus.ts.
 // A question its agent closes because nobody answered in time, `closed`: questionclosed.ts.
 // A choice that opens a list or a text field on the card, `list`, `field` and `said`: choiceinputs.ts.
+import { questionInChat, sayAnswer } from "./answerbubble.ts";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -447,7 +448,7 @@ export function announce(app: App, taskId: string, ...commentIds: string[]): Tas
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
@@ -479,7 +480,11 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   if (choices && !holdForQuestion(app, taskId) && task.planId) app.svc.refreshPlanCard(task.planId);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
-  if (noteFor) moveOnAnswer(app, taskId, noteFor, at);
+  if (noteFor) {
+    moveOnAnswer(app, taskId, noteFor, at);
+    const asked = (app.db.prepare("SELECT answer_to FROM task_comments WHERE id = ?").get(noteFor) as any)?.answer_to;
+    if (!card.told && asked && questionInChat(app, task.chatId, taskId, asked)) sayAnswer(app, task.chatId, author.id, body, { taskId, commentId: asked });
+  }
   return announce(app, taskId, cid);
 }
 
@@ -571,11 +576,17 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
       throw e;
     }
   }
+  // the answer as the person's own message in the chat, where the question is (answerbubble.ts)
+  if (questionInChat(app, app.svc.task(taskId).chatId, taskId, questionId)) {
+    const names = files?.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
+    const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : label;
+    sayAnswer(app, app.svc.task(taskId).chatId, userId, note === undefined ? said : `${said}\n${note}`, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
+  }
   // nothing else waits on the task: it leaves Needs you at once, unless the choice waits for a note (taskanswered.ts) or the next question of its series comes (questionseries.ts)
   // a changed answer moves nothing: the task didn't wait for it
   if (!prior && !("note" in picked && picked.note) && !moreToCome(q.series, picked) && openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, cid, at);
   // the note goes out before the answer, so no page asks for it in between; it still stands after the answer
-  if (note !== undefined) addComment(app, taskId, { type: "user", id: userId }, note, at + 1);
+  if (note !== undefined) addComment(app, taskId, { type: "user", id: userId }, note, at + 1, undefined, undefined, { told: true });
   return announce(app, taskId, cid, questionId);
 }
 

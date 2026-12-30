@@ -130,7 +130,7 @@ test("features, and the agent's own message: shown as the agent, waking no one",
   const h = await startApp();
   try {
     const s = await seed(h);
-    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, statusAnswers: true, messageButtons: true, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true });
+    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, statusAnswers: true, messageButtons: true, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, workClock: true, wholeStop: true, bringAgents: [] });
     assert.equal((await s.a.c.get("/api/state")).json.agentVoice, true);
 
     const before = { deliveries: count(h, "deliveries"), requests: count(h, "service_requests") };
@@ -214,7 +214,9 @@ test("a status message ends as the agent's answer: one message, its text, waking
     assert.equal(ended.status, 200, JSON.stringify(ended.json));
     const stored = (await s.a.c.get(`/api/chats/${s.chat.id}/messages`)).json.messages.find((m: any) => m.id === withRows);
     assert.deepEqual([stored.kind, stored.body], ["text", "I drafted the page.\n\nThe report is on its card."]);
-    assert.deepEqual(stored.meta, {
+    const { clock, startedAt, ...meta } = stored.meta;
+    assert.deepEqual([clock.since, startedAt > 0], [null, true], "its clock stands (test/work-clock.test.ts)");
+    assert.deepEqual(meta, {
       line: "I drafted the page.",
       helpers: [
         { id: "helper-a", name: "Summary", line: "All sections", state: "done", taskId: task.id, url: "https://example.com/acme/report" },
@@ -287,7 +289,9 @@ test("a status message: posted as the agent, changed in place, only by its servi
     const mid = r.json.messageId;
     const msg = (await s.a.c.get(`/api/chats/${s.chat.id}/messages`)).json.messages.find((m: any) => m.id === mid);
     assert.deepEqual([msg.kind, msg.authorType, msg.authorId, msg.body], ["status", "agent", s.designer.id, "I'm reading section 3 of 10"]);
-    assert.deepEqual(msg.meta, {
+    const { clock, ...meta } = msg.meta;
+    assert.equal(clock.since, null, "its card isn't worked on yet");
+    assert.deepEqual(meta, {
       line: "I'm reading section 3 of 10",
       helpers: [
         { id: "helper-a", name: "Summary", line: "Reading section 3", state: "running", taskId: task.id },
@@ -452,7 +456,7 @@ test("off: features says so, every other route answers 404, the state says false
     const h = await startApp();
     try {
       const s = await seed(h);
-      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, statusAnswers: false, messageButtons: false, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true });
+      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, statusAnswers: false, messageButtons: false, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, workClock: true, wholeStop: true, bringAgents: [] });
       assert.equal((await s.a.c.get("/api/state")).json.agentVoice, false);
       const before = count(h, "messages");
       for (const [method, path, body] of [

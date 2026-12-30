@@ -31,12 +31,14 @@
 //   choiceRoles is always true: a button of a question may be for some work roles only (choiceroles.ts).
 //   messageButtons is on exactly when agent voice is: an agent's message may carry one or two buttons
 //   (`buttons` and `workRoles` on the two routes below that post the agent's text; messagebuttons.ts).
+//   workClock is always true: tasks and status messages have a clock, and the service gives signs of life (workclock.ts).
+//   bringAgents: the keys of the agents its agents may bring into a chat (bringagent.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
 //   text message by the agent (markdown), 1 to 20000 characters after trimming. It is stored and shown
 //   only: it wakes no one, starts no turn and delivers nothing, like the plan route (serviceplans.ts).
 //   question { taskId, commentId? }: the question it asked on a task in that chat, which people answer
 //   in the chat as on the card (chatquestions.ts); anything else there is 400.
-// - POST /api/service/chats/:id/status { agent, line, helpers?, planId? } → 201 { messageId }. A message
+// - POST /api/service/chats/:id/status { agent, line, helpers?, planId?, waiting? } → 201 { messageId }. A message
 //   by the agent, kind `status`, body = its line, meta { line, helpers, planId?, done: false }: one line
 //   per piece of work that changes in place, with the helpers working on it listed under it.
 //     line: 1 to 200 characters. helpers: 0 to 20 of { id, name, line, state, taskId?, url? }: id 1 to 64
@@ -44,8 +46,9 @@
 //     waiting, done, failed or stopped; taskId a task in that chat; url an https address of at most 2000
 //     characters, what the helper produced (the web app links the row to it). planId: a plan with tasks
 //     in that chat. Whitespace runs become one space and ends are trimmed; anything else is 400, nothing
-//     is cut. Other fields on a helper are dropped.
-// - PATCH /api/service/status/:messageId { line?, helpers?, done? } → 200 with the status body. Only the
+//     is cut. Other fields on a helper are dropped. waiting: true while the agent waits for a person, which
+//     stops the message's clock (workclock.ts).
+// - PATCH /api/service/status/:messageId { line?, helpers?, done?, waiting? } → 200 with the status body. Only the
 //   service that posted it, in a chat it still sees (404 otherwise); any other message, a person's, an
 //   agent's text or another service's status, is 404 too. A status message that is done takes no more
 //   change (409): done is final. helpers replaces the list
@@ -83,6 +86,12 @@
 //   person's own PATCH /api/tasks/:id { status: "cancelled" } through the API, so the task rules and
 //   taskstatusby.ts's statusBy apply as if the person had cancelled it. Sends `message_updated`.
 //
+// - POST /api/status/:messageId/stop → 200 the status body: one stop for the whole work. A message posted with
+//   wholeStop: true gets `stop` { by, byId, at }, by the person's handle and id, in its status body, and the
+//   service hears { type: "status_stop", messageId, chatId, by, byId, at } on its socket; no task or row
+//   changes. Any other message: "stop", as above, for each row that runs, or the first that waits when none
+//   does. 409 when it's done, or nothing is left to stop. A second press changes nothing.
+//
 // The server reads requests and nothing more: what a stop or a background means for the helper is the
 // service's to do. Storage: two tables of its own, agent_status (who posted each status message) and
 // agent_status_requests (the people's requests, by message and helper id).
@@ -96,10 +105,13 @@ import type { ServiceScope } from "./serviceplans.ts";
 import { id } from "./crypto.ts";
 import { handlesIn, mentions } from "./services.ts";
 import { keepMentions } from "./agentkeys.ts";
+import { personHandle } from "./profile.ts";
 import { chatQuestion } from "./chatquestions.ts";
 import { parseButtons } from "./messagebuttons.ts";
+import { mayBring } from "./bringagent.ts";
 import { trainingChoice } from "./trainingchoice.ts";
 import { groupVersions } from "./groupversions.ts";
+import { clocked, openStatuses, settle, silenced, type Sync, type WorkClock } from "./workclock.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
 export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -259,7 +271,7 @@ function requestsOf(db: DB, mid: string): Map<string, HelperRequest> {
 }
 
 /** The status body routes answer with, from the message as stored. */
-function statusBody(app: App, mid: string): { messageId: string; line: string; done: boolean; helpers: Helper[] } {
+function statusBody(app: App, mid: string): { messageId: string; line: string; done: boolean; helpers: Helper[]; stop?: object } {
   const m = app.svc.message(mid)!;
   const helpers: Helper[] = (m.meta.helpers ?? []).map((h: Helper) => {
     const out: Helper = { id: h.id, name: h.name, line: h.line, state: h.state };
@@ -268,7 +280,7 @@ function statusBody(app: App, mid: string): { messageId: string; line: string; d
     if (h.request) out.request = h.request;
     return out;
   });
-  return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers };
+  return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers, ...(m.meta.stop ? { stop: m.meta.stop } : {}) };
 }
 
 /** The agents a message's new text names, kept with it (agentkeys.ts). */
@@ -277,19 +289,66 @@ const mentionsNow = (app: App, mid: string, m: { body: string; meta: Record<stri
   return { mentioned: handles.length ? keepMentions(app.db, mid, handles) : undefined };
 };
 
-/** Writes a status message's line, helpers (with their kept requests) and done, and sends message_updated if anything changed. */
-function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean }): void {
-  const m = app.svc.message(mid);
-  if (!m) return;
+/** A status message's meta with its clocks as they are now (workclock.ts). */
+const withClocks = (app: App, meta: Record<string, any>, before: Record<string, any>, o: Sync): Record<string, any> => clocked(meta, before, (tid) => app.svc.task(tid), o.at, o.heard);
+
+/** Works a status message's clocks out anew (workclock.ts), and sends message_updated if anything changed. */
+export const syncStatus = (app: App, mid: string, o: Sync): void => writeStatus(app, mid, {}, o);
+
+/**
+ * A person's answer moved an agent's task on: its work in the chat that stood still, waiting for them, says so no
+ * more, whatever its line is, until the agent sends its next one (web/src/agentvoice.ts statusView).
+ */
+export function answeredIn(app: App, chatId: string, agentId: string): void {
+  for (const id of openStatuses(app.db, chatId)) {
+    const m = app.svc.message(id)!;
+    const { clock, parked, waiting } = m.meta;
+    if (m.authorId === agentId && !parked && !clock.silent && (waiting === true || !clock.since)) writeStatus(app, id, { waiting: false, answered: true });
+  }
+}
+
+/**
+ * Writes a status message's line, helpers (with their kept requests), done and waiting, and sends
+ * message_updated if anything changed. Its clocks go with it, and once it's done it stays where the chat ends now.
+ */
+function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean; answered?: boolean }, o: Sync = { at: now(), heard: true }): void {
+  let m = app.svc.message(mid);
+  if (!m || (m.kind as string) !== "status") return;
   const requests = requestsOf(app.db, mid);
   const helpers = (patch.helpers ?? m.meta.helpers ?? []).map((h: Helper) => {
     const { request: _drop, ...rest } = h;
     const request = requests.get(h.id);
     return request ? { ...rest, request } : rest;
   });
-  const meta = { ...m.meta, line: patch.line ?? m.meta.line, helpers, done: patch.done ?? m.meta.done === true };
+  let meta: Record<string, any> = { ...m.meta, line: patch.line ?? m.meta.line, helpers, done: patch.done ?? m.meta.done === true };
+  if (patch.waiting !== undefined) meta.waiting = patch.waiting;
+  if (patch.answered) meta.answered = true;
+  else if (patch.line !== undefined || meta.done) delete meta.answered;
+  meta = withClocks(app, meta, m.meta, o);
+  if (o.silentAt !== undefined) {
+    const quiet = (c?: WorkClock) => (c?.since ? silenced(c, o.silentAt!) : c);
+    meta.clock = quiet(meta.clock);
+    meta.helpers = meta.helpers.map((h: any) => (h.taskId || !h.clock ? h : { ...h, clock: quiet(h.clock) }));
+  }
+  if (meta.parked && !meta.clock.silent && !meta.done) {
+    // its agent is back after the work counted as stopped: what stood there stays, and the message goes on from here
+    const { parked: _p, ...stopped } = m.meta;
+    app.svc.insertMessage({ chatId: m.chatId, authorType: m.authorType, authorId: m.authorId, kind: m.kind, body: m.body, meta: { ...stopped, done: true } });
+    const copy = app.db.prepare("SELECT id FROM messages WHERE chat_id = ? ORDER BY ts DESC LIMIT 1").get(m.chatId) as { id: string };
+    const { ts } = settle(app.db, m, o.at);
+    app.db.prepare("UPDATE messages SET ts = ? WHERE id = ?").run(m.ts, copy.id);
+    app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: app.svc.message(copy.id)! });
+    delete meta.parked;
+    m = { ...m, ts };
+  }
   const body = meta.line;
-  if (body === m.body && JSON.stringify(meta) === JSON.stringify(m.meta)) return;
+  if (body === m.body && JSON.stringify(meta) === JSON.stringify(m.meta) && !o.park) return;
+  if (o.park || (meta.done && !m.meta.done && !m.meta.parked)) {
+    if (o.park) meta.parked = true;
+    const { ts, startedAt } = settle(app.db, m, o.at);
+    m = { ...m, ts };
+    meta.startedAt = startedAt;
+  }
   app.db.prepare("UPDATE messages SET body = ?, meta = ? WHERE id = ?").run(body, JSON.stringify(meta), mid);
   app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, body, meta, ...mentionsNow(app, mid, { body, meta }) } });
 }
@@ -302,7 +361,7 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
  * task rides it as on an agent message (chatquestions.ts).
  */
 function endAsAnswer(app: App, mid: string, line: string, text: string, helpers: Helper[], question?: unknown, buttons?: unknown): void {
-  const m = app.svc.message(mid);
+  let m = app.svc.message(mid);
   if (!m) return;
   const requests = requestsOf(app.db, mid);
   const rows = helpers.map((h: Helper) => {
@@ -310,13 +369,22 @@ function endAsAnswer(app: App, mid: string, line: string, text: string, helpers:
     const request = requests.get(h.id);
     return request ? { ...rest, request } : rest;
   });
-  const meta: Record<string, unknown> = { line, helpers: rows, done: true, answer: true };
+  const at = now();
+  const { ts, startedAt } = settle(app.db, m, at);
+  const meta: Record<string, unknown> = { ...withClocks(app, { line, helpers: rows, done: true }, m.meta, { at }), answer: true, startedAt };
+  m = { ...m, ts };
   if (m.meta.planId) meta.planId = m.meta.planId;
   if (question) meta.question = question;
   if (buttons) meta.buttons = buttons;
   app.db.prepare("UPDATE messages SET kind = 'text', body = ?, meta = ? WHERE id = ?").run(text, JSON.stringify(meta), mid);
   app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta, ...mentionsNow(app, mid, { body: text, meta }) } });
 }
+
+/** A status message's `waiting` from a request: true or false, or left out. */
+const parseWaiting = (v: unknown): boolean | undefined => {
+  if (v !== undefined && typeof v !== "boolean") throw new Refusal(400, "waiting is true or false");
+  return v;
+};
 
 const json = async (c: any): Promise<any> => {
   try {
@@ -351,7 +419,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, workClock: true, wholeStop: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -431,12 +499,15 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         const helpers = parseHelpers(b.helpers);
         if ("error" in helpers) throw new Refusal(400, helpers.error);
         checkTasks(chat.id, helpers);
-        const meta: Record<string, unknown> = { line, helpers, done: false };
+        const waiting = parseWaiting(b.waiting);
+        if (b.wholeStop !== undefined && typeof b.wholeStop !== "boolean") throw new Refusal(400, "wholeStop is true or false");
+        let meta: Record<string, any> = { line, helpers, done: false, ...(waiting === undefined ? {} : { waiting }), ...(b.wholeStop ? { wholeStop: true } : {}) };
         if (b.planId !== undefined && b.planId !== null) {
           const known = typeof b.planId === "string" && b.planId && db.prepare("SELECT 1 FROM tasks WHERE plan_id = ? AND chat_id = ? LIMIT 1").get(b.planId, chat.id);
           if (!known) throw new Refusal(400, "planId isn't a plan in this chat");
           meta.planId = b.planId;
         }
+        meta = withClocks(app, meta, {}, { at: now() });
         const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "status" as any, body: line, meta });
         db.prepare("INSERT INTO agent_status(message_id, service_id, agent_id, chat_id, created_at) VALUES(?,?,?,?,?)").run(m.id, s.id, agent.id, chat.id, now());
         return c.json({ messageId: m.id }, 201);
@@ -454,7 +525,8 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
     scope.handled(voiced(async (c) => {
       const r = ownStatus(c);
       const b = await json(c);
-      const patch: { line?: string; helpers?: Helper[]; done?: boolean } = {};
+      const patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean } = {};
+      patch.waiting = parseWaiting(b.waiting);
       if (b.line !== undefined) {
         const line = parseText(b.line, "line", 1, MAX_LINE);
         if (typeof line !== "string") throw new Refusal(400, line.error);
@@ -542,6 +614,40 @@ export function registerAgentVoicePeople(api: Hono<any>, app: App, can: { seesCh
             "ON CONFLICT(message_id, helper_id) DO UPDATE SET request = excluded.request, by_id = excluded.by_id, at = excluded.at",
         ).run(m.id, helper.id, request, u.id, now());
         writeStatus(app, m.id, {});
+      }
+      return c.json(statusBody(app, m.id));
+    }),
+  );
+  api.post(
+    "/api/status/:messageId/stop",
+    voiced(async (c) => {
+      const u = c.get("user");
+      const r = db.prepare("SELECT * FROM agent_status WHERE message_id = ?").get(c.req.param("messageId")) as any;
+      const m = r ? svc.message(r.message_id) : undefined;
+      if (!r || !m || !can.seesChat(u, r.chat_id)) throw new Refusal(404, "no such status message");
+      if (!svc.isMember(r.chat_id, "user", u.id)) throw new Refusal(403, "Only people in this chat can stop this work.");
+      if (m.meta.done === true) throw new Refusal(409, "This work has ended already.");
+      if (m.meta.wholeStop === true) {
+        if (!m.meta.stop) {
+          const stop = { by: personHandle(db as any, u.id) ?? "", byId: u.id, at: now() };
+          svc.updateMessageMeta(m.id, { stop });
+          app.driven.statusStopped(r.service_id, { messageId: m.id, chatId: r.chat_id, ...stop });
+        }
+        return c.json(statusBody(app, m.id));
+      }
+      const open = ((m.meta.helpers ?? []) as Helper[]).filter((h) => !helperFinished(h.state) && h.request !== "stop");
+      const running = open.filter((h) => h.state === "running");
+      const list = running.length ? running : open.slice(0, 1);
+      if (!list.length) throw new Refusal(409, "Nothing is running that can be stopped here.");
+      const headers = new Headers({ "content-type": "application/json" });
+      for (const n of ["cookie", "authorization", "origin"]) {
+        const v = c.req.header(n);
+        if (v) headers.set(n, v);
+      }
+      for (const h of list) {
+        const res = await api.request(`/api/status/${m.id}/helpers/${encodeURIComponent(h.id)}`, { method: "POST", headers, body: JSON.stringify({ action: "stop" }) }, c.env);
+        // one that ended meanwhile needs no stop
+        if (res.status !== 200 && res.status !== 409) return c.json({ error: ((await res.json().catch(() => ({}))) as any)?.error ?? "it couldn't be stopped" }, res.status as any);
       }
       return c.json(statusBody(app, m.id));
     }),

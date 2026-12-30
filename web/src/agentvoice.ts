@@ -17,6 +17,7 @@
 // With it off, or on an older server that doesn't say, every one of them shows as before.
 
 import { boardUrl, NO_FILTERS } from "./board.ts";
+import { withoutMinutes, type WorkClock } from "./workclock.ts";
 
 export type HelperState = "running" | "waiting" | "done" | "failed" | "stopped";
 export interface StatusHelper {
@@ -27,6 +28,8 @@ export interface StatusHelper {
   taskId?: string;
   url?: string;
   request?: "stop" | "background";
+  /** How long it has worked (server/src/workclock.ts). */
+  clock?: WorkClock;
 }
 
 let voice = true;
@@ -48,9 +51,9 @@ export const quietLine = (m: { kind: string; meta: Record<string, any> }, on = v
 export function statusView(meta: Record<string, any> | undefined): { line: string; done: boolean; rows: StatusHelper[] } {
   const helpers: StatusHelper[] = Array.isArray(meta?.helpers) ? meta!.helpers : [];
   return {
-    line: String(meta?.line ?? ""),
+    line: meta?.answered === true ? GOES_ON : withoutMinutes(String(meta?.line ?? "")),
     done: meta?.done === true,
-    rows: helpers,
+    rows: helpers.map((h) => (h.line ? { ...h, line: withoutMinutes(h.line) } : h)),
   };
 }
 
@@ -100,8 +103,12 @@ export function linkParts(text: string): { text: string; url?: string }[] {
 }
 
 /** The word for a helper's state in its row. */
-export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request">): string =>
-  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? "working" : h.state;
+export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request" | "clock">): string =>
+  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? (pausedRow(h) ? "paused" : "working") : h.state === "waiting" ? "next" : h.state;
+/** A step that began and doesn't run now, such as while its agent waits for an answer. */
+export const pausedRow = (h: Pick<StatusHelper, "state" | "clock">): boolean => h.state === "running" && !!h.clock && h.clock.since === null;
+/** In place of the line of an agent that waited, from a person's answer until its next line (server/src/agentvoice.ts answeredIn). */
+export const GOES_ON = "Going on after the answer.";
 
 /** A status message that ended as the agent's answer: an agent's text message that keeps its status (server/src/agentvoice.ts). */
 export const answered = (m: { kind: string; meta?: Record<string, any> }): boolean => m.kind === "text" && m.meta?.answer === true;

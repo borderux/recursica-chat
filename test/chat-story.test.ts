@@ -69,12 +69,15 @@ test("a chat's status messages, oldest first, with their current rows; nothing e
     assert.equal(r.json.more, false);
     assert.deepEqual(
       r.json.messages.map((m: any) => m.id),
-      [first, second, third],
-      "only the status messages, in the order they were posted",
+      [second, third, first],
+      "only the status messages, where they stand in the chat: one that's done, where it ended",
     );
-    const m0 = r.json.messages[0];
+    const m0 = r.json.messages[2];
     assert.deepEqual([m0.kind, m0.authorType, m0.authorId, m0.chatId, m0.body], ["status", "agent", s.designer.id, s.chat.id, "I drafted the landing page"]);
-    assert.deepEqual(m0.meta, { line: "I drafted the landing page", helpers: [{ id: "draft", name: "Draft", line: "All sections", state: "done" }], done: true });
+    const { clock, startedAt, ...meta } = m0.meta;
+    assert.deepEqual([clock.since, startedAt > 0], [null, true]);
+    delete meta.helpers[0].clock;
+    assert.deepEqual(meta, { line: "I drafted the landing page", helpers: [{ id: "draft", name: "Draft", line: "All sections", state: "done" }], done: true });
     const all = JSON.stringify(r.json);
     for (const hidden of ["Review of example-app queued.", "@reviewer please check the draft", "Quiet line", "Here is the outline.", "Thanks, keep going"]) assert.ok(!all.includes(hidden), hidden);
   } finally {

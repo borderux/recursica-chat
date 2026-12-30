@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The clock of an agent's work (server/src/workclock.ts), and where its work stands in the chat: it counts
+// only while the agent works, survives a repeat and a restart, ends when nothing is heard from the agent's
+// program, and never ends because a step takes long. Generic names only.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import WebSocket from "ws";
+import { startApp, setupOwner, mockAgent, Client, waitFor, type Harness } from "./helpers.ts";
+import { serviceCommand } from "../server/src/serviceaccounts.ts";
+import { PARK_MS, SILENT_MS, turned } from "../server/src/workclock.ts";
+import { clockText, serverNow, setServerTime, withoutMinutes, workedFor } from "../web/src/workclock.ts";
+import { inOrder, withMessage } from "../web/src/worklast.ts";
+import { agentNow } from "../web/src/agentsnow.ts";
+import { GOES_ON, helperStateLabel, setAgentVoice, statusView } from "../web/src/agentvoice.ts";
+
+const MIN = 60_000;
+
+async function seed(h: Harness) {
+  const owner = await setupOwner(h);
+  const designer = await mockAgent(owner, "designer");
+  const writer = await mockAgent(owner, "writer");
+  const { db, svc } = h.app;
+  const start = (name: string, agent: string) => {
+    serviceCommand(db, "service-create", [name]);
+    serviceCommand(db, "service-drive", [name, agent]);
+    return serviceCommand(db, "service-token", [name]).stdout ?? "";
+  };
+  const token = start("example-design", "designer");
+  const other = start("example-writing", "writer");
+  const caller = (t: string) => async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(h.url + path, { method, headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  const chat = (await owner.post("/api/chats", { name: "acme page", agents: [designer.id, writer.id] })).json.chat.id as string;
+  const me = (await owner.get("/api/me")).json.user.id as string;
+  const task = (title = "Design pages", who = designer.id) => svc.createTask({ chatId: chat, title, assigneeType: "agent", assigneeId: who, createdBy: who }).id as string;
+  return { owner, me, designer, writer, chat, task, service: caller(token), writing: caller(other), token, clocks: h.app.driven.clocks };
+}
+const shown = async (c: Client, chat: string) => (await c.get(`/api/chats/${chat}/messages`)).json.messages as any[];
+
+test("a clock turns on once, and off with the time it had", () => {
+  const on = turned(undefined, true, 1000);
+  assert.deepEqual(on, { worked: 0, since: 1000 });
+  assert.equal(turned(on, true, 5000), on, "the same again changes nothing");
+  assert.deepEqual(turned(on, false, 4000), { worked: 3000, since: null });
+  assert.deepEqual(turned({ worked: 3000, since: null }, true, 9000), { worked: 3000, since: 9000 });
+});
+
+test("a task's clock: working runs, waiting pauses, done ends it, and a repeat never starts it anew", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { db, svc } = h.app;
+    const t = s.task();
+    const set = (status: string) => s.service("PATCH", `/api/service/tasks/${t}`, { status });
+    const back = (ms: number) => db.prepare("UPDATE work_clock SET since = since - ? WHERE task_id = ?").run(ms, t);
+    assert.equal(svc.task(t).work, undefined, "nothing before it begins");
+    await set("working");
+    back(5 * MIN);
+    const since = svc.task(t).work.since;
+    await set("working");
+    await s.service("PATCH", `/api/service/tasks/${t}`, { progress: "Page 2" });
+    assert.equal(svc.task(t).work.since, since);
+    for (const pause of ["needs_you", "todo"]) {
+      await set(pause);
+      assert.equal(svc.task(t).work.since, null, pause);
+      assert.equal(svc.task(t).work.silent, undefined);
+      await set("working");
+    }
+    back(MIN);
+    await set("done");
+    const total = svc.task(t).work;
+    assert.equal(Math.round(total.worked / MIN), 6);
+    assert.equal(total.since, null);
+    await set("working");
+    assert.equal(svc.task(t).work.worked, 0, "worked on again after it was done: a new time");
+    // a person's own task has none
+    const mine = svc.createTask({ chatId: s.chat, title: "Mine", assigneeType: "user", assigneeId: s.me, createdBy: s.me }).id;
+    svc.updateTask(mine, { status: "working" });
+    assert.equal(svc.task(mine).work, undefined);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a long step is never silent; a lost sign isn't either; a program that's gone is, and comes back to the same bubble within 10 minutes, or to a new one", async () => {
+  for (const away of [1, 9, 11, 0]) {
+    const h = await startApp();
+    try {
+      const s = await seed(h);
+      const { svc, db } = h.app;
+      const t = s.task();
+      await s.service("PATCH", `/api/service/tasks/${t}`, { status: "working" });
+      const id = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm designing the pages.", helpers: [{ id: "pages", name: "Design pages", line: "", state: "running", taskId: t }] })).json.messageId;
+      const service = (db.prepare("SELECT service_id FROM service_agents WHERE agent_id = ?").get(s.designer.id) as any).service_id;
+      let at = Date.now();
+      s.clocks.alive(service, [t, id], at);
+      // 20 minutes with signs and no other news
+      for (let k = 0; k < 60; k++) s.clocks.alive(service, [t, id], (at += 20_000));
+      assert.ok(svc.task(t).work.since, "20 minutes in one step");
+      assert.ok(svc.message(id)!.meta.clock.since);
+      // two signs lost
+      s.clocks.look(at + 50_000);
+      s.clocks.alive(service, [t, id], (at += 59_000));
+      assert.ok(svc.task(t).work.since);
+      // gone
+      const last = at;
+      s.clocks.look(last + SILENT_MS + 1000);
+      const quiet = svc.task(t).work;
+      assert.equal(quiet.since, null);
+      assert.equal(quiet.silent, last, "it stands at the last sign");
+      assert.equal(svc.message(id)!.meta.clock.silent, last);
+      assert.equal(svc.message(id)!.meta.parked, undefined);
+      const hello = svc.insertMessage({ chatId: s.chat, authorType: "user", authorId: s.me, kind: "text", body: "Are you there?", meta: {} });
+      if (away) s.clocks.look(last + Math.min(away, 10) * MIN);
+      if (!away || away > 10) s.clocks.look(last + PARK_MS + 1);
+      const m = svc.message(id)!;
+      assert.equal(!!m.meta.parked, !away || away > 10);
+      if (m.meta.parked) assert.ok(m.ts > hello.ts, "it stands where the chat ended when it stopped");
+      if (!away) continue;
+      s.clocks.alive(service, [t, id], last + away * MIN + 2000);
+      const again = svc.message(id)!;
+      assert.ok(again.meta.clock.since, `on again after ${away} minutes`);
+      assert.equal(again.meta.clock.silent, undefined);
+      assert.equal(again.meta.parked, undefined);
+      assert.ok(svc.task(t).work.worked >= quiet.worked, "with the time counted so far");
+      const works = svc.messages(s.chat).filter((x: any) => x.kind === "status");
+      assert.equal(works.length, away > 10 ? 2 : 1, `${away} minutes`);
+      if (away > 10) {
+        assert.equal(works[0].ts, m.ts, "the old one kept its place");
+        assert.equal(works[0].meta.done, true);
+        assert.equal(works[1].id, id, "and the work goes on at the end");
+        assert.equal((await s.service("PATCH", `/api/service/status/${id}`, { done: true })).status, 200, "under the id its service knows");
+      }
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test("a step missing from the signs is silent alone; an older service is heard by its socket; a restart of the server silences nobody", async () => {
+  const h = await startApp();
+  let ws: WebSocket | undefined;
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const [lost, kept, theirs] = [s.task("Lost"), s.task("Kept"), s.task("Theirs", s.writer.id)];
+    for (const t of [lost, kept]) await s.service("PATCH", `/api/service/tasks/${t}`, { status: "working" });
+    await s.writing("PATCH", `/api/service/tasks/${theirs}`, { status: "working" });
+    // no sign and no socket since the start: a minute's time first
+    s.clocks.look(Date.now() + SILENT_MS / 2);
+    for (const t of [lost, kept, theirs]) assert.ok(svc.task(t).work.since);
+    ws = new WebSocket(h.url.replace("http", "ws") + "/ws/service", { headers: { authorization: `Bearer ${s.token}` } });
+    await new Promise((r, j) => (ws!.on("open", r), ws!.on("error", j)));
+    s.clocks.look(Date.now() + 5 * MIN);
+    assert.ok(svc.task(lost).work.since, "its socket is open");
+    assert.ok(svc.task(theirs).work.silent, "nobody is there for this one");
+    // the service signs, for one of its two tasks, and for one that isn't its own
+    assert.deepEqual(await s.service("POST", "/api/service/alive", { tasks: [kept, theirs], statuses: [] }), { status: 200, json: { ok: true } });
+    s.clocks.look(Date.now() + SILENT_MS - 5000);
+    assert.ok(svc.task(lost).work.since);
+    const service = (h.app.db.prepare("SELECT service_id FROM service_agents WHERE agent_id = ?").get(s.designer.id) as any).service_id;
+    s.clocks.alive(service, [kept], Date.now() + SILENT_MS + 5000);
+    assert.ok(svc.task(lost).work.silent, "the lost step");
+    assert.ok(svc.task(kept).work.since, "the other one goes on");
+    assert.ok(svc.task(theirs).work.silent);
+    for (const bad of [null, { tasks: "x" }, { statuses: [1] }]) assert.equal((await s.service("POST", "/api/service/alive", bad)).status, 400);
+    // out of the chat: not heard
+    svc.removeMember(s.chat, "agent", s.designer.id);
+    s.clocks.look();
+    assert.ok(svc.task(kept).work.silent);
+  } finally {
+    ws?.terminate();
+    await h.close();
+  }
+});
+
+test("a message's own clock: rows without a card, waiting for a person, and the end, which keeps its place for everybody", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const post = async (body: object) => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", ...body })).json.messageId as string;
+    const say = (body: string) => svc.insertMessage({ chatId: s.chat, authorType: "user", authorId: s.me, kind: "text", body, meta: {} });
+    const id = await post({ line: "I'm reading the files.", helpers: [{ id: "a", name: "First", line: "", state: "running" }, { id: "b", name: "Second", line: "", state: "waiting" }] });
+    const clock = () => svc.message(id)!.meta;
+    assert.ok(clock().clock.since && clock().helpers[0].clock.since);
+    assert.equal(clock().helpers[1].clock, undefined);
+    const since = clock().helpers[0].clock.since;
+    await s.service("PATCH", `/api/service/status/${id}`, { line: "Still reading.", helpers: [{ id: "a", name: "First", line: "Page 3", state: "running" }] });
+    assert.equal(clock().helpers[0].clock.since, since, "a new line doesn't start it anew");
+    await s.service("PATCH", `/api/service/status/${id}`, { waiting: true });
+    assert.equal(clock().clock.since, null);
+    assert.equal((await s.service("PATCH", `/api/service/status/${id}`, { waiting: "yes" })).status, 400);
+    await s.service("PATCH", `/api/service/status/${id}`, { waiting: false });
+    assert.ok(clock().clock.since);
+    const during = say("One more thing");
+    assert.ok(svc.message(id)!.ts < during.ts);
+    // work older than the page of messages comes along
+    assert.deepEqual((await s.owner.get(`/api/chats/${s.chat}/messages?limit=1`)).json.work.map((m: any) => m.id), [id]);
+    await s.service("PATCH", `/api/service/status/${id}`, { helpers: [{ id: "a", name: "First", line: "", state: "done" }], done: true });
+    const end = svc.message(id)!;
+    assert.ok(end.ts > during.ts, "it stands where the chat ended");
+    assert.ok(end.meta.startedAt < during.ts);
+    assert.equal(end.meta.clock.since, null);
+    assert.equal(end.meta.helpers[0].clock.since, null);
+    say("Thanks");
+    assert.deepEqual((await shown(s.owner, s.chat)).map((m) => m.body).slice(-3), ["One more thing", "Still reading.", "Thanks"]);
+    // an answer in place of the line stands at the end too
+    const answer = await post({ line: "I'm counting." });
+    say("Hurry");
+    await s.service("PATCH", `/api/service/status/${answer}`, { agent: "designer", text: "There are three." });
+    assert.equal((await shown(s.owner, s.chat)).at(-1).body, "There are three.");
+  } finally {
+    await h.close();
+  }
+});
+
+test("one stop for the whole work: told to a service that takes it, else today's stop for each running step", async () => {
+  const h = await startApp();
+  let ws: WebSocket | undefined;
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const got: any[] = [];
+    ws = new WebSocket(h.url.replace("http", "ws") + "/ws/service", { headers: { authorization: `Bearer ${s.token}` } });
+    ws.on("message", (d) => got.push(JSON.parse(String(d))));
+    await new Promise((r, j) => (ws!.on("open", r), ws!.on("error", j)));
+    const [a, b, c] = [s.task("A"), s.task("B"), s.task("C")];
+    for (const t of [a, b]) svc.updateTask(t, { status: "working" });
+    const rows = [
+      { id: "a", name: "A", line: "", state: "running", taskId: a },
+      { id: "b", name: "B", line: "", state: "running", taskId: b },
+      { id: "c", name: "C", line: "", state: "waiting", taskId: c },
+    ];
+    const post = async (more: object) => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Working.", helpers: rows, ...more })).json.messageId as string;
+    const whole = await post({ wholeStop: true });
+    assert.equal((await s.owner.post(`/api/status/${whole}/stop`, {})).status, 200);
+    assert.equal((await s.owner.post(`/api/status/${whole}/stop`, {})).status, 200, "a second press changes nothing");
+    await waitFor(() => got.some((e) => e.type === "status_stop"), "the service hears of it");
+    const stops = got.filter((e) => e.type === "status_stop");
+    assert.equal(stops.length, 1);
+    assert.equal(stops[0].messageId, whole);
+    assert.equal(stops[0].byId, s.me);
+    assert.equal((await s.service("GET", `/api/service/status/${whole}`)).json.stop.byId, s.me);
+    assert.deepEqual([a, b, c].map((t) => svc.task(t).status), ["working", "working", "todo"], "nothing is canceled for it");
+    const each = await post({});
+    assert.equal((await s.owner.post(`/api/status/${each}/stop`, {})).status, 200);
+    assert.deepEqual([a, b, c].map((t) => svc.task(t).status), ["cancelled", "cancelled", "todo"]);
+    const outsider = await s.owner.post("/api/users", { email: "person-b@example.com", name: "Person B", password: "example-password-1", role: "member" });
+    assert.equal(outsider.status, 200);
+    const pb = new Client(h.url);
+    await pb.post("/api/login", { email: "person-b@example.com", password: "example-password-1" });
+    assert.equal((await pb.post(`/api/status/${whole}/stop`, {})).status, 404);
+    await s.service("PATCH", `/api/service/status/${whole}`, { done: true });
+    assert.equal((await s.owner.post(`/api/status/${whole}/stop`, {})).status, 409);
+  } finally {
+    ws?.terminate();
+    await h.close();
+  }
+});
+
+test("a person's answer with a button is their own message, and no service reads it as one", async () => {
+  const h = await startApp();
+  let ws: WebSocket | undefined;
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const got: any[] = [];
+    ws = new WebSocket(h.url.replace("http", "ws") + "/ws/service", { headers: { authorization: `Bearer ${s.token}` } });
+    ws.on("message", (d) => got.push(JSON.parse(String(d))));
+    await new Promise((r, j) => (ws!.on("open", r), ws!.on("error", j)));
+    const t = s.task("Wireframe layout");
+    const ask = async (title: string, more: object = {}) => (await s.service("POST", `/api/service/tasks/${t}/comments`, { body: title, title, choices: [{ value: "yes", label: "Looks right" }, { value: "change", label: "Change it", note: true }], ...more })).json.comment.id as string;
+    const carry = (commentId: string, text: string) => s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text, question: { taskId: t, commentId } });
+    const answer = (q: string, body: object) => s.owner.post(`/api/tasks/${t}/comments/${q}/answer`, body);
+    const mine = async () => (await shown(s.owner, s.chat)).filter((m) => m.authorType === "user");
+    const q1 = await ask("Is the menu on the left right?");
+    await carry(q1, "Is the menu on the left right?");
+    assert.equal((await answer(q1, { choice: "yes" })).status, 201);
+    const [one] = await mine();
+    assert.equal(one.body, "Looks right");
+    assert.equal(one.authorId, s.me);
+    assert.deepEqual(one.meta.answers, { taskId: t, commentId: q1 });
+    // with words, together or after
+    const q2 = await ask("And the list?");
+    await carry(q2, "And the list?");
+    await answer(q2, { choice: "change", note: "Shorter rows" });
+    assert.equal((await mine())[1].body, "Change it\nShorter rows");
+    const q3 = await ask("And the form?", { ownAnswer: true });
+    await carry(q3, "And the form?");
+    await answer(q3, { text: "One column, please" });
+    assert.equal((await mine())[2].body, "One column, please");
+    const q4 = await ask("And the colors?");
+    await carry(q4, "And the colors?");
+    await answer(q4, { choice: "change" });
+    await s.owner.post(`/api/tasks/${t}/comments`, { body: "Calmer" });
+    await s.owner.post(`/api/tasks/${t}/comments`, { body: "Only a comment" });
+    assert.deepEqual((await mine()).slice(3).map((m) => m.body), ["Change it", "Calmer"]);
+    // a question no message carries: no bubble without what it answers
+    await answer(await ask("Only on the Board?"), { choice: "yes" });
+    assert.equal((await mine()).length, 5);
+    // a button under a message
+    const page = (await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "The page is ready.", buttons: [{ value: "undo", label: "Undo" }] })).json.messageId;
+    assert.equal((await s.owner.post(`/api/messages/${page}/press`, { value: "undo" })).status, 200);
+    assert.deepEqual((await mine()).at(-1).meta.answers, { messageId: page });
+    await waitFor(() => got.some((e) => e.type === "button_pressed"), "the press");
+    assert.ok(got.some((e) => e.type === "task_comment" && e.comment?.answerTo === q1), "the service has each answer at once");
+    assert.ok(!got.some((e) => e.type === "message" && e.message.authorType === "user"), "and never as a message");
+    assert.ok(!(await s.service("GET", `/api/service/chats/${s.chat}/messages`)).json.messages.some((m: any) => m.authorType === "user"));
+    assert.equal((h.app.db.prepare("SELECT COUNT(*) AS n FROM service_requests").get() as any).n, 0, "it starts nothing");
+    assert.ok(svc.task(t));
+  } finally {
+    ws?.terminate();
+    await h.close();
+  }
+});
+
+test("after a person's answer nothing says any more that it waits for one: its steps say so in gray, and its line goes until the agent's next", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const [t, later] = [s.task("Wireframe layout"), s.task("Design pages")];
+    svc.updateTask(t, { status: "working" });
+    const helpers = [{ id: "a", name: "Wireframe layout", line: "", state: "running", taskId: t }, { id: "b", name: "Design pages", line: "", state: "waiting", taskId: later }];
+    const id = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm drawing the layout.", helpers })).json.messageId;
+    const view = () => statusView(svc.message(id)!.meta);
+    const states = () => view().rows.map(helperStateLabel);
+    assert.deepEqual(states(), ["working", "next"]);
+    const ask = async () => (await s.service("POST", `/api/service/tasks/${t}/comments`, { body: "Is it right?", title: "Is it right?", choices: [{ value: "yes", label: "Looks right" }, { value: "no", label: "No" }] })).json.comment.id;
+    const [q1, q2] = [await ask(), await ask()];
+    await s.service("PATCH", `/api/service/status/${id}`, { line: "I'm waiting for an answer on the card.", waiting: true });
+    assert.deepEqual(states(), ["paused", "next"]);
+    await s.owner.post(`/api/tasks/${t}/comments/${q1}/answer`, { choice: "yes" });
+    assert.match(view().line, /waiting for an answer/, "another question is open");
+    await s.owner.post(`/api/tasks/${t}/comments/${q2}/answer`, { choice: "yes" });
+    assert.equal(view().line, GOES_ON);
+    assert.ok(svc.message(id)!.meta.clock.since, "and its clock runs");
+    assert.deepEqual(states(), ["working", "next"]);
+    await s.service("PATCH", `/api/service/status/${id}`, { line: "I'm designing the pages." });
+    assert.equal(view().line, "I'm designing the pages.");
+  } finally {
+    await h.close();
+  }
+});
+
+test("the browser's clock: seconds, minutes and hours, by the server's time", () => {
+  assert.deepEqual([0, 7_900, 75_000, 1_214_000, 3_760_000].map(clockText), ["0:00", "0:07", "1:15", "20:14", "1:02:40"]);
+  assert.equal(clockText(-5), "0:00");
+  setServerTime(1_000_000, 400_000);
+  assert.equal(serverNow(400_500), 1_000_500);
+  setServerTime(undefined);
+  assert.equal(workedFor({ worked: 5000, since: 10_000 }, 12_000), 7000);
+  assert.equal(workedFor({ worked: 5000, since: null }, 99_000), 5000);
+  assert.equal(withoutMinutes("Writing the summary, 3 minutes so far"), "Writing the summary");
+  assert.equal(withoutMinutes("Page 2 of 3"), "Page 2 of 3");
+});
+
+test("the chat's order: running work last, two in the order they began, a waiting question after them, ended work in its place", () => {
+  setAgentVoice(true);
+  const text = (id: string, ts: number, meta: object = {}, who = "a1") => ({ id, ts, kind: "text" as const, authorType: "agent" as const, authorId: who, meta });
+  const work = (id: string, ts: number, meta: object = {}, who = "a1") => ({ ...text(id, ts, { clock: { worked: 0, since: 1 }, ...meta }, who), kind: "status" as any });
+  const card = (id: string, over: object = {}) => ({ id, status: "needs_you" as const, archivedAt: null, stopped: null, openQuestion: { id: "q1", roles: [] }, ...over });
+  const ids = (l: any[], t: any[] = []) => inOrder(l, t).list.map((m) => m.id);
+  const list = [work("w1", 1), text("m1", 2), work("w2", 3, {}, "a2"), text("m2", 4)];
+  assert.deepEqual(ids(list), ["m1", "m2", "w1", "w2"]);
+  assert.deepEqual(ids([...list, work("old", 5, { done: true }), work("gone", 6, { parked: true }), work("before", 7, { clock: undefined })]), ["m1", "m2", "old", "gone", "before", "w1", "w2"]);
+  const asked = [...list, text("ask", 5, { question: { taskId: "t1", commentId: "q1", title: "" } }), text("m3", 6)];
+  assert.deepEqual(ids(asked, [card("t1")]), ["m1", "m2", "m3", "w1", "w2", "ask"]);
+  assert.deepEqual(ids(asked, [card("t1", { status: "working" })]), ["m1", "m2", "ask", "m3", "w1", "w2"], "answered: back in its place, and the work is last again");
+  assert.deepEqual(withMessage([text("x", 1), text("y", 2)], text("x", 3)).map((m) => m.id), ["y", "x"]);
+});
+
+test("the line at the top says what the work bubble says", () => {
+  setAgentVoice(true);
+  const running = { worked: 0, since: 5 };
+  const m = (meta: object) => ({ id: "w", ts: 1, kind: "status" as any, authorId: "a1", meta });
+  const row = { id: "r", name: "Map user flows", line: "", state: "running", clock: running };
+  assert.deepEqual(agentNow("a1", [m({ line: "I'm on it.", helpers: [row], clock: { worked: 9, since: 1 } })], [], false), { kind: "working", on: "Map user flows", clock: running });
+  assert.deepEqual(agentNow("a1", [], [], true), { kind: "working", on: "" });
+  assert.equal(agentNow("a2", [m({ line: "x", clock: running })], [], false), undefined);
+  const quiet = { worked: 9, since: null, silent: 7 };
+  assert.deepEqual(agentNow("a1", [m({ line: "x", clock: quiet })], [], false), { kind: "silent", on: "", clock: quiet });
+  assert.equal(agentNow("a1", [m({ line: "x", clock: { worked: 9, since: null } })], [], false), undefined, "it waits for a person");
+  assert.equal(agentNow("a1", [], [{ title: "Design pages", assigneeType: "agent", assigneeId: "a1", status: "working", work: running }], false)?.on, "Design pages");
+});

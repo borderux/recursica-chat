@@ -11,6 +11,7 @@ import { useStore } from "../store.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { agentRunNote, personMoves } from "../taskrules.ts";
 import { WithTimes } from "./localtime.tsx";
+import { Silent, WorkClock } from "./workclock.tsx";
 import { AgentAv, Icon, UserAv, WorkingMark } from "./ui.tsx";
 import "../plancard.css";
 
@@ -63,7 +64,7 @@ function Step({ t, chatId }: { t: Task; chatId: string }) {
       )}
       <span className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>
         {t.title}
-        {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>}
+        {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>} <WorkClock c={t.work} /> {t.work?.silent && <Silent at={t.work.silent} />}
       </span>
       <span className="who">
         {t.status === "needs_you" && <Icon n="lock" size="sm" className="muted" />}

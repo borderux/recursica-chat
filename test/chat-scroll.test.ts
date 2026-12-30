@@ -201,7 +201,7 @@ test("loading earlier messages or a jump to a message stops the pinning and drop
 test("the chat screen uses the scroll keeper and marks its message rows", () => {
   const chats = src("screens/Chats.tsx");
   assert.match(chats, /useChatScroll\(chatId, threadRef\)/);
-  assert.match(chats, /useLayoutEffect\(settle, \[msgs, typing\]\)/);
+  assert.match(chats, /useLayoutEffect\(settle, \[order, typing\]\)/);
   assert.match(chats, /onScroll=\{onScroll\}/);
   assert.match(chats, /<div data-msg-id=\{m\.id\} className=\{"m"/, "chat bubbles carry their message id");
   assert.doesNotMatch(chats, /stick\.current = true/, "a reload doesn't pull a reader who scrolled up to the bottom");

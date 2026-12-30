@@ -64,6 +64,18 @@ jobs:
       - run: node --test --test-concurrency=1 e2e/message-buttons.e2e.ts
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - run: node --test --test-concurrency=1 e2e/work-in-one-place.e2e.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          WORK_PNGS: ${{ runner.temp }}/work
+      # an agent's work in the chat, step by step, with made-up words, to look at
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: work
+          path: ${{ runner.temp }}/work
+          if-no-files-found: warn
+          retention-days: 7
       - run: node --test --test-concurrency=1 e2e/choice-inputs.e2e.ts
         env:
           CHROME_PATH: /usr/bin/google-chrome

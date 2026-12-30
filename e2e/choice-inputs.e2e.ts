@@ -20,7 +20,8 @@ const LIST = ASK.choices.find((c: any) => c.list);
 const FIELD = ASK.choices.find((c: any) => c.field);
 const PLAIN = ASK.choices.find((c: any) => !c.list && !c.field);
 const WHO = "Person A";
-const line = (c: any, label: string) => `${c.said.replace("{answer}", label)}, chosen by ${WHO}`;
+/** What the person's own message says after a list or a field. */
+const line = (c: any, label: string) => `${c.label}: ${label}`;
 
 let h: Harness, browser: Browser, page: Page, owner: Client, agent = "";
 let service: (method: string, path: string, body: unknown) => Promise<any>;
@@ -91,7 +92,8 @@ async function shot(name: string) {
   });
   shots.push([name, (await page.screenshot({ clip, encoding: "base64" })) as string]);
 }
-const answered = (card: string, text: string) => waitFor(async () => (await inner(card).catch(() => "")) === text, text, 10_000, 100);
+/** Answered: the card is gone, and the person's own message says this. */
+const answered = (card: string, text: string) => waitFor(async () => (await page.$(card)) === null && (await page.$$eval(".m.me [data-answers]", (l) => (l.at(-1) as HTMLElement | undefined)?.innerText ?? "").then(flat)) === text, text, 10_000, 100);
 /** Buttons and fields that stick out of the card, or whose words don't fit. */
 const spills = (card: string) => page.$eval(card, (c) => [...c.querySelectorAll<HTMLElement>("button,input,.q-more-list")].filter((e) => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1 || (e.tagName === "BUTTON" && (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight))).map((e) => e.outerHTML.slice(0, 80)));
 
@@ -103,7 +105,7 @@ test("the card: the question once, its buttons in one row, nothing beside them; 
   assert.deepEqual(await spills(card), []);
   await shot("The question");
   await page.click(button(card, PLAIN));
-  await answered(card, `${PLAIN.label}, chosen by ${WHO}`);
+  await answered(card, PLAIN.label);
   await shot(`After "${PLAIN.label}"`);
 });
 
@@ -122,7 +124,6 @@ test("the list: opens on the card, says what's missing, and the line names what 
   await page.click(`${card} form button`);
   await answered(card, line(LIST, item.label));
   await page.reload({ waitUntil: "networkidle0" });
-  await page.waitForSelector(`${card} .q-chosen`);
   await answered(card, line(LIST, item.label));
   await shot(`After "${LIST.list.button}"`);
 });
@@ -254,9 +255,9 @@ test("the line afterwards: another one takes its place on the open page, with th
   const q = await page.$eval(card, (e) => (e as HTMLElement).dataset.openQuestion);
   const later = (body: unknown) => service("PATCH", `/api/service/tasks/${task}/comments/${q}`, body);
   await later({ said: "Not kept in {answer}", why: "The folder can't be reached" });
-  await answered(card, `Not kept in ${item.label}, chosen by ${WHO} The folder can't be reached.`);
+  await waitFor(async () => (await inner(".asked-why").catch(() => "")) === `Not kept in ${item.label}. The folder can't be reached.`, "what came out instead", 10_000, 100);
   await later({ said: "Kept in {answer}" });
-  await answered(card, `Kept in ${item.label}, chosen by ${WHO}`);
+  await waitFor(async () => (await page.$(".asked-why")) === null, "nothing more to say", 10_000, 100);
   await page.goto(windowAt, { waitUntil: "networkidle0" });
   await waitFor(async () => flat(await page.$eval("body", (e) => (e as HTMLElement).innerText)).includes(`Kept in ${item.label}`), "in the task's window", 10_000, 100);
 });
@@ -274,9 +275,9 @@ test("a list to pick several from: its button says what it does, and a choice be
   assert.deepEqual(await page.$$eval(`${card} .q-pick-f button`, (l) => l.map((b) => [(b as HTMLElement).innerText.trim(), (b as HTMLButtonElement).disabled])), [["Use them", true], ["Use no project", false]]);
   assert.deepEqual(await spills(card), []);
   await page.click(button(card, { value: "without" }));
-  await answered(card, `Use no project, chosen by ${WHO}`);
+  await answered(card, "Use no project");
   card = await open();
   for (const x of several.choices.slice(0, 2)) await page.click(`${card} .q-pick-row[data-choice="${x.value}"]`);
   await page.click(`${card} .q-pick-f .primary`);
-  await answered(card, `${several.choices[0].label} and ${several.choices[1].label}, chosen by ${WHO}`);
+  await answered(card, `${several.choices[0].label} and ${several.choices[1].label}`);
 });

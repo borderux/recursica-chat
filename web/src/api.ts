@@ -3,6 +3,7 @@
 import type { ChoiceField, ChoiceList } from "./choiceinputs.ts";
 import type { MissingAgent } from "./missingagent.ts";
 
+import type { WorkClock } from "./workclock.ts";
 export class ApiError extends Error {
   status: number;
   data: any;
@@ -575,6 +576,8 @@ export interface Task {
   archivedAt?: number | null;
   /** A short line set while the task runs, such as "Step 17 of 43" (server/src/taskprogress.ts). */
   progress?: string;
+  /** How long its agent has worked on it (server/src/workclock.ts). */
+  work?: WorkClock;
   /** Each declared setting's choice, defaults filled in, and the latest move to a cloud model (server/src/tasksettings.ts). */
   settings?: Record<string, string>;
   cloud?: { since: number; reason: string; text: string } | null;
@@ -913,18 +916,6 @@ export type BusEvent =
   | { type: "agent_renamed"; agentId: string; name: string; handle: string }
   | { type: "person"; userId: string; deactivated?: boolean; left?: boolean }
   | { type: "plan_group"; chatId: string; groupId: string }
-  | { type: "plan_group_naming"; userId: string; naming: PlanGroupNaming }
   // an earlier message that named this person before they were in its chat (server/src/notinchat.ts)
   | { type: "mention"; chatId: string; userId: string; message: Message };
 
-/** A person asked to name a plan group their message started (server/src/plangroupnaming.ts). */
-export interface PlanGroupNaming {
-  groupId: string;
-  name: string;
-  suggested: string;
-  messageId: string;
-  chatId: string;
-  excerpt: string;
-  createdAt: number;
-  state: "pending" | "answered";
-}

@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The clock of an agent's work (ui/workclock.tsx). Its digits keep their width, so nothing moves each second. */
+.work-clock { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.work-clock.runs { color: var(--working); font-weight: 600; }
+.work-silent { color: var(--blocked); font-size: 13px; font-weight: 500; }
