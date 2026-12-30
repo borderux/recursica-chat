@@ -12,7 +12,7 @@
 // Routes for a service (serviceaccounts.ts's checks, and drivenagents.ts's scope: the chat is one the
 // service's agents are in, else 404; the agent one it drives, else 403, and in that chat, else 409):
 //
-// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, missingAgents, fileAnswers, trainingChoice, typing, removeFiles, questionSeries, questionPictures, questionPick, questionMenus }. Answers whether
+// - GET /api/service/features → { agentVoice, quietLines, chatQuestions, questionCards, stoppedCards, missingAgents, fileAnswers, trainingChoice, typing, removeFiles, questionSeries, questionPictures, questionPick, questionMenus, questionClosing }. Answers whether
 //   the switch is on or off; quietLines (the quiet note and the hand-off route below) and chatQuestions
 //   (an agent message's question, below) are on exactly when agent voice is, and so is statusAnswers
 //   (a status message that ends as the agent's answer, below). questionCards is always
@@ -27,6 +27,7 @@
 //   time, and may carry a picture with a spot marked (questionseries.ts).
 //   questionMenus is always true: a question's choices may sit in small menus, and its picture may leave
 //   the spot out (questionmenus.ts).
+//   questionClosing is always true: the service may close its own question nobody answered (questionclosed.ts).
 //   messageButtons is on exactly when agent voice is: an agent's message may carry one or two buttons
 //   (`buttons` and `workRoles` on the two routes below that post the agent's text; messagebuttons.ts).
 // - POST /api/service/chats/:id/agent-messages { agent, text, question? } → 201 { messageId }. An ordinary
@@ -349,7 +350,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

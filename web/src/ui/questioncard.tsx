@@ -25,6 +25,8 @@
 // - a question whose choices sit in small menus (server/src/questionmenus.ts): the menus, then the other
 //   choices as buttons (ui/questionmenus.tsx);
 // - the picture it is about, with the spot marked (ui/questionpicture.tsx).
+// - a question nobody answered in time (server/src/questionclosed.ts): one line in the chat says so and what the
+//   agent took; the window keeps the choices, without a button (ui/questionclosed.tsx).
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
 // first one counts, and both show it. Once answered, the whole card in the chat is one short line that
 // opens the window: "Use the light one, chosen by Person A". The window says what was chosen, who chose it
@@ -57,6 +59,8 @@ import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
 import { QuestionMenus } from "./questionmenus.tsx";
 import { hasMenus } from "../questionmenus.ts";
+import { ClosedQuestion } from "./questionclosed.tsx";
+import { closedLead } from "../questionclosed.ts";
 import { ChangePick, PickForm } from "./questionpick.tsx";
 import { earlierAnswers } from "../questionpick.ts";
 import { nextWords, seriesWords } from "../questionseries.ts";
@@ -143,10 +147,14 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   /** A choice's button: it answers at once, turns the text field to a choice that waits for words, or opens what the choice asks for. */
   const waits = (c?: (typeof choices)[number]) => !!c?.note || asksMore(c);
   const take = (choice: string) => (waits(choices.find((c) => c.value === choice)) ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
-  const live = !ans && can && !closed;
-  const over = !ans && closed;
+  // its agent closed it because nobody answered in time
+  const lapsed = !ans && !!q.closed;
+  const live = !ans && can && !closed && !lapsed;
+  const over = !ans && closed && !lapsed;
   const who = whoMayAnswer(q.workRoles);
   const inWindow = shown.length > 0;
+  // one line in the chat: answered, or closed by its agent
+  const short = !!ans || (lapsed && !inWindow);
   // the window's title already says it: said once
   const heading = questionHeading(q);
   const said = !!heading && shown.includes(heading);
@@ -162,20 +170,21 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
-    <section ref={card} className={ans || over ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
-      {!ans && step && <div className="q-step" data-question-step={step}>{step}</div>}
-      {!ans && !said && <div className="q-title">{wholeTitle(q) || `${name} needs input`}</div>}
-      {!ans && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
-      {!ans && q.picture && <QuestionPicture picture={q.picture} />}
-      {q.link && (!ans || inWindow) && (
+    <section ref={card} className={ans || over || lapsed ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans || lapsed ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
+      {!short && step && <div className="q-step" data-question-step={step}>{step}</div>}
+      {!short && !said && <div className="q-title">{wholeTitle(q) || (lapsed ? `${name} asked` : `${name} needs input`)}</div>}
+      {!short && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
+      {!short && q.picture && <QuestionPicture picture={q.picture} />}
+      {q.link && (!short || inWindow) && (
         <a className="btn sm q-look" href={q.link.url} target="_blank" rel="noopener noreferrer nofollow" data-question-link>
           {q.link.label}
           <Icon n="arrow" size="sm" />
         </a>
       )}
       {over && <p className="small muted q-closed" data-question-closed>This question is closed. Nobody answered it.</p>}
-      {!ans && !over && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
-      {ans || over ? null : q.pick ? (
+      {!ans && !over && !lapsed && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
+      {lapsed && <ClosedQuestion q={q} short={!inWindow} />}
+      {ans || over || lapsed ? null : q.pick ? (
         live ? (
           <PickForm q={q} trains={trains} onAnswered={onAnswered} reload={reload} />
         ) : (
@@ -246,7 +255,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           }}
         />
       )}
-      {!over && (!ans || inWindow) && <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />}
+      {!over && !lapsed && (!ans || inWindow) && <TrainingChoice view={trainingView(q, live, trains)} busy={busy} onChange={setTrains} />}
       {/* the answer in one short line, in the place a screen reader already listens to: it says it too */}
       <div className={ans ? "q-said" : "q-live"} data-answered-by={ans ? ans.choice : undefined} aria-live="polite">
         {ans && !inWindow ? (
@@ -262,13 +271,13 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       </div>
       {ans && q.pick && <ChangePick q={q} onAnswered={onAnswered} reload={reload} />}
       {next && !closed && <p className="small q-next" role="status">{next}</p>}
-      {refused && !ans && (
+      {refused && !ans && !lapsed && (
         <div className="small wr-refused" role="alert">
           {refused}
         </div>
       )}
       {/* what the agent's team reads (scores, ids): folded away, as plain text, never needed to answer */}
-      {q.details && (!ans || inWindow) && (
+      {q.details && (!short || inWindow) && (
         <details className="q-details" data-question-details>
           <summary className="small">Details</summary>
           <div className="small q-details-text">{q.details}</div>
@@ -298,6 +307,10 @@ export function QuestionRecord({ list, onAnswered, reload, closed = false }: { c
                   Before: {a.body}, <LocalTime ms={a.createdAt} iso={new Date(a.createdAt).toISOString()} kind="time" />, by {answerer(a.author)}.
                 </div>
               ))}
+            </li>
+          ) : q.closed ? (
+            <li key={q.id} data-record={q.id}>
+              {closedLead(q)}, <LocalTime ms={q.closed.at} iso={new Date(q.closed.at).toISOString()} kind="time" />.
             </li>
           ) : (
             <li key={q.id} data-record={q.id}>

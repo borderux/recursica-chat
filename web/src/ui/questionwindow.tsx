@@ -17,13 +17,14 @@ export function QuestionWindow({ t, view, heading, name, comments, files }: { t:
   const q = view === "loading" ? undefined : view.q;
   const note = view !== "loading" && view.note;
   const merge = (x: TaskComment) => comments.setList((l) => mergeComment(l ?? [], x));
-  const waits = q ? !q.answer || note : t.status === "needs_you";
+  const lapsed = !!q?.closed; // its agent went on without an answer (questionclosed.ts)
+  const waits = q ? (!q.answer && !lapsed) || note : t.status === "needs_you";
   const closed = waits && isClosed(t.status);
   return (
     <>
       <div className="bt-status" data-question-window={q?.id ?? ""}>
-        <span className="bt-state" data-status={closed ? t.status : waits ? "needs_you" : "answered"}>
-          {closed ? "Closed" : waits ? NEEDS : "Answered"}
+        <span className="bt-state" data-status={closed || lapsed ? t.status : waits ? "needs_you" : "answered"}>
+          {closed || lapsed ? "Closed" : waits ? NEEDS : "Answered"}
         </span>
         {waits && !closed && <WhoAnswers roles={q?.workRoles ?? t.openQuestion?.roles ?? []} />}
       </div>

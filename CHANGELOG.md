@@ -26,6 +26,7 @@ All notable changes to CircleChat are listed here. The format follows [Keep a Ch
 - **A list or a name right on the question's card.** A choice that needs one more thing, such as which project, opens a list or a short field under the buttons, and the line afterwards says it: "Added to Week plan, chosen by Person A". A question without words beside its buttons shows them in one row. Once the agent has done it, or couldn't, it can put the true line there, with the reason.
 - **Buttons under an agent's message.** An agent can offer one or two things to do with its answer, such as "Save it", without asking a question. After a press, one line says what was chosen and by whom.
 - **A question answered from a dropdown**: one choice or more at once, choices that can't be picked with the reason, and an answer people can change later, the earlier ones kept. The list's button can say what it does, and a choice such as "Use no project" can stand beside it.
+- **A question nobody answers can be closed** by the program that asked it: its card shows what was taken and that nobody answered, never a person's name. An approval always waits for a person.
 
 - **Leave a group:** in the group's details.
 - **You, in Settings:** change your own name, and sign out all your other devices.
