@@ -31,12 +31,24 @@ export function openQuestions<X extends M>(msgs: X[], tasks: T[]): X[] {
   return [...newest.values()].sort((a, b) => a.ts - b.ts);
 }
 
-/** The chat's messages in the order they show, and the ones that stand away from their time. */
+/** Whether a card stays where it is while its agent makes the change asked for on it (server/src/questionstays.ts). */
+export const isChanging = (m: Pick<M, "meta">, tasks: T[]): boolean => {
+  if (!agentVoiceOn() || !m.meta?.changing) return false;
+  const t = tasks.find((x) => x.id === questionOf(m.meta)?.taskId);
+  return t?.status === "working" && !t.stopped && !t.archivedAt;
+};
+
+/**
+ * The chat's messages in the order they show, and the ones that stand away from their time. A card that is
+ * being changed is last, and shows its agent's work itself: that agent's work bubble isn't shown beside it.
+ */
 export function inOrder<X extends M>(msgs: X[], tasks: T[]): { list: X[]; moved: Set<string> } {
-  const work = msgs.filter(goesOn).sort((a, b) => began(a) - began(b) || (a.id < b.id ? -1 : 1));
-  const asks = openQuestions(msgs, tasks);
+  const changing = msgs.filter((m) => isChanging(m, tasks));
+  const onCard = new Set(msgs.filter((m) => goesOn(m) && changing.some((c) => c.authorId === m.authorId)).map((m) => m.id));
+  const work = msgs.filter((m) => goesOn(m) && !onCard.has(m.id)).sort((a, b) => began(a) - began(b) || (a.id < b.id ? -1 : 1));
+  const asks = [...openQuestions(msgs, tasks), ...changing];
   const moved = new Set([...work, ...asks].map((m) => m.id));
-  return { list: [...msgs.filter((m) => !moved.has(m.id)), ...work, ...asks], moved };
+  return { list: [...msgs.filter((m) => !moved.has(m.id) && !onCard.has(m.id)), ...work, ...asks], moved };
 }
 
 /** The messages after one came or changed: its place is its time's. */

@@ -11,6 +11,8 @@ import { PARK_MS, SILENT_MS, turned } from "../server/src/workclock.ts";
 import { clockText, serverNow, setServerTime, withoutMinutes, workedFor } from "../web/src/workclock.ts";
 import { inOrder, withMessage } from "../web/src/worklast.ts";
 import { agentNow } from "../web/src/agentsnow.ts";
+import { chatQuestionView, staysFor } from "../web/src/chatquestion.ts";
+import { postOpenQuestions } from "../server/src/questionsinchat.ts";
 import { GOES_ON, helperStateLabel, setAgentVoice, statusView } from "../web/src/agentvoice.ts";
 
 const MIN = 60_000;
@@ -216,6 +218,28 @@ test("a message's own clock: rows without a card, waiting for a person, and the 
   }
 });
 
+test("every end stops the clock: a message that's done though its card isn't, a card that's canceled, and one that's deleted", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const post = async (taskId: string) => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Working.", helpers: [{ id: "a", name: "A", line: "", state: "running", taskId }] })).json.messageId as string;
+    const running = (id: string) => [svc.message(id)!.meta.clock.since, svc.message(id)!.meta.helpers[0].clock?.since].map((x) => !!x);
+    const [a, b, c] = [s.task("A"), s.task("B"), s.task("C")];
+    for (const t of [a, b, c]) svc.updateTask(t, { status: "working" });
+    const [ma, mb, mc] = [await post(a), await post(b), await post(c)];
+    for (const m of [ma, mb, mc]) assert.deepEqual(running(m), [true, true]);
+    await s.service("PATCH", `/api/service/status/${ma}`, { done: true });
+    assert.deepEqual(running(ma), [false, false]);
+    svc.updateTask(b, { status: "cancelled" });
+    assert.deepEqual(running(mb), [false, false]);
+    svc.deleteTask(c);
+    assert.deepEqual(running(mc), [false, false]);
+  } finally {
+    await h.close();
+  }
+});
+
 test("one stop for the whole work: told to a service that takes it, else today's stop for each running step", async () => {
   const h = await startApp();
   let ws: WebSocket | undefined;
@@ -340,6 +364,59 @@ test("after a person's answer nothing says any more that it waits for one: its s
     assert.deepEqual(states(), ["working", "next"]);
     await s.service("PATCH", `/api/service/status/${id}`, { line: "I'm designing the pages." });
     assert.equal(view().line, "I'm designing the pages.");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a card stays while its change is made, and changes in place; asked twice it's one question; without a new one in its place it goes", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    setAgentVoice(true);
+    const t = s.task("Wireframe layout");
+    svc.updateTask(t, { status: "working" });
+    const choices = [{ value: "approve", label: "Go ahead" }, { value: "left", label: "On the left", menu: "Filters" }, { value: "top", label: "On top", menu: "Filters", now: true }];
+    const ask = (title: string, more: object = {}) => s.service("POST", `/api/service/tasks/${t}/comments`, { body: title, title, choices, stays: true, ...more });
+    assert.equal((await s.service("GET", "/api/service/features")).json.questionStays, true);
+    for (const bad of [{ stays: "yes" }, { notice: "" }, { notice: "x".repeat(201) }]) assert.equal((await ask("Is it right?", bad)).status, 400);
+    assert.equal((await ask("Is it right?", { replaces: "tcm_none" })).status, 409);
+    const q1 = (await ask("Is this layout right?")).json.comment.id;
+    const mid = (await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "Is this layout right?", question: { taskId: t, commentId: q1 } })).json.messageId;
+    const work = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm drawing.", helpers: [{ id: "a", name: "Wireframe layout", line: "", state: "running", taskId: t }], wholeStop: true })).json.messageId;
+    const order = () => inOrder(svc.messages(s.chat) as any[], svc.tasks(s.chat)).list.map((m: any) => m.id);
+    assert.deepEqual(order().slice(-2), [work, mid]);
+    assert.equal((await s.owner.post(`/api/tasks/${t}/comments/${q1}/answer`, { choice: "left" })).status, 201);
+    assert.equal(svc.message(mid)!.meta.changing, true);
+    const note = svc.insertMessage({ chatId: s.chat, authorType: "user", authorId: s.me, kind: "text", body: "Good.", meta: {} }).id;
+    assert.deepEqual(order().slice(-2), [note, mid], "the card is last, a new message above it, and no work beside it");
+    const list = async () => (await s.owner.get(`/api/tasks/${t}/comments`)).json.comments as any[];
+    const ref = () => svc.message(mid)!.meta.question;
+    assert.equal(staysFor((await list()).find((c) => c.id === q1), await list(), "working", true), true);
+    // the change is made
+    const next = await ask("Is this layout right now?", { replaces: q1, notice: "The filters are on the left now." });
+    assert.equal(next.status, 201);
+    const q2 = next.json.comment.id;
+    assert.deepEqual([ref().commentId, svc.message(mid)!.meta.changing, svc.message(mid)!.body], [q2, undefined, "Is this layout right now?"]);
+    const again = await ask("Is this layout right now?", { replaces: q1 });
+    assert.deepEqual([again.status, again.json.comment.id], [200, q2], "asked again after a restart");
+    const view = chatQuestionView({ taskId: t, commentId: q1, title: "" }, await list(), "needs_you") as any;
+    assert.equal(view.q.id, q2, "a page that still has the old one shows the new one");
+    assert.equal(view.q.notice, "The filters are on the left now.");
+    assert.equal(order().at(-1), mid);
+    assert.equal((await s.owner.post(`/api/tasks/${t}/comments/${q1}/answer`, { choice: "approve" })).status, 409, "a press on the old card counts for nothing");
+    // nobody answered it, and the change came as a message in the chat
+    const q3 = (await ask("Is this one right?", { replaces: q2 })).json.comment.id;
+    assert.equal(ref().commentId, q3);
+    assert.ok((await list()).find((c) => c.id === q2).closed);
+    assert.equal(svc.task(t).openQuestions, 1);
+    postOpenQuestions(h.app, 0, Date.now());
+    assert.equal(svc.messages(s.chat).filter((m: any) => m.meta.question).length, 1, "no message is added for it");
+    // a yes closes the card; another question without its place lets it go
+    await s.owner.post(`/api/tasks/${t}/comments/${q3}/answer`, { choice: "approve" });
+    assert.equal(svc.message(mid)!.meta.changing, undefined);
+    assert.equal(order().at(-1), work);
   } finally {
     await h.close();
   }

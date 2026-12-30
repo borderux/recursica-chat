@@ -29,6 +29,7 @@
 import type { App } from "./app.ts";
 import { now } from "./db.ts";
 import { agentVoice } from "./agentvoice.ts";
+import { keptIn } from "./questioncards.ts";
 import { openQuestionsOf, table as taskCommentsTable } from "./taskcomments.ts";
 
 export const QUESTION_GRACE_MS = 30_000;
@@ -106,7 +107,7 @@ export function postOpenQuestions(app: App, since: number, upTo: number): OpenQu
   taskCommentsTable(db);
   const rows = db
     .prepare(
-      `SELECT c.id, c.task_id, c.author_id, c.body, c.title, c.series, c.created_at, t.chat_id, t.title AS task_title,
+      `SELECT c.id, c.task_id, c.author_id, c.body, c.title, c.series, c.choices, c.created_at, t.chat_id, t.title AS task_title,
          t.archived_at IS NOT NULL OR t.status IN ('done', 'cancelled') AS closed, ch.archived_at IS NOT NULL AS archived_chat,
          EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = c.id) AS answered
        FROM task_comments c JOIN tasks t ON t.id = c.task_id JOIN chats ch ON ch.id = t.chat_id
@@ -119,6 +120,7 @@ export function postOpenQuestions(app: App, since: number, upTo: number): OpenQu
     `SELECT 1 FROM messages m WHERE m.chat_id = ? AND m.ts >= ?
        AND CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.question.commentId') END = ?`,
   );
+  const inPlace = (r: any) => !!keptIn(r.choices).replaces;
   const carriedSeries = db.prepare(
     `SELECT 1 FROM messages m JOIN task_comments q ON q.id = CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.question.commentId') END
        WHERE m.chat_id = ? AND q.task_id = ? AND json_extract(q.series, '$.id') = json_extract(?, '$.id')`,
@@ -133,7 +135,8 @@ export function postOpenQuestions(app: App, since: number, upTo: number): OpenQu
       // waits here, then finds this message
       db.exec("BEGIN IMMEDIATE");
       try {
-        if (carried.get(r.chat_id, r.created_at, r.id) || (r.series && carriedSeries.get(r.chat_id, r.task_id, r.series))) out.carried++;
+        // one that took another's place stands in its older message (questionstays.ts)
+        if (carried.get(r.chat_id, inPlace(r) ? 0 : r.created_at, r.id) || (r.series && carriedSeries.get(r.chat_id, r.task_id, r.series))) out.carried++;
         else {
           svc.insertMessage({
             chatId: r.chat_id,

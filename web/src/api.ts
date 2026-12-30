@@ -644,6 +644,10 @@ export interface TaskComment {
   pick?: { many?: true; none?: string; again?: true; button?: string; beside?: string[] };
   /** On a question: the button that opens what it's about (server/src/questioncards.ts). */
   link?: { label: string; url: string };
+  /** On a question: its card stays while its change is made; the question it took the place of; and a line above its buttons (server/src/questionstays.ts). */
+  stays?: true;
+  replaces?: string;
+  notice?: string;
 }
 export interface Memory {
   id: string;

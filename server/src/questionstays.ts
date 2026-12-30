@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// A question's card that stays where it is while its agent makes the change a person asked for on it, and
+// then changes in place (taskcomments.ts asks and answers; web/src/ui/changing.tsx).
+//
+// - `stays: true`, a service's to give with a question: after an answer that asks for something else, any but
+//   a choice with the value "approve" or `ends`, the message that carries the question says
+//   meta.changing: true. While the task is worked on, the web app keeps the card there, out of use, with the
+//   work's clock and its Stop, and shows no other work of that agent beside it.
+// - `replaces: <question id>`, on the next question on the same task by the same agent: the message that
+//   carried the old question carries this one, so the card changes in its place and no new message is needed.
+//   Sent again: 200 with the question that's there. The old one is over: answered, or, when nobody had
+//   answered it yet, closed (questionclosed.ts).
+// - `notice`, one line of 1 to MAX_NOTICE characters on a question: said on its card above the buttons, such
+//   as why the change came to nothing.
+// - A question on the task without `replaces` ends `changing`: the old card goes, as any answered one's does.
+// - Storage: with what a question keeps (questioncards.ts Kept). GET /api/service/features: questionStays.
+import type { App } from "./app.ts";
+import type { DB } from "./db.ts";
+import { CommentRefusal } from "./taskcomments.ts";
+import { keptIn } from "./questioncards.ts";
+
+export const MAX_NOTICE = 200;
+export interface Stays {
+  stays?: true;
+  replaces?: string;
+  notice?: string;
+}
+
+const refuse = (status: 400 | 409, why: string): never => {
+  throw new CommentRefusal(status, why);
+};
+const absent = (v: unknown) => v === undefined || v === null;
+
+/** The three fields from a request. Throws a 400, or a 409 for an old question that can't be replaced. */
+export function parseStays(db: DB, taskId: string, agentId: string, raw: { stays?: unknown; replaces?: unknown; notice?: unknown }, isQuestion: boolean): Stays {
+  const { stays, replaces, notice } = raw;
+  if (absent(stays) && absent(replaces) && absent(notice)) return {};
+  if (!isQuestion) refuse(400, "stays, replaces and notice are for a question, with choices");
+  if (!absent(stays) && typeof stays !== "boolean") refuse(400, "stays must be true or false");
+  const line = typeof notice === "string" ? notice.replace(/\s+/g, " ").trim() : "";
+  if (!absent(notice) && (!line || line.length > MAX_NOTICE)) refuse(400, `notice must be one line of 1 to ${MAX_NOTICE} characters`);
+  if (!absent(replaces)) {
+    const old = db.prepare("SELECT 1 FROM task_comments WHERE id = ? AND task_id = ? AND author_type = 'agent' AND author_id = ? AND choices IS NOT NULL AND deleted_at IS NULL").get(String(replaces), taskId, agentId);
+    if (!old) refuse(409, "replaces must be an earlier question of the same agent on this task");
+  }
+  return { ...(stays === true ? { stays: true as const } : {}), ...(absent(replaces) ? {} : { replaces: String(replaces) }), ...(line ? { notice: line } : {}) };
+}
+
+/** The question on the task that replaced this one already, or undefined. */
+export function replacedBy(db: DB, taskId: string, questionId: unknown): string | undefined {
+  if (typeof questionId !== "string") return undefined;
+  const rows = db.prepare("SELECT id, choices FROM task_comments WHERE task_id = ? AND choices IS NOT NULL AND deleted_at IS NULL").all(taskId) as { id: string; choices: string }[];
+  return rows.find((r) => keptIn(r.choices).replaces === questionId)?.id;
+}
+
+const carriers = (db: DB, chatId: string, where: string, value: string) =>
+  db.prepare(`SELECT id FROM messages m WHERE m.chat_id = ? AND CASE WHEN json_valid(m.meta) THEN ${where} END`).all(chatId, value) as { id: string }[];
+
+/** A person asked for a change on a card that stays. */
+export function changing(app: App, chatId: string, questionId: string, choices: unknown, picked: { value: string; ends?: true }): void {
+  if (!keptIn(choices).stays || picked.value === "approve" || picked.ends) return;
+  for (const { id } of carriers(app.db, chatId, "json_extract(m.meta, '$.question.commentId') = ?", questionId)) app.svc.updateMessageMeta(id, { changing: true });
+}
+
+/** A new question on the task: it takes the old one's place, or the card that waited for one goes. */
+export function takePlace(app: App, t: { id: string; chatId: string }, questionId: string, replaces: string | undefined, at: number): void {
+  const { db, svc } = app;
+  for (const { id } of carriers(db, t.chatId, "json_extract(m.meta, '$.changing') = 1 AND json_extract(m.meta, '$.question.taskId') = ?", t.id)) svc.updateMessageMeta(id, { changing: undefined });
+  if (!replaces) return;
+  // nobody had answered the old one, and nobody can any more
+  db.prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)").run(JSON.stringify({ at }), replaces, replaces);
+  const title = (qid: string) => (db.prepare("SELECT title FROM task_comments WHERE id = ?").get(qid) as { title: string | null }).title ?? "";
+  for (const { id } of carriers(db, t.chatId, "json_extract(m.meta, '$.question.commentId') = ?", replaces)) {
+    const m = svc.message(id)!;
+    // a message that says only its question's title says the new one's
+    if (m.body.trim() === title(replaces) && title(questionId)) db.prepare("UPDATE messages SET body = ? WHERE id = ?").run(title(questionId), id);
+    svc.updateMessageMeta(id, { question: { ...m.meta.question, commentId: questionId } });
+  }
+}

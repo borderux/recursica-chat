@@ -98,7 +98,7 @@ type Row = { id: string; state: string; taskId?: string; clock?: WorkClock };
  * go on by their ids. `task`: a task's status and clock. A silent clock stays silent until `heard`.
  */
 export function clocked(meta: Record<string, any>, before: Record<string, any>, task: (id: string) => { status: string; work?: WorkClock } | undefined, at: number, heard = true): Record<string, any> {
-  const had = new Map(((before.helpers ?? []) as Row[]).map((h) => [h.id, h.clock]));
+  const rowsBefore = new Map(((before.helpers ?? []) as Row[]).map((h) => [h.id, h]));
   const done = meta.done === true;
   let runs = false;
   let quiet = 0;
@@ -106,10 +106,15 @@ export function clocked(meta: Record<string, any>, before: Record<string, any>, 
   const helpers = rows.map(({ clock: _c, ...h }) => {
     const t = h.taskId ? task(h.taskId) : undefined;
     let clock: WorkClock | undefined;
-    if (t) clock = t.work;
+    const was = rowsBefore.get(h.id);
+    const over = (x?: { state: string }) => !!x && ["done", "failed", "stopped"].includes(x.state);
+    // a row that ended stands, and all of them once the message is done, whatever becomes of their cards
+    if (t && (done || over(h))) clock = over(was) && was!.clock?.since === null ? was!.clock : t.work && turned(t.work, false, at);
+    else if (t) clock = t.work;
     else {
-      const c = had.get(h.id);
-      const on = !done && h.state === "running";
+      const c = was?.clock;
+      // a card that was deleted isn't worked on
+      const on = !done && h.state === "running" && !h.taskId;
       clock = on && c?.silent && !heard ? c : on || c ? turned(c, on, at) : undefined;
     }
     if (clock?.since) runs = true;
@@ -174,8 +179,9 @@ export class WorkClocks {
     this.#sync = sync;
     workClockTable(app.db);
     this.#off = app.bus.onEvent((e: any) => {
-      if (e.type !== "task" || !e.task?.work || !app.db.isOpen) return;
-      for (const mid of openStatuses(app.db, e.chatId)) if ((app.svc.message(mid)?.meta.helpers ?? []).some((h: Row) => h.taskId === e.task.id)) this.#sync(mid, { at: this.#at ?? now(), heard: false });
+      const id = e.type === "task" && e.task?.work ? e.task.id : e.type === "task_deleted" ? e.taskId : "";
+      if (!id || !app.db.isOpen) return;
+      for (const mid of openStatuses(app.db, e.chatId)) if ((app.svc.message(mid)?.meta.helpers ?? []).some((h: Row) => h.taskId === id)) this.#sync(mid, { at: this.#at ?? now(), heard: false });
     });
   }
   start(): void {

@@ -402,6 +402,15 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 - **Its place**: work that goes on is last in the chat, in the order it began, then a question that waits. Work that's done stands where the chat ended then: its `ts` becomes that time, and `meta.startedAt` keeps when it began. Work that was silent for 10 minutes keeps its place like that too (`meta.parked`); when its agent comes back, a copy stays there and the message goes on at the end under its own id. `GET /api/chats/:id/messages` gives, beside a page of messages, `work`: the open status messages from before that page.
 - **One stop** (`features.wholeStop: true`): `POST /api/status/:messageId/stop`, for a person in the chat. For a status message posted with `wholeStop: true` it records `stop: { by, byId, at }` in the status body and sends the service `{ type: "status_stop", messageId, chatId, by, byId, at }`; what to end is the service's to do. For any other it is a stop for each running helper, as below. 409 once the message is done.
 
+### A card that stays while a change is made
+
+`features.questionStays: true`. On `POST /api/service/tasks/:id/comments`, beside `choices`:
+
+- `stays: true`: after an answer that asks for something else, any but `approve` or a choice with `ends`, the card stays in the chat while the task is `working`: out of use, last, with the clock and the Stop of its agent's work, which isn't shown beside it.
+- `replaces: <question id>`: this question takes the place of an earlier one of the same agent on the task, in the message that carried it, so no new message is needed. Sent twice, the second answer is 200 with the question that's there. An old one nobody had answered is closed. 409 for any other question.
+- `notice`: one line of at most 200 characters above the buttons, such as why a change came to nothing.
+- A next question without `replaces`, or the end of the task, lets the old card go.
+
 ### Answers in the chat
 
 An answer with a button, a list, a field or a file, on a question a message in the chat carries, and a press on a message's button, is also a message in the chat by the person who gave it: the label, with the list's or the field's value, the file's name or the note. Its `meta.answers` is `{ taskId, commentId }` or `{ messageId }`. It wakes no agent and starts nothing. No service gets it, neither in its messages nor as an event: the `task_comment` and `button_pressed` events carry the answer.

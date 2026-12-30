@@ -105,6 +105,15 @@ export function linkParts(text: string): { text: string; url?: string }[] {
 /** The word for a helper's state in its row. */
 export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request" | "clock">): string =>
   h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? (pausedRow(h) ? "paused" : "working") : h.state === "waiting" ? "next" : h.state;
+/** What a status message offers about stopping its work: the button, that it was asked for, or nothing. */
+export function stopOf(meta: Record<string, any>): "stop" | "stopping" | "" {
+  const v = statusView(meta);
+  if (v.done || meta.parked) return "";
+  const can = v.rows.filter((h) => helperControls(h, false));
+  if (meta.stop || (v.rows.some((h) => h.request === "stop") && !can.some((h) => h.state === "running"))) return "stopping";
+  return meta.wholeStop === true || can.length ? "stop" : "";
+}
+
 /** A step that began and doesn't run now, such as while its agent waits for an answer. */
 export const pausedRow = (h: Pick<StatusHelper, "state" | "clock">): boolean => h.state === "running" && !!h.clock && h.clock.since === null;
 /** In place of the line of an agent that waited, from a person's answer until its next line (server/src/agentvoice.ts answeredIn). */

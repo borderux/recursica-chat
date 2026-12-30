@@ -28,6 +28,7 @@ import { agentNow, type Now } from "../agentsnow.ts";
 import { goesOn, inOrder, withMessage } from "../worklast.ts";
 import { AnswersInChat, answersIn, UndoBring } from "../ui/answersinchat.tsx";
 import { Silent, WorkClock } from "../ui/workclock.tsx";
+import { ChatWork } from "../ui/changing.tsx";
 import type { Waits } from "../waitingforyou.ts";
 import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
 import { isPhone, usePhone } from "../phone.ts";
@@ -462,6 +463,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   // what waits, what runs, and where each of them stands (worklast.ts)
   const { waiting, tasks } = useAgentsWaiting(chatId);
   const order = useMemo(() => inOrder(msgs, tasks), [msgs, tasks]);
+  const chatWork = useMemo(() => ({ msgs, tasks }), [msgs, tasks]);
   // stay at the newest message, or at the reader's spot, as the messages change
   useLayoutEffect(settle, [order, typing]);
   const loadEarlier = async () => {
@@ -555,7 +557,9 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
               {dmAgent ? `Say hi to ${dmAgent.name}.` : agentsHere.length === 1 ? `Say hi to ${agentsHere[0].name}.` : agentsHere.length ? "Mention an agent with @ to get it started, or @all to ask everyone." : "No messages yet."}
             </div>
           )}
-          <Thread msgs={order.list} moved={order.moved} chat={chat} approvals={approvals} />
+          <ChatWork.Provider value={chatWork}>
+            <Thread msgs={order.list} moved={order.moved} chat={chat} approvals={approvals} />
+          </ChatWork.Provider>
           {chat.kind !== "agents" && agentsHere.length > 0 && typing.size === 0 && !msgs.some((m) => m.authorType === "user") && (
             <StartHere chatId={chat.id} agents={agentsHere} />
           )}
@@ -723,7 +727,7 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
-        {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} bubble={content} rows={<AnswerRows m={m} />} /> : content}
+        {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} changing={m.meta.changing === true} bubble={content} rows={<AnswerRows m={m} />} /> : content}
         {!q && a && m.authorType === "agent" && <AnswerRows m={m} />}
         {!q && a && <MessageButtons m={m} />}
         {a && <UndoBring m={m} here={!!chat(m.chatId)?.members.some((x) => x.type === "agent" && x.id === m.meta?.brought?.agentId)} />}

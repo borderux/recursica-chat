@@ -333,8 +333,7 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
   if (meta.parked && !meta.clock.silent && !meta.done) {
     // its agent is back after the work counted as stopped: what stood there stays, and the message goes on from here
     const { parked: _p, ...stopped } = m.meta;
-    app.svc.insertMessage({ chatId: m.chatId, authorType: m.authorType, authorId: m.authorId, kind: m.kind, body: m.body, meta: { ...stopped, done: true } });
-    const copy = app.db.prepare("SELECT id FROM messages WHERE chat_id = ? ORDER BY ts DESC LIMIT 1").get(m.chatId) as { id: string };
+    const copy = app.svc.insertMessage({ chatId: m.chatId, authorType: m.authorType, authorId: m.authorId, kind: m.kind, body: m.body, meta: { ...stopped, done: true } });
     const { ts } = settle(app.db, m, o.at);
     app.db.prepare("UPDATE messages SET ts = ? WHERE id = ?").run(m.ts, copy.id);
     app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: app.svc.message(copy.id)! });
@@ -419,7 +418,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, workClock: true, wholeStop: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, questionStays: true, workClock: true, wholeStop: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

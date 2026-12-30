@@ -6,7 +6,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, Icon, tintVars } from "./ui.tsx";
-import { answered, answerRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, pausedRow, plansShownAsStatus, shownLine, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, pausedRow, plansShownAsStatus, shownLine, stopOf, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
@@ -148,33 +148,35 @@ export function AnswerRows({ m }: { m: Message }) {
   );
 }
 
+/** One Stop for the whole work, or that it was asked for. */
+export function StopWork({ m }: { m: Message }) {
+  const { fail } = useStore();
+  const [busy, setBusy] = useState(false);
+  const state = stopOf(m.meta);
+  if (!state) return null;
+  if (state === "stopping") return <span className="small muted voice-stop">Stopping</span>;
+  const stop = () => {
+    setBusy(true);
+    api
+      .post(`/api/status/${m.id}/stop`, {})
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <button type="button" className="btn sm voice-stop" disabled={busy} onClick={stop} data-stop-work>
+      Stop
+    </button>
+  );
+}
+
 /** `open`: with its steps, as in the Story panel. */
 function StatusMessage({ m, open = false }: { m: Message; open?: boolean }) {
-  const { agent, go, fail } = useStore();
+  const { agent, go } = useStore();
   const a = agent(m.authorId)!;
   const view = statusView(m.meta);
   const shown = shownLine(view.line, view.done);
   const clock = m.meta?.clock as Clock | undefined;
-  const [busy, setBusy] = useState(false);
-  const stop = async () => {
-    setBusy(true);
-    try {
-      await api.post(`/api/status/${m.id}/stop`, {});
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const asked = !!m.meta?.stop || (view.rows.some((h) => h.request === "stop") && !view.rows.some((h) => helperControls(h, view.done) && h.state === "running"));
-  const canStop = !view.done && !m.meta?.parked && !asked && (m.meta?.wholeStop === true || view.rows.some((h) => helperControls(h, view.done)));
-  const stopper = canStop ? (
-    <button type="button" className="btn sm voice-stop" disabled={busy} onClick={stop} data-stop-work>
-      Stop
-    </button>
-  ) : !view.done && asked ? (
-    <span className="small muted voice-stop">Stopping</span>
-  ) : null;
+  const stopper = stopOf(m.meta) ? <StopWork m={m} /> : null;
   const line = <WithTimes text={shown.text} />;
   const runs = !!clock?.since;
   const silent = clock?.silent && !runs ? clock.silent : 0;

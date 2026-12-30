@@ -184,6 +184,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {over && <p className="small muted q-closed" data-question-closed>This question is closed. Nobody answered it.</p>}
       {!ans && !over && !lapsed && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
       {lapsed && <ClosedQuestion q={q} short={!inWindow} />}
+      {!ans && !over && !lapsed && q.notice && <p className="small q-notice" data-notice>{q.notice}</p>}
       {ans || over || lapsed ? null : q.pick ? (
         live ? (
           <PickForm q={q} trains={trains} onAnswered={onAnswered} reload={reload} />

@@ -7,3 +7,8 @@
 .cq .bt-answer { background: var(--tint, var(--them)); }
 .cq .bt-answer .bt-h, .cq .q-who { color: var(--nm, var(--ink-2)); }
 .cq .q-choose[aria-pressed="true"], .cq .q-choose[aria-expanded="true"] { border-color: var(--nm, var(--accent)); background: var(--surface); }
+/* a card that stays while its change is made (ui/changing.tsx): out of use, with the work's clock under it */
+.q-hold { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+.q-hold:disabled .q-card { opacity: .7; }
+.q-changing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; padding: 8px 14px; border-radius: 14px; background: var(--tint, var(--them)); }
+.q-notice { margin: 0; font-weight: 500; }

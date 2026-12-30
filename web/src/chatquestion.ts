@@ -30,11 +30,23 @@ export function questionOf(meta: Record<string, any> | null | undefined): ChatQu
  */
 export type ChatQuestionView = { kind: "loading" } | { kind: "gone" } | { kind: "question"; q: TaskComment } | { kind: "note"; q: TaskComment } | { kind: "open" } | { kind: "none" };
 
+/**
+ * Whether an answered question's card stays while its agent makes the change asked for (server/src/questionstays.ts).
+ * `changing`: its message says so. Right after the press the task is at Needs you for a moment still.
+ */
+export function staysFor(q: TaskComment, list: TaskComment[] | null, status: Task["status"] | undefined, changing: boolean): boolean {
+  if (!q.stays || !q.answer || q.answer.choice === "approve" || q.choices?.find((c) => c.value === q.answer!.choice)?.ends) return false;
+  if (status === "working") return changing;
+  return status === "needs_you" && !list?.some((c) => c.id !== q.id && !!c.choices && !c.answer && !c.closed && !c.deleted);
+}
+
 export function chatQuestionView(ref: ChatQuestionRef, list: TaskComment[] | null, status: Task["status"] | undefined): ChatQuestionView {
   const open = (): ChatQuestionView => (status === undefined ? { kind: "loading" } : status === "needs_you" ? { kind: "open" } : { kind: "none" });
   if (!ref.commentId) return open();
   if (list === null) return { kind: "loading" };
-  const asked = list.find((c) => c.id === ref.commentId);
+  let asked = list.find((c) => c.id === ref.commentId);
+  // the one that took its place, if one did (server/src/questionstays.ts)
+  for (let next = asked; next; next = list.find((c) => c.replaces === asked!.id && !c.deleted)) asked = next;
   // a series asked one at a time: its latest question shows in the first one's place
   const q = asked && shownInPlace(asked, list);
   if (!q || q.deleted) return { kind: "gone" };

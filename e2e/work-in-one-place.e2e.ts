@@ -39,6 +39,7 @@ const patch = (body: object) => service("PATCH", `/api/service/status/${work}`, 
 /** As if the step had run this much longer. */
 async function older(at: number, ms: number) {
   h.app.db.prepare("UPDATE work_clock SET since = since - ? WHERE task_id = ?").run(ms, tasks[at]);
+  h.app.db.prepare("UPDATE messages SET meta = json_set(meta, '$.clock.since', json_extract(meta, '$.clock.since') - ?) WHERE id = ? AND json_extract(meta, '$.clock.since') IS NOT NULL").run(ms, work);
   h.app.svc.updateTask(tasks[at], { status: "working", progress: "" });
   await patch({ helpers: rows(at) });
 }
@@ -120,7 +121,7 @@ let layoutQ = "";
 test("a question is last, in its agent's color, and the clock stands while it waits", async () => {
   await step(2, "I'm drawing the layout.", 3 * MIN);
   const title = "Is this layout right for both pages?";
-  layoutQ = (await service("POST", `/api/service/tasks/${tasks[2]}/comments`, { title, body: "The filters are on the left, and the plants in three columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true })).comment.id;
+  layoutQ = (await service("POST", `/api/service/tasks/${tasks[2]}/comments`, { title, body: "The filters are on the left, and the plants in three columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, stays: true })).comment.id;
   const asks = (await service("POST", `/api/service/chats/${chat}/agent-messages`, { agent: "designer", text: title, question: { taskId: tasks[2], commentId: layoutQ } })).messageId;
   await patch({ line: "The layout is ready for you.", waiting: true });
   await page.waitForSelector(`[data-open-question="${layoutQ}"] button`, { timeout: 10_000 });
@@ -134,16 +135,40 @@ test("a question is last, in its agent's color, and the clock stands while it wa
 });
 const count = (text: string, what: string) => text.split(what).length - 1;
 
+test("a change: the card stays last, out of use, with the clock and Stop, and then changes in place", async () => {
+  const card = () => `[data-open-question="${layoutQ}"]`;
+  const holder = await page.$eval(card(), (e) => (e.closest("[data-msg-id]") as HTMLElement).dataset.msgId);
+  await page.type(`${card()} textarea`, "Please put the filters above the plants.");
+  await page.click(`${card()} form button`);
+  await page.waitForSelector(`[data-changing="${layoutQ}"] [data-work-clock="runs"]`, { timeout: 10_000 });
+  await patch({ line: "I'm moving the filters.", waiting: false });
+  await waitFor(async () => (await page.$(`[data-mid="${work}"]`)) === null, "the card is the work's only place", 10_000, 100);
+  assert.equal((await page.$$('.thread [data-work-clock="runs"]')).length, 1);
+  assert.equal((await page.$$(".thread [data-stop-work]")).length, 1);
+  assert.equal(await page.$$eval(`${card()} button, ${card()} textarea`, (l) => l.every((e) => e.matches(":disabled"))), true, "out of use");
+  assert.match(await inner(`.m.me [data-answers="${layoutQ}"]`), /Please put the filters above the plants\./);
+  const id = say("The rest looks good.");
+  await waitFor(async () => (await order()).slice(-2).join() === [id, holder].join(), "a new message goes above the card", 10_000, 100);
+  await shot("4-a-change-the-card-stays");
+  const title = "Is this layout right for both pages?";
+  layoutQ = (await service("POST", `/api/service/tasks/${tasks[2]}/comments`, { title, body: "The filters are above the plants now, and the plants in four columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, stays: true, replaces: layoutQ })).comment.id;
+  await patch({ line: "The layout is ready for you.", waiting: true });
+  await page.waitForSelector(`${card()} button:not(:disabled)`, { timeout: 10_000 });
+  assert.equal(await page.$eval(card(), (e) => (e.closest("[data-msg-id]") as HTMLElement).dataset.msgId), holder, "the same place");
+  assert.match(await inner(card()), /four columns/);
+  assert.equal(await last(), holder);
+});
+
 test("the answer is the person's own message, on the right, and the work goes on at the end", async () => {
   await page.click(`[data-open-question="${layoutQ}"] button[data-choice="approve"]`);
   await page.waitForSelector(`.m.me [data-answers="${layoutQ}"]`, { timeout: 10_000 });
   assert.equal(await inner(`.m.me [data-answers="${layoutQ}"]`), "Go ahead");
   await waitFor(async () => (await last()) === work, "the work is last again", 10_000, 100);
-  assert.match(await inner(`[data-mid="${work}"]`), /Going on after the answer\./, "nothing says any more that it waits");
+  assert.match(await inner(`[data-mid="${work}"]`), /Going on after the answer/, "nothing says any more that it waits");
   assert.doesNotMatch(await inner(".thread"), /chosen by/);
   await step(3, "I'm writing the words for both pages.", 20_000);
   await waitFor(async () => /Wordsmith labels/.test(await strip()), "the line at the top", 10_000, 100);
-  await shot("4-a-persons-answer");
+  await shot("5-a-persons-answer");
 });
 
 test("a page that's ready has its link and Undo while the work goes on; the press, what comes of it, and a reload", async () => {
@@ -153,7 +178,7 @@ test("a page that's ready has its link and Undo while the work goes on; the pres
   const at = `[data-msg-id="${ready}"]`;
   await page.waitForSelector(`${at} button[data-press="undo"]`, { timeout: 10_000 });
   assert.equal(await last(), work);
-  await shot("5-a-page-is-ready");
+  await shot("6-a-page-is-ready");
   await page.click(`${at} button[data-press="undo"]`);
   await page.waitForSelector(`.m.me [data-answers="${ready}"]`, { timeout: 10_000 });
   await waitFor(async () => (await page.$(`${at} button[data-press]`)) === null, "one press", 10_000, 100);
@@ -170,7 +195,7 @@ test("a page that's ready has its link and Undo while the work goes on; the pres
 test("a very long step goes on counting, the same on the Board; who has scrolled up isn't moved", async () => {
   await older(4, 19 * MIN + 5_000);
   await waitFor(async () => /2\d:\d\d/.test(await inner(`[data-mid="${work}"] [data-work-clock="runs"]`)), "20 minutes", 10_000, 100);
-  await shot("6-a-very-long-step");
+  await shot("7-a-very-long-step");
   for (let i = 0; i < 12; i++) say(`A note for later, number ${i + 1}.`);
   await waitFor(async () => (await order()).length > 15, "the notes", 10_000, 100);
   const box = ".thread";
@@ -194,7 +219,7 @@ test("done: one line with the whole time, which keeps its place; a click opens t
   assert.match(await inner(`${at} .bub`), /^Both pages are designed\. (\d+:)?\d+:\d\d$/);
   assert.equal(await page.$(`${at} [data-stop-work]`), null);
   assert.equal(await last(), work);
-  await shot("7-work-is-done");
+  await shot("8-work-is-done");
   await page.click(`${at} [data-steps]`);
   assert.equal((await page.$$(`${at} .voice-helpers li`)).length, 5);
   const id = say("Thank you, that looks good.");
@@ -219,7 +244,7 @@ test("one Stop for the whole work: it says so at once, and the clock ends", asyn
   await patch({ line: "Stopped, because Person A asked for it. Nothing was changed.", helpers: helpers("stopped"), done: true });
   await page.waitForSelector(`${at}[data-work="ended"]`, { timeout: 10_000 });
   assert.equal((await page.$$('[data-work-clock="runs"]')).length, 0);
-  await shot("8-a-stop");
+  await shot("9-a-stop");
 });
 
 test("an agent that's really gone: its clock stops at the last sign, and the chat says so", async () => {
@@ -233,7 +258,7 @@ test("an agent that's really gone: its clock stops at the last sign, and the cha
   await page.waitForSelector(`${at}[data-work="silent"] [data-work-silent]`, { timeout: 10_000 });
   assert.match(await strip(), /Designer No sign of life since/);
   assert.equal((await page.$$('[data-work-clock="runs"]')).length, 0);
-  await shot("9-an-agent-thats-gone");
+  await shot("10-an-agent-thats-gone");
 });
 
 test("on a phone nothing runs past the screen", async () => {
