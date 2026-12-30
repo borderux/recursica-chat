@@ -9,7 +9,7 @@ import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
 import { goesOn } from "../worklast.ts";
 import { ChatWork } from "./chatwork.ts";
 import { MoreMenu } from "./moremenu.tsx";
-import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, STOPPING, stopping, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
@@ -96,7 +96,7 @@ function HelperName({ h }: { h: StatusHelper }) {
 }
 
 /** The steps of a piece of work: each with its state, its name, its line and how long it took. */
-function Rows({ rows, className = "" }: { rows: StatusHelper[]; className?: string }) {
+function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
   return (
     <ul className={"voice-helpers" + className}>
       {rows.map((h) => (
@@ -105,7 +105,7 @@ function Rows({ rows, className = "" }: { rows: StatusHelper[]; className?: stri
           <span className="voice-name">
             <HelperName h={h} />
           </span>
-          <WorkClock c={h.clock} />
+          {!still && h.state !== "waiting" && <WorkClock c={h.clock} />}
           {h.line && (
             <span className="voice-hline">
               <VoiceText text={h.line} />
@@ -168,10 +168,10 @@ export function StopWork({ m }: { m: Message }) {
   const place = stopPlace(m.meta);
   useEffect(() => setAsks(false), [place]);
   if (!place) return null;
-  if (place === "sent") return <span className="small muted voice-stop">Stop sent</span>;
+  if ((place === "sent" || place === "asked") && m.meta.clock?.silent) return null; // no sign of life, which stands below
+  if (place === "sent" || place === "asked") return <span className="small muted voice-stop" data-stopping>{STOPPING}</span>;
   // "stop" ends all of its work here, so it isn't offered for one of several
   if (place === "menu" && m.meta.wholeStop !== true && msgs.filter((x) => x.authorId === m.authorId && goesOn(x)).length > 1) return null;
-  if (place === "asked") return <span className="small muted voice-stop">Stopping</span>;
   const stop = (end: boolean) => {
     setBusy(true);
     setAsks(false);
@@ -218,8 +218,16 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
   const view = statusView(m.meta);
   const shown = shownLine(view.line, view.done);
   const clock = m.meta?.clock as Clock | undefined;
-  const stopper = <StopWork m={m} />;
-  const { tasks } = useContext(ChatWork);
+  const { tasks, msgs, winding } = useContext(ChatWork);
+  // stopped, but its service still works on it: that shows, and "Stopped" only after it
+  const winds = m.meta?.stopped === true && winding?.has(m.authorId) && !msgs.some((x) => x.authorId === m.authorId && (x.kind as string) === "status" && x.ts > m.ts);
+  const still = winds || stopping(m.meta);
+  const stopper = (
+    <>
+      {m.meta?.stopped === true && <span className="small muted voice-stop" data-stopped={winds ? undefined : true}>{winds ? STOPPING : "Stopped"}</span>}
+      <StopWork m={m} />
+    </>
+  );
   const next = nextStep(m.meta ?? {}, tasks.some((t) => t.assigneeId === m.authorId && t.status === "needs_you"));
   const said = next ? `Next: ${next}` : shown.text;
   const line = <WithTimes text={said} />;
@@ -239,13 +247,13 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
             <>
               <div className="voice-one">
                 <span className={"voice-line" + (shown.ellipsis && !clock ? " voice-going" : "")}>{line}</span>
-                {!ticking && !next && <WorkClock c={clock} />}
+                {!ticking && !next && !still && <WorkClock c={clock} />}
                 {stopper}
               </div>
-              {view.rows.length > 0 && <Rows rows={view.rows} />}
+              {view.rows.length > 0 && <Rows rows={view.rows} still={still} />}
             </>
           ) : (
-            <Folded text={said} clock={clock} rows={view.rows} more={stopper} />
+            <Folded text={said} clock={still ? undefined : clock} rows={view.rows} more={stopper} />
           )}
           {!!silent && (
             <div className="voice-silent">

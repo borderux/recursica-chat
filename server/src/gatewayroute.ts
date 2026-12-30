@@ -99,7 +99,7 @@ export function cloudSwitch(app: App, taskId: string, body: unknown): Answer {
   const n = b.n;
   const reason = b.reason as CloudReason;
   if (hasCloudSwitch(db, t.id, n)) return { status: 200, body: { duplicate: true } };
-  if (!isOpen(app, t)) return { status: 409, body: { error: "the task is done, cancelled or archived" } };
+  if (!isOpen(app, t)) return { status: 409, body: { error: "the task is done, canceled or archived" } };
   const at = Date.now();
   if (!recordCloudSwitch(db, t.id, n, reason, at)) return { status: 200, body: { duplicate: true } };
   svc.insertMessage({

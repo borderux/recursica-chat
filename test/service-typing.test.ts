@@ -4,6 +4,7 @@
 // own turns, and the server turns it off by itself when the service stops renewing it. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
@@ -56,7 +57,7 @@ test("a service turns its agent's … on and off in a chat: one typing event eac
     assert.deepEqual(events, [], "off while it isn't on sends nothing");
     assert.deepEqual(await s.service("POST", path, { agent: "@designer", on: true }), { status: 200, json: { on: true } });
     assert.deepEqual(await s.service("POST", path, { agent: "designer", on: true }), { status: 200, json: { on: true } });
-    assert.deepEqual(events, [{ type: "typing", chatId: s.chat.id, agentId: s.designer.id, on: true }], "a renewal sends nothing new");
+    assert.deepEqual(events, [{ type: "typing", chatId: s.chat.id, agentId: s.designer.id, on: true, stop: true }], "a renewal sends nothing new");
     assert.deepEqual(await s.service("POST", path, { agent: "designer", on: false }), { status: 200, json: { on: false } });
     assert.deepEqual(events.at(-1), { type: "typing", chatId: s.chat.id, agentId: s.designer.id, on: false });
     assert.equal(events.length, 2);
@@ -96,13 +97,13 @@ test("the route is refused, with nothing sent, for a chat the service can't see,
 
 test("on lasts its time from the last renewal: a service that stops renewing never leaves the … up", async () => {
   const events: any[] = [];
-  const bus = { emitEvent: (e: any) => events.push(e) };
+  const bus = { emitEvent: (e: any) => events.push(e), onEvent: () => () => {} };
   const api = new Hono<any>();
   api.use("*", async (c, next) => {
     c.set("service", { id: "service-1", name: "example-service" });
     await next();
   });
-  const app = { svc: { isMember: () => true }, bus } as any;
+  const app = { svc: { isMember: () => true }, bus, db: new DatabaseSync(":memory:") } as any;
   const scope = { chatFor: (_s: any, id: string) => ({ id }), agentFor: () => ({ id: "agent-1", handle: "designer", name: "Designer" }), handled: (fn: any) => fn };
   registerServiceTyping(api, app, scope, 60);
   const post = (on: boolean) => api.request("/api/service/chats/chat-1/typing", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agent: "designer", on }) });
@@ -114,7 +115,7 @@ test("on lasts its time from the last renewal: a service that stops renewing nev
   assert.deepEqual(events.map((e) => e.on), [true], "a renewal moves the end");
   await wait(60);
   assert.deepEqual(events, [
-    { type: "typing", chatId: "chat-1", agentId: "agent-1", on: true },
+    { type: "typing", chatId: "chat-1", agentId: "agent-1", on: true, stop: true },
     { type: "typing", chatId: "chat-1", agentId: "agent-1", on: false },
   ]);
   // off after it ended by itself sends nothing more

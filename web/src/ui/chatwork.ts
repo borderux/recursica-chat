@@ -3,4 +3,4 @@
 import { createContext } from "react";
 import type { Message, Task } from "../api.ts";
 
-export const ChatWork = createContext<{ msgs: Message[]; tasks: Task[] }>({ msgs: [], tasks: [] });
+export const ChatWork = createContext<{ msgs: Message[]; tasks: Task[]; /** agents that still work though their work was stopped (agentsnow.ts) */ winding?: Set<string> }>({ msgs: [], tasks: [] });

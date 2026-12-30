@@ -2,7 +2,7 @@
 // What an agent a service drives does in a chat now, for the line at the top: from the same clocks as its
 // work bubble and its cards on the Board, so the three never say different things. Pure, so the tests can run it.
 import type { Message, Task } from "./api.ts";
-import { nextStep, statusView } from "./agentvoice.ts";
+import { nextStep, statusView, STOPPING, stopping } from "./agentvoice.ts";
 import { began, goesOn, isChanging } from "./worklast.ts";
 import type { WorkClock } from "./workclock.ts";
 
@@ -22,9 +22,15 @@ export function changeNow(from: number, work: WorkClock | undefined, status: Pic
   return { kind: clock?.silent ? "silent" : "working", on: line || "Changing this", says: true, clock };
 }
 
+/** A person stopped the agent's last work here, nobody has written since, and its service says that it still works. */
+export function windsDown(agentId: string, msgs: Pick<Message, "kind" | "meta" | "ts" | "authorId" | "authorType">[], typing: boolean): boolean {
+  const last = typing ? msgs.filter((m) => m.authorId === agentId && (m.kind as string) === "status").sort((a, b) => a.ts - b.ts).at(-1) : undefined;
+  return last?.meta.stopped === true && !msgs.some((m) => m.authorType === "user" && m.ts > last.ts);
+}
+
 export function agentNow(
   agentId: string,
-  msgs: Pick<Message, "id" | "kind" | "meta" | "ts" | "authorId">[],
+  msgs: Pick<Message, "id" | "kind" | "meta" | "ts" | "authorId" | "authorType">[],
   tasks: Pick<Task, "id" | "title" | "assigneeType" | "assigneeId" | "status" | "work" | "archivedAt" | "stopped" | "openQuestion">[],
   typing: boolean,
 ): Now | undefined {
@@ -33,11 +39,12 @@ export function agentNow(
   if (change) return changeNow(Number(change.meta.changing), tasks.find((t) => t.id === change.meta.question?.taskId)?.work, works[0]);
   const cards = tasks.filter((t) => t.assigneeType === "agent" && t.assigneeId === agentId && t.status === "working" && t.work);
   for (const m of works) {
-    if (!(m.meta.clock as WorkClock).since) continue;
+    if (!(m.meta.clock as WorkClock).since || stopping(m.meta)) continue;
     const v = statusView(m.meta);
     const row = v.rows.find((r) => r.clock?.since);
     return { kind: "working", on: row?.name ?? v.line.replace(/\.\s*$/, ""), clock: row?.clock ?? m.meta.clock };
   }
+  if (works.some((m) => stopping(m.meta)) || windsDown(agentId, msgs, typing)) return { kind: "working", on: STOPPING, says: true };
   const card = cards.find((t) => t.work!.since);
   if (card) return { kind: "working", on: card.title, clock: card.work };
   if (typing) return { kind: "working", on: "" };

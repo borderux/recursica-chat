@@ -42,7 +42,7 @@ import { keyArgs, makePasswordKey } from "./passwordkeys.ts";
 import { postOpenQuestionsNow } from "./questionsinchat.ts";
 
 const dataDir = resolve(process.env.CIRCLECHAT_DATA ?? join(REPO_ROOT, "data"));
-const ROOT_ONLY = new Set(["session", "end-sessions", "password-key", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "agent-key", "agent-stop", "post-open-questions", ...SERVICE_COMMANDS]);
+const ROOT_ONLY = new Set(["session", "end-sessions", "password-key", "delete-person", "set-provider", "provider-key-hash", "manage", "unmanage", "agent-get", "agent-set", "agent-models", "agent-key", "agent-stop", "agent-brings", "post-open-questions", ...SERVICE_COMMANDS]);
 if (ROOT_ONLY.has(process.argv[2])) {
   const refused = asDataOwner(dataDir);
   if (refused) {

@@ -82,7 +82,7 @@ const rowToCard = (r: any): SetupCard => ({
 });
 
 export const FAIL_TEXT: Record<string, string> = {
-  cancelled: "The sign-in was cancelled.",
+  cancelled: "The sign-in was canceled.",
   state_invalid: "The sign-in took too long.",
   provider_disabled: "This sign-in is not set up any more.",
   no_refresh_token: "The sign-in did not give lasting access. Approve offline access when it asks.",

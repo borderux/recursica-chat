@@ -23,7 +23,7 @@ function cap(s: string): string {
 function mailboxOAuthErrorText(code: string): string {
   switch (code) {
     case "cancelled":
-      return "Microsoft sign-in was cancelled.";
+      return "Microsoft sign-in was canceled.";
     case "state_invalid":
       return "That sign-in session expired. Try signing in again.";
     case "provider_disabled":
