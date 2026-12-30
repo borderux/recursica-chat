@@ -28,7 +28,7 @@ import { agentNow, type Now } from "../agentsnow.ts";
 import { goesOn, inOrder, withMessage } from "../worklast.ts";
 import { AnswersInChat, answersIn, UndoBring } from "../ui/answersinchat.tsx";
 import { Silent, WorkClock } from "../ui/workclock.tsx";
-import { ChatWork } from "../ui/chatwork.ts";
+import { ChatWork, GroupAbove, useChatGroups } from "../ui/chatwork.tsx";
 import type { Waits } from "../waitingforyou.ts";
 import { boardOf, boardUrl, NO_FILTERS } from "../board.ts";
 import { isPhone, usePhone } from "../phone.ts";
@@ -465,7 +465,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   // what waits, what runs, and where each of them stands (worklast.ts)
   const { waiting, tasks } = useAgentsWaiting(chatId);
   const order = useMemo(() => inOrder(msgs, tasks), [msgs, tasks]);
-  const chatWork = useMemo(() => ({ msgs, tasks }), [msgs, tasks]);
+  const groups = useChatGroups(chatId);
+  const chatWork = useMemo(() => ({ msgs, tasks, groups }), [msgs, tasks, groups]);
   // stay at the newest message, or at the reader's spot, as the messages change
   useLayoutEffect(settle, [order, typing]);
   const loadEarlier = async () => {
@@ -747,6 +748,7 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
       {!mine && (last ? av : <span className="spacer" />)}
       <div className="stackm">
         {showName && <span className="name">{name}</span>}
+        {m.kind === "text" && <GroupAbove m={m} />}
         {q ? <ChatQuestion q={q} chatId={m.chatId} agent={a!} said={m.body} changing={!!m.meta.changing} bubble={content} rows={<AnswerRows m={m} />} /> : content}
         {!q && a && m.authorType === "agent" && <AnswerRows m={m} />}
         {!q && a && <MessageButtons m={m} />}

@@ -7,7 +7,7 @@ import type { TaskComment } from "../api.ts";
 import { changeNow } from "../agentsnow.ts";
 import { goesOn } from "../worklast.ts";
 import { StopWork } from "./agentvoice.tsx";
-import { ChatWork } from "./chatwork.ts";
+import { ChatWork } from "./chatwork.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 
 export function Changing({ q, agentId }: { q: TaskComment; agentId: string }) {

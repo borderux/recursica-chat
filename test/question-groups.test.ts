@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Several questions on one card (server/src/questiongroups.ts, web/src/questiongroups.ts), several pictures on one
+// (server/src/questionpictures.ts), and the goal above a message (web/src/groupabove.ts). Generic names only.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
+import { serviceCommand } from "../server/src/serviceaccounts.ts";
+import { answeredLine } from "../server/src/answersentence.ts";
+import { answerParts, chosenLine } from "../web/src/answersentence.ts";
+import { canSend, choose, groupsBody, startOf, typed } from "../web/src/questiongroups.ts";
+import { groupAbove } from "../web/src/groupabove.ts";
+
+const GROUPS = [
+  { id: "header", label: "Header", many: true as const, choices: [{ value: "logo", label: "Logo", recommended: true as const }, { value: "search", label: "Search" }, { value: "account", label: "Account" }] },
+  { id: "theme", label: "Which theme?", choices: [{ value: "standard", label: "Standard theme", recommended: true as const }, { value: "upload", label: "Upload an export", file: true as const }, { value: "repo", label: "From a repo", note: true as const }] },
+  { id: "decide", label: "What will they decide?", own: true as const, choices: [] },
+];
+const START = [{ value: "start", label: "Start" }];
+const PNG = Buffer.from("89504e470d0a1a0a0000000d494844520000002800000014080200000000000000", "hex");
+
+async function seed(h: Harness) {
+  const owner = await setupOwner(h);
+  const designer = await mockAgent(owner, "designer");
+  for (const c of [["service-create", "example-service"], ["service-drive", "example-service", "designer"]]) serviceCommand(h.app.db, c[0], c.slice(1));
+  const token = serviceCommand(h.app.db, "service-token", ["example-service"]).stdout ?? "";
+  const service = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(h.url + path, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  const chat = (await owner.post("/api/chats", { name: "acme launch", agents: [designer.id] })).json.chat;
+  const plan = (key: string) => service("POST", `/api/service/chats/${chat.id}/plans`, { agent: "designer", title: "Page", steps: ["Plan the page"], planGroup: { key, name: key } });
+  const task = (await plan("example-page")).json.tasks[0];
+  const ask = (extra: Record<string, unknown> = {}) => service("POST", `/api/service/tasks/${task.id}/comments`, { body: "Is this right?", title: "Is this right?", choices: START, groups: GROUPS, ...extra });
+  const answer = (id: string, body: unknown) => owner.post(`/api/tasks/${task.id}/comments/${id}/answer`, body);
+  const question = async (id: string) => ((await owner.get(`/api/tasks/${task.id}/comments`)).json.comments as any[]).find((c) => c.id === id);
+  return { service, chat, plan, task, ask, answer, question, status: () => h.app.svc.task(task.id).status };
+}
+
+test("several questions on one card are answered at once: every group is in the answer, and one line says all of it", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const asked = await s.ask();
+    assert.equal(asked.status, 201, JSON.stringify(asked.json));
+    assert.deepEqual(asked.json.comment.groups, GROUPS);
+    const id = asked.json.comment.id;
+    const theme = { theme: { values: ["standard"] } };
+    for (const [groups, why] of [
+      [{}, /"Which theme\?": choose one/],
+      [{ theme: { values: ["standard", "repo"] } }, /"Which theme\?": "From a repo" needs a line of text/],
+      [{ theme: { values: ["standard", "upload"], files: ["x"] } }, /choose one/],
+      [{ theme: { values: ["repo"] } }, /needs a line of text/],
+      [{ theme: { values: ["upload"] } }, /files/],
+      [{ theme: { values: ["other"] } }, /values must be a list of its choices/],
+      [{ ...theme, header: { values: ["logo", "logo"] } }, /each once/],
+      [{ ...theme, header: { values: [], text: "Blue" } }, /"Header" takes no text/],
+      [{ ...theme, footer: { values: [] } }, /groups has footer/],
+    ] as const) {
+      const r = await s.answer(id, { choice: "start", groups });
+      assert.equal(r.status, 400, JSON.stringify(groups));
+      assert.match(r.json.error, why);
+    }
+    assert.equal((await s.answer(id, { choice: "go", groups: theme })).status, 400);
+    assert.equal(s.status(), "needs_you", "a refused answer changes nothing");
+    const r = await s.answer(id, { choice: "start", groups: { header: { values: ["search", "logo"] }, theme: { values: ["repo"], text: "acme/example-theme" } } });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const said = "Header: Logo, Search. Which theme: From a repo (acme/example-theme)";
+    assert.equal(r.json.comment.body, said);
+    assert.equal(s.status(), "working");
+    const q = await s.question(id);
+    assert.deepEqual([q.answer.choice, q.answer.groups], ["start", { header: { values: ["logo", "search"] }, theme: { values: ["repo"], text: "acme/example-theme" }, decide: { values: [] } }]);
+    assert.equal(chosenLine(answerParts(q)!, "Person A"), `${said}, chosen by Person A`);
+    assert.ok(answeredLine(q, "Person A", "10:00").includes(said));
+    assert.equal((await s.answer(id, { choice: "start", groups: theme })).status, 409);
+  } finally {
+    await h.close();
+  }
+});
+
+test("groups in a window: the other choices stay, only what changed is said, and nothing changed is no answer", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const choices = [{ value: "approve", label: "Accept layout" }, { value: "change", label: "Ask for a change", note: true }];
+    const more = { choices, groups: GROUPS.slice(0, 2), groupsButton: "Edit layout" };
+    const one = (await s.ask(more)).json.comment.id;
+    assert.equal((await s.answer(one, { choice: "approve", groups: {} })).status, 400);
+    assert.match((await s.answer(one, { choice: "groups", groups: { header: { values: ["logo"] }, theme: { values: ["standard"] } } })).json.error, /Nothing is changed yet/);
+    const r = await s.answer(one, { choice: "groups", groups: { header: { values: [] }, theme: { values: ["standard"] } } });
+    assert.equal(r.json.comment.body, "Header: none");
+    const two = (await s.ask(more)).json.comment.id;
+    assert.equal((await s.answer(two, { choice: "approve" })).json.comment.body, "Accept layout");
+  } finally {
+    await h.close();
+  }
+});
+
+test("groups that don't fit are 400 with the reason, and ask nothing", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const g = (x: object) => ({ groups: [{ id: "a", label: "A", choices: [{ value: "x", label: "X" }], ...x }] });
+    for (const [extra, why] of [
+      [{ groups: [] }, /1 to 4/],
+      [g({ choices: [] }), /needs own: true/],
+      [g({ own: true, choices: [{ value: "x", label: "X", note: true }] }), /none of its choices takes a note/],
+      [g({ choices: [{ value: "x", label: "X", recommended: true }, { value: "y", label: "Y", recommended: true }] }), /at most one is recommended/],
+      [g({ choices: [{ value: "x", label: "X", file: true, note: true }] }), /not both/],
+      [{ choices: [...START, { value: "no", label: "No" }] }, /one choice, the button that sends them/],
+      [{ ownAnswer: true }, /no ownAnswer/],
+      [{ pick: { many: true } }, /not both/],
+      [{ groups: undefined, choices: [{ value: "a", label: "A" }, { value: "b", label: "B" }], groupsButton: "Edit" }, /for a question with groups/],
+    ] as const) {
+      const r = await s.ask(extra);
+      assert.equal(r.status, 400, JSON.stringify(extra));
+      assert.match(r.json.error, why);
+    }
+    assert.equal(s.status(), "todo");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a card has several pictures, each a file on its task with a name", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const up = async (name: string) => {
+      const r = (await s.service("POST", `/api/service/tasks/${s.task.id}/files`, { name, data: PNG.toString("base64") })).json;
+      return (r.file ?? r.files?.[0]).id as string;
+    };
+    const pictures = [{ file: await up("list.png"), label: "Order list" }, { file: await up("form.png"), label: "Order form" }];
+    const plain = { groups: undefined, choices: [{ value: "approve", label: "Accept plan" }, { value: "change", label: "Ask for a change", note: true }] };
+    const r = await s.ask({ ...plain, pictures });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.deepEqual((await s.question(r.json.comment.id)).pictures, pictures);
+    await s.answer(r.json.comment.id, { choice: "approve" });
+    for (const bad of [{ pictures: [] }, { pictures: [pictures[0], pictures[0]] }, { pictures: [{ file: "x", label: "X" }] }, { pictures, picture: { file: pictures[0].file, alt: "List" } }]) assert.equal((await s.ask({ ...plain, ...bad })).status, 400, JSON.stringify(bad));
+  } finally {
+    await h.close();
+  }
+});
+
+test("on the card: what's suggested is ticked, and the button waits for what a choice needs", () => {
+  const [header, theme, decide] = GROUPS;
+  const now = startOf(GROUPS);
+  assert.deepEqual([now.header.values, now.theme.values], [["logo"], ["standard"]]);
+  assert.ok(canSend(GROUPS, now, false));
+  assert.ok(!canSend(GROUPS, now, true), "a window with nothing changed sends nothing");
+  assert.ok(canSend(GROUPS, { ...now, header: choose(header, now.header, "account") }, true));
+  assert.deepEqual(choose(header, { values: ["search"], text: "", files: 0 }, "logo").values, ["logo", "search"]);
+  const repo = choose(theme, now.theme, "repo");
+  assert.ok(!canSend(GROUPS, { ...now, theme: repo }, false));
+  assert.ok(canSend(GROUPS, { ...now, theme: typed(theme, repo, "acme/example-theme") }, false));
+  const file = choose(theme, now.theme, "upload");
+  assert.ok(!canSend(GROUPS, { ...now, theme: file }, false));
+  assert.deepEqual(groupsBody(GROUPS, { ...now, theme: { ...file, files: 1 }, decide: typed(decide, now.decide, " Which van ") }, { theme: ["f1"] }), { header: { values: ["logo"] }, theme: { values: ["upload"], files: ["f1"] }, decide: { values: [], text: "Which van" } });
+  // nothing suggested where only one can be true: a person chooses first
+  assert.ok(!canSend([{ ...theme, choices: theme.choices.map(({ value, label }) => ({ value, label })) }], { theme: { values: [], text: "", files: 0 } }, false));
+  // words of their own stand in place of a choice
+  const either = { ...theme, own: true as const, choices: [{ value: "a", label: "A" }] };
+  assert.deepEqual(typed(either, { values: ["a"], text: "", files: 0 }, "Mine").values, []);
+  assert.equal(choose(either, { values: [], text: "Mine", files: 0 }, "a").text, "");
+});
+
+test("a message says its goal only while two goals are open", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const say = (more: object) => s.service("POST", `/api/service/chats/${s.chat.id}/agent-messages`, { agent: "designer", text: "The page is ready.", ...more });
+    assert.equal((await say({ about: "x" })).status, 400);
+    const m = h.app.svc.message((await say({ about: s.task.id })).json.messageId)! as any;
+    assert.equal(m.meta.about, s.task.id);
+    const goals = () => (h.app.db.prepare("SELECT g.*, p.plan_id FROM plan_groups g JOIN plan_group_plans p ON p.group_id = g.id").all() as any[]).map((r) => ({ id: r.id, name: r.name, createdAt: 0, plans: [r.plan_id] }));
+    const tasks = () => h.app.svc.tasks() as any[];
+    assert.equal(groupAbove(m, goals(), tasks()), "");
+    const other = (await s.plan("other-page")).json.tasks[0];
+    assert.equal(groupAbove(m, goals(), tasks()), "example-page");
+    assert.equal(groupAbove({ ...m, meta: { planId: tasks().find((t) => t.id === other.id).planId } }, goals(), tasks()), "other-page");
+    assert.equal(groupAbove({ ...m, meta: {} }, goals(), tasks()), "", "one that is about nothing says nothing");
+    h.app.svc.updateTask(other.id, { status: "done" });
+    assert.equal(groupAbove(m, goals(), tasks()), "");
+  } finally {
+    await h.close();
+  }
+});

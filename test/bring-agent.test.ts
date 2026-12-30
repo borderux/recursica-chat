@@ -4,6 +4,8 @@
 // person undid it or took that agent out. Generic names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { startApp, setupOwner, mockAgent, Client, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { bringCommand } from "../server/src/bringagent.ts";
@@ -119,6 +121,21 @@ test("Undo takes it out, ends its work there, and stays; so does a person who re
     assert.equal((await s.bring(chat, task)).json.reason, "removed");
     const next = await s.work();
     assert.equal((await s.bring(next.chat, next.task)).status, 201, "another chat is another decision");
+  } finally {
+    await h.close();
+  }
+});
+
+test("cli agent-brings and agent-stop: refused for anyone but root", { skip: process.getuid?.() === 0 ? "running as root" : false }, async () => {
+  const h = await startApp();
+  try {
+    await seed(h);
+    const env = { ...process.env, CIRCLECHAT_DATA: h.dir, CIRCLECHAT_MASTER_KEY: (h.app.cfg as any).masterKey };
+    for (const args of [["agent-brings", "designer", "reviewer"], ["agent-brings"], ["agent-stop", "designer", "--off"]]) {
+      const r = spawnSync(process.execPath, [join(import.meta.dirname, "..", "server", "src", "cli.ts"), ...args], { env, encoding: "utf8" });
+      assert.deepEqual([r.status, r.stdout], [2, ""], args.join(" "));
+      assert.match(r.stderr, /only root may run this: use sudo/);
+    }
   } finally {
     await h.close();
   }

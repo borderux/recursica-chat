@@ -623,7 +623,7 @@ export interface TaskComment {
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
   choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string; ends?: true; small?: true; unavailable?: string; menu?: string; now?: true; list?: ChoiceList; field?: ChoiceField; said?: string; why?: string }[] | null;
   /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
-  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; given?: { value: string; label: string }; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
+  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; given?: { value: string; label: string }; groups?: Record<string, { values: string[]; text?: string; files?: string[] }>; said?: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, and whether people may answer in their own words. */
   title?: string;
   ownAnswer?: true;
@@ -648,6 +648,11 @@ export interface TaskComment {
   stays?: true;
   replaces?: string;
   notice?: string;
+  /** Several questions on one card, and the button of their window (server/src/questiongroups.ts). The answer then has `groups`, and `said`, all of it in one line. */
+  groups?: { id: string; label: string; choices: { value: string; label: string; description?: string; recommended?: true; file?: true; note?: true }[]; many?: true; own?: true }[];
+  groupsButton?: string;
+  /** Several pictures (server/src/questionpictures.ts). */
+  pictures?: { file: string; label: string }[];
 }
 export interface Memory {
   id: string;

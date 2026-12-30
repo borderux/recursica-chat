@@ -563,3 +563,35 @@ test("between two steps the chat says what comes next, and a change has one time
   assert.deepEqual(changeNow(100, { worked: 80, since: 40 }, m({ line: "Changing the layout." })), { kind: "working", on: "Changing the layout", says: true, clock: { worked: 0, since: 100 } });
   assert.equal(changeNow(100, { worked: 80, since: 40 }, m({ line: "The layout is ready for you", waiting: true })).on, "Changing this");
 });
+
+test("finished work goes on in its own message, last again, with its time, and what was asked of it before is over", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const page = s.task("Order list");
+    const rows = (state: string) => [{ id: "pages", name: "Design pages", line: "", state }, { id: "list", name: "Order list", line: "", state, taskId: page, under: "pages" }];
+    const id = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Designing.", helpers: rows("running"), wholeStop: true })).json.messageId as string;
+    const patch = (b: object) => s.service("PATCH", `/api/service/status/${id}`, b);
+    assert.deepEqual((await s.service("GET", `/api/service/status/${id}`)).json.helpers.map((x: any) => x.under), [undefined, "pages"]);
+    for (const under of ["list", "gone", 3]) assert.equal((await patch({ helpers: [rows("running")[0], { ...rows("running")[1], under }] })).status, 400, String(under));
+    await s.owner.post(`/api/status/${id}/stop`, {});
+    await patch({ done: true, line: "The design is ready.", helpers: rows("done") });
+    const ended = svc.message(id)!;
+    await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "The preview is ready." });
+    assert.equal((await patch({ line: "Again." })).status, 409, "done stays done");
+    assert.equal((await patch({ again: true, done: true })).status, 400);
+    const again = await patch({ again: true, line: "Changing the list.", helpers: rows("running") });
+    assert.equal(again.status, 200, JSON.stringify(again.json));
+    const m = svc.message(id)!;
+    assert.deepEqual([m.meta.done, m.body, again.json.stop, m.meta.stop], [false, "Changing the list.", undefined, undefined]);
+    assert.ok(m.meta.clock.since && m.meta.clock.worked >= ended.meta.clock.worked);
+    assert.equal(m.meta.startedAt, ended.meta.startedAt);
+    assert.equal(svc.messages(s.chat).at(-1)!.id, id, "last in the chat");
+    assert.equal(stopPlace(m.meta), "button");
+    assert.equal((await patch({ again: true })).status, 200, "sent twice, it changes nothing");
+    assert.equal((await patch({ done: true })).status, 200);
+  } finally {
+    await h.close();
+  }
+});

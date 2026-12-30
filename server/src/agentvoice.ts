@@ -51,7 +51,7 @@
 // - PATCH /api/service/status/:messageId { line?, helpers?, done?, waiting? } → 200 with the status body. Only the
 //   service that posted it, in a chat it still sees (404 otherwise); any other message, a person's, an
 //   agent's text or another service's status, is 404 too. A status message that is done takes no more
-//   change (409): done is final. helpers replaces the list
+//   change (409), unless again: true opens it: its agent works on it once more, and the message goes on, last in the chat. helpers replaces the list
 //   wholesale; each helper's request (below) is kept by its id across replacements. Sends
 //   `message_updated` when something changed.
 //   With text (markdown, 1 to 20000 characters after trimming) and agent, the agent that posted it, the
@@ -146,6 +146,8 @@ export interface Helper {
   state: HelperState;
   taskId?: string;
   url?: string;
+  /** The helper it's a line under, one of the same message. */
+  under?: string;
   request?: HelperRequest;
 }
 /** A helper that has finished takes no request. */
@@ -207,7 +209,12 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
       if (!httpsUrl(h.url)) return { error: `${at}'s url is an https address` };
       helper.url = h.url;
     }
+    if (h.under !== undefined && h.under !== null) helper.under = h.under;
     out.push(helper);
+  }
+  for (const [i, h] of out.entries()) {
+    const over = h.under === undefined ? undefined : out.find((x) => x.id === h.under);
+    if (h.under !== undefined && (!over || over === h || over.under !== undefined)) return { error: `helper ${i + 1}'s under is the id of another helper in the list, one that is under none` };
   }
   return out;
 }
@@ -283,6 +290,7 @@ function statusBody(app: App, mid: string): { messageId: string; line: string; d
     const out: Helper = { id: h.id, name: h.name, line: h.line, state: h.state };
     if (h.taskId) out.taskId = h.taskId;
     if (h.url) out.url = h.url;
+    if (h.under) out.under = h.under;
     if (h.request) out.request = h.request;
     return out;
   });
@@ -353,7 +361,7 @@ const readable = (x: Record<string, any>) => JSON.stringify([x.line, x.done, !!x
  * Writes a status message's line, helpers (with their kept requests), done and waiting, and sends
  * message_updated if anything changed. Its clocks go with it, and once it's done it stays where the chat ends now.
  */
-function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean; answered?: boolean; stopSent?: object | null; held?: object | null }, o: Sync = { at: now(), heard: true }): void {
+function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean; again?: boolean; answered?: boolean; stopSent?: object | null; held?: object | null }, o: Sync = { at: now(), heard: true }): void {
   let m = app.svc.message(mid);
   if (!m || (m.kind as string) !== "status") return;
   const requests = requestsOf(app.db, mid);
@@ -392,7 +400,7 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
     m = { ...m, ts };
   }
   const body = meta.line;
-  if (body === m.body && JSON.stringify(meta) === JSON.stringify(m.meta) && !o.park) return;
+  if (body === m.body && JSON.stringify(meta) === JSON.stringify(m.meta) && !o.park && !patch.again) return;
   if (o.park || (meta.done && !m.meta.done && !m.meta.parked)) {
     if (o.park) meta.parked = true;
     const { ts, startedAt } = settle(app.db, m, o.at);
@@ -428,6 +436,17 @@ function endAsAnswer(app: App, mid: string, line: string, text: string, helpers:
   if (buttons) meta.buttons = buttons;
   app.db.prepare("UPDATE messages SET kind = 'text', body = ?, meta = ? WHERE id = ?").run(text, JSON.stringify(meta), mid);
   app.bus.emitEvent({ type: "message_updated", chatId: m.chatId, message: { ...m, kind: "text", body: text, meta, ...mentionsNow(app, mid, { body: text, meta }) } });
+}
+
+/**
+ * Finished work goes on in its own message, last in the chat again: its steps and its time go on from where they
+ * were, and what people asked of the work before, such as a stop, is over.
+ */
+function reopen(app: App, m: { id: string; chatId: string; ts: number; meta: Record<string, any> }): void {
+  const { stop: _s, stopSent: _t, held: _h, parked: _p, waiting: _w, ...meta } = m.meta;
+  app.db.prepare("DELETE FROM agent_status_requests WHERE message_id = ?").run(m.id);
+  const { startedAt } = settle(app.db, m);
+  app.db.prepare("UPDATE messages SET meta = ? WHERE id = ?").run(JSON.stringify({ ...meta, done: false, startedAt }), m.id);
 }
 
 /** A status message's `waiting` from a request: true or false, or left out. */
@@ -469,7 +488,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, questionStays: true, workClock: true, wholeStop: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, questionStays: true, workClock: true, wholeStop: true, workAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -506,7 +525,9 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
         const buttons = parseButtons(db, b);
         if (buttons && "refused" in buttons) throw new Refusal(400, buttons.refused);
         // stored and shown only, as the agent: insertMessage routes nothing, so nobody wakes
-        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: q ? { question: q } : buttons ? { buttons } : {} });
+        // the work it's about, so the chat can name its goal where several are open (web/src/groupabove.ts)
+        if (b.about !== undefined && (typeof b.about !== "string" || svc.task(b.about)?.chatId !== chat.id)) throw new Refusal(400, "about is the id of a task in this chat");
+        const m = svc.insertMessage({ chatId: chat.id, authorType: "agent", authorId: agent.id, kind: "text", body: text, meta: { ...(q ? { question: q } : buttons ? { buttons } : {}), ...(b.about ? { about: b.about } : {}) } });
         heardAfterStop(app, chat.id, agent.id, q ? (q as { taskId: string }).taskId : undefined);
         return c.json({ messageId: m.id }, 201);
       }),
@@ -576,7 +597,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
     scope.handled(voiced(async (c) => {
       const r = ownStatus(c);
       const b = await json(c);
-      const patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean } = {};
+      const patch: { line?: string; helpers?: Helper[]; done?: boolean; waiting?: boolean; again?: boolean } = {};
       patch.waiting = parseWaiting(b.waiting);
       if (b.line !== undefined) {
         const line = parseText(b.line, "line", 1, MAX_LINE);
@@ -595,8 +616,14 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
       }
       const m = svc.message(r.message_id)!;
       if ((m.kind as string) !== "status") throw new Refusal(409, "this status message ended as the agent's answer");
-      // done is final: a finished message never changes
-      if (m.meta.done === true) throw new Refusal(409, "this status message is done: it doesn't change");
+      if (b.again !== undefined && typeof b.again !== "boolean") throw new Refusal(400, "again is true or false");
+      if (b.again === true && (b.text !== undefined || patch.done)) throw new Refusal(400, "again opens the message: it takes no text and no done");
+      if (b.again === true && m.meta.done === true) {
+        reopen(app, m);
+        patch.again = true; // said to every page, whatever else changes
+      }
+      // done is final, but for its agent working on it again: a finished message never changes
+      else if (m.meta.done === true) throw new Refusal(409, "this status message is done: it doesn't change");
       if (b.text !== undefined) {
         // the answer is in the agent's name: only the agent that posted the status message gives it
         if (b.agent === undefined) throw new Refusal(400, "text needs agent: the agent that posted the status message");

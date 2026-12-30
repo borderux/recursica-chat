@@ -102,6 +102,8 @@ import { CLOSED_TEXT, closeQuestion, closedField, type Closed } from "./question
 import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
+import { GROUPS, changesSomething, checkGroups, groupAnswers, groupsSaid, parseGroups, storedGroupAnswers, type GroupAnswers, type QuestionGroup } from "./questiongroups.ts";
+import { parsePictures, type LabelledPicture } from "./questionpictures.ts";
 import { changing, parseStays, replacedBy, takePlace } from "./questionstays.ts";
 import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
 import { choiceRefusal, forPerson, rolesToAnswer, valuesFor, withChoiceRoles } from "./choiceroles.ts";
@@ -167,7 +169,7 @@ export interface TaskComment {
   answerTo: string | null;
   choice: string | null;
   /** On a question: its answer once there is one, else null. Always null on other comments. `text`: an answer in the person's own words (choice "own"). */
-  answer: { by: Author; choice: string; choices?: string[]; given?: Given; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
+  answer: { by: Author; choice: string; choices?: string[]; given?: Given; groups?: GroupAnswers; said?: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, when the agent gave one. */
   title?: string;
   /** On a question: people may answer in their own words. */
@@ -192,6 +194,11 @@ export interface TaskComment {
   stays?: true;
   replaces?: string;
   notice?: string;
+  /** On a question with several on one card, and the button of their window (questiongroups.ts): its answer then carries `groups`, and `said`, the answer in one line. */
+  groups?: QuestionGroup[];
+  groupsButton?: string;
+  /** On a question: several pictures (questionpictures.ts). */
+  pictures?: LabelledPicture[];
 }
 
 const ready = new WeakSet<object>();
@@ -201,7 +208,7 @@ export function table(db: DB): void {
   sharedTaskComments(db); // the table itself (sharedtables.ts)
   // questions and answers: added in place to a table made before them
   const cols = (db.prepare("SELECT name FROM pragma_table_info('task_comments')").all() as any[]).map((c) => c.name);
-  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions", "series", "picture", "pick", "picks", "given", "closed"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
+  for (const col of ["choices", "answer_to", "choice", "work_roles", "title", "own_answer", "answer_files", "details", "training", "trains", "mentions", "series", "picture", "pick", "picks", "given", "closed", "group_answers"]) if (!cols.includes(col)) db.exec(`ALTER TABLE task_comments ADD COLUMN ${col} TEXT`);
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS task_comments_answer ON task_comments(answer_to) WHERE answer_to IS NOT NULL");
   ready.add(db);
 }
@@ -234,9 +241,9 @@ export function parseCommentBody(raw: unknown): string {
  * false, an ordinary one. With `pick`, 1 to MAX_PICK_CHOICES of what questionpick.ts takes. Throws a 400
  * that says what's wrong.
  */
-export function parseChoices(raw: unknown, pick?: QuestionPick): Choice[] {
+export function parseChoices(raw: unknown, pick?: QuestionPick, groups = false): Choice[] {
   const menus = !pick && asksMenus(raw);
-  const [min, max] = pick || menus ? [1, MAX_PICK_CHOICES] : [MIN_CHOICES, MAX_CHOICES];
+  const [min, max] = pick || menus ? [1, MAX_PICK_CHOICES] : [groups ? 1 : MIN_CHOICES, MAX_CHOICES];
   if (!Array.isArray(raw)) throw new CommentRefusal(400, "choices must be a list of { value, label }");
   if (raw.length < min || raw.length > max) throw new CommentRefusal(400, `a question has ${min} to ${max} choices, not ${raw.length}`);
   const out: Choice[] = [];
@@ -347,7 +354,7 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     choices,
     answerTo: questionOf(r.answer_to),
     choice: r.choice ?? null,
-    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, ...(answerRow.picks ? { choices: storedPicks(answerRow.picks) } : {}), ...(answerRow.given ? { given: storedGiven(answerRow.given) } : {}), at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
+    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, ...(answerRow.picks ? { choices: storedPicks(answerRow.picks) } : {}), ...(answerRow.given ? { given: storedGiven(answerRow.given) } : {}), ...(answerRow.group_answers ? { groups: storedGroupAnswers(answerRow.group_answers), ...(answerRow.deleted_at === null ? { said: answerRow.body } : {}) } : {}), at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
     ...(choices && r.title ? { title: named(r.title, now) } : {}),
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
@@ -361,6 +368,9 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     ...(kept.stays ? { stays: kept.stays } : {}),
     ...(kept.replaces ? { replaces: kept.replaces } : {}),
     ...(kept.notice ? { notice: named(kept.notice, now) } : {}),
+    ...(kept.groups ? { groups: kept.groups } : {}),
+    ...(kept.groupsButton ? { groupsButton: kept.groupsButton } : {}),
+    ...(kept.pictures ? { pictures: kept.pictures } : {}),
   };
 }
 
@@ -456,12 +466,15 @@ export function announce(app: App, taskId: string, ...commentIds: string[]): Tas
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; groups?: unknown; groupsButton?: unknown; pictures?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
   if (pick && card.ownAnswer === true) throw new CommentRefusal(400, "a question with a pick takes one of its choices only, no ownAnswer");
-  const parsed = rawChoices === undefined ? null : parseChoices(rawChoices, pick);
+  const grouped = parseGroups(card, rawChoices !== undefined);
+  if (pick && grouped.groups) throw new CommentRefusal(400, "a question has groups or a pick, not both");
+  const parsed = rawChoices === undefined ? null : parseChoices(rawChoices, pick, !!grouped.groups);
+  if (parsed) checkGroups(grouped, parsed, card.ownAnswer === true);
   const roles = asComment(() => parseQuestionRoles(app.db, rawWorkRoles, !!parsed));
   const choices = parsed && asComment(() => withChoiceRoles(app.db, rawChoices, parsed, roles, !pick));
   // a question card's title, and whether people may answer in their own words: questions only
@@ -477,13 +490,14 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const stays = parseStays(app.db, taskId, author.id, card, !!choices);
   const series = parseSeries(card.series, !!choices);
   const picture = parsePicture(app.db, taskId, card.picture, !!choices);
+  const pictures = parsePictures(app.db, taskId, card.pictures, !!choices, !!picture);
   oneAtATime(app.db, taskId, series);
   const work = choices ? workBefore(app.db, task) : undefined;
   const names = choices ? namesAtStart(app.db, task.planId, { title, body, details }, choices) : undefined;
   const cid = id("tcm_");
   app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture, pick) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays, ...grouped, pictures })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null);
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
   if (choices && !holdForQuestion(app, taskId) && task.planId) app.svc.refreshPlanCard(task.planId);
@@ -508,7 +522,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
  * marked `again` takes a new answer after the first (questionpick.ts). A choice with a list or a field
  * takes `rawValue` (choiceinputs.ts).
  */
-export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown, rawTrains?: unknown, rawChoices?: unknown, rawNote?: unknown, rawValue?: unknown): TaskComment {
+export function answerQuestion(app: App, taskId: string, questionId: string, userId: string, rawChoice: unknown, at = now(), rawText?: unknown, rawFiles?: unknown, rawTrains?: unknown, rawChoices?: unknown, rawNote?: unknown, rawValue?: unknown, rawGroups?: unknown): TaskComment {
   table(app.db);
   const db = app.db;
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ?").get(questionId, taskId) as any;
@@ -532,7 +546,11 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const own = !pick && rawChoice === undefined && rawText !== undefined;
   if (own && !q.own_answer) throw new CommentRefusal(400, "This question takes one of its choices only");
   const text = own ? parseCommentBody(rawText) : "";
-  const picked = own ? { value: OWN, label: text } : all ? { value: all[0].value, label: joined(all.map((c) => c.label)) } : menuAnswer(choices.find((c) => c.value === rawChoice));
+  // several questions answered at once, by their one button or in their window (questiongroups.ts)
+  const { groups, groupsButton } = keptOf(choices);
+  const fromGroups = !!groups && !own && (!groupsButton || rawChoice === GROUPS);
+  if (!fromGroups && rawGroups !== undefined) throw new CommentRefusal(400, "That choice takes no groups");
+  const picked = fromGroups && groupsButton ? { value: GROUPS, label: groupsButton } : own ? { value: OWN, label: text } : all ? { value: all[0].value, label: joined(all.map((c) => c.label)) } : menuAnswer(choices.find((c) => c.value === rawChoice));
   if (!picked) throw new CommentRefusal(400, `choice must be one of: ${valuesFor(db, choices, userId).join(", ")}`);
   // what the choice asks for on the card, checked against the question's own list (choiceinputs.ts)
   const taken = own || all ? undefined : choices.find((c) => c.value === rawChoice);
@@ -540,14 +558,16 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const notYours = taken ? choiceRefusal(db, taken, userId) : "";
   if (notYours) throw new CommentRefusal(403, notYours);
   const given = givenWith(taken, rawValue);
-  const label = given ? saidLine(taken!.said!, given) : picked.label;
+  const grouped = fromGroups ? groupAnswers(db, taskId, userId, groups, rawGroups) : undefined;
+  if (grouped && groupsButton && !changesSomething(groups!, grouped)) throw new CommentRefusal(400, "Nothing is changed yet");
+  const label = given ? saidLine(taken!.said!, given) : grouped ? groupsSaid(groups!, grouped, !!groupsButton) || picked.label : picked.label;
   // the note the choice waits for, from the same field: checked before anything is stored
   if (rawNote !== undefined && !("note" in picked && picked.note)) throw new CommentRefusal(400, "That choice doesn't take a note");
   const note = rawNote === undefined ? undefined : parseCommentBody(rawNote);
   // a file choice: the person's uploads on this task (designfiles.ts)
   const isFile = "file" in picked && picked.file === true;
   if (!isFile && rawFiles !== undefined) throw new CommentRefusal(400, "That choice doesn't take files");
-  const files = isFile ? answerFileIds(db, taskId, userId, rawFiles) : null;
+  const files = isFile ? answerFileIds(db, taskId, userId, rawFiles) : Object.values(grouped ?? {}).flatMap((g) => g.files ?? []);
   if (files && !Array.isArray(files)) throw new CommentRefusal(400, files.refusal);
   // whether the answer trains the agent, where the question asks (trainingchoice.ts)
   const trains = parseTrains(rawTrains, q.training);
@@ -556,7 +576,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   const cid = id("tcm_");
   const store = () => {
     // the unique index on answer_to stands behind the check above
-    db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files, trains, mentions, picks, given) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
+    db.prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, answer_to, choice, answer_files, trains, mentions, picks, given, group_answers) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
       cid,
       taskId,
       "user",
@@ -565,11 +585,12 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
       at,
       questionId,
       picked.value,
-      files ? JSON.stringify(files) : null,
+      Array.isArray(files) && files.length ? JSON.stringify(files) : null,
       trains,
       commentMentions(db, mentions(label)),
       picks,
       given ? JSON.stringify(given) : null,
+      grouped ? JSON.stringify(grouped) : null,
     );
   };
   if (!prior) store();
@@ -588,7 +609,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   }
   // the answer as the person's own message in the chat, where the question is (answerbubble.ts)
   if (questionInChat(app, app.svc.task(taskId).chatId, taskId, questionId)) {
-    const names = files?.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
+    const names = !grouped && files.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
     const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : label;
     sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
   }
@@ -662,7 +683,7 @@ export function deleteComment(app: App, taskId: string, commentId: string, by: {
   if (!(r.author_type === "user" && r.author_id === by.id) && !by.admin) throw new CommentRefusal(403, "Only the comment's author or an admin can delete it");
   if (r.deleted_at !== null) return;
   // a question's choices go with its body; an answer keeps answer_to and choice, so its question stays answered
-  app.db.prepare("UPDATE task_comments SET body = '', choices = NULL, mentions = NULL, given = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?").run(at, by.id, commentId);
+  app.db.prepare("UPDATE task_comments SET body = '', choices = NULL, mentions = NULL, given = NULL, group_answers = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?").run(at, by.id, commentId);
   announce(app, taskId, commentId);
 }
 
@@ -735,7 +756,7 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
     return answer(c, () => {
       const u = c.get("user");
       const t = visibleTask(u, c.req.param("id"));
-      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files"), fieldOf(b, "trains"), fieldOf(b, "choices"), fieldOf(b, "note"), fieldOf(b, "value")) }, 201);
+      return c.json({ comment: answerQuestion(app, t.id, c.req.param("cid"), u.id, fieldOf(b, "choice"), now(), fieldOf(b, "text"), fieldOf(b, "files"), fieldOf(b, "trains"), fieldOf(b, "choices"), fieldOf(b, "note"), fieldOf(b, "value"), fieldOf(b, "groups")) }, 201);
     });
   });
 }
@@ -772,7 +793,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice"), groups: fieldOf(b, "groups"), groupsButton: fieldOf(b, "groupsButton"), pictures: fieldOf(b, "pictures") };
       // asked again after a restart: the question that's there (questionstays.ts)
       const there = replacedBy(db, t.id, card.replaces);
       if (there) return c.json({ comment: seen(asAsked(db, commentById(db, there))) });

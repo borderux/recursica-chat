@@ -7,9 +7,9 @@ import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
 import { goesOn } from "../worklast.ts";
-import { ChatWork } from "./chatwork.ts";
+import { ChatWork, GroupAbove } from "./chatwork.tsx";
 import { MoreMenu } from "./moremenu.tsx";
-import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperHref, helperStateLabel, inRows, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
@@ -99,13 +99,14 @@ function HelperName({ h }: { h: StatusHelper }) {
 function Rows({ rows, className = "" }: { rows: StatusHelper[]; className?: string }) {
   return (
     <ul className={"voice-helpers" + className}>
-      {rows.map((h) => (
-        <li key={h.id}>
+      {inRows(rows).map((h) => (
+        <li key={h.id} className={h.under ? "voice-under" : undefined}>
           <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : helperStateLabel(h)}</span>
           <span className="voice-name">
             <HelperName h={h} />
           </span>
-          <WorkClock c={h.clock} />
+          {/* one clock at a time: the line's that runs, not its step's too */}
+          {!(h.clock?.since && rows.some((x) => x.under === h.id && x.clock?.since)) && <WorkClock c={h.clock} />}
           {h.line && (
             <span className="voice-hline">
               <VoiceText text={h.line} />
@@ -151,10 +152,11 @@ function Folded({ text, clock, rows, more, className = "" }: { text: string; clo
 /** The steps an answer keeps from its status message, under its text in the thread, folded to one line. */
 export function AnswerRows({ m }: { m: Message }) {
   const rows = answerRows(m);
+  const steps = rows.filter((r) => !r.under);
   if (!rows.length) return null;
   return (
     <div className="voice-answer">
-      <Folded text={rows.length === 1 ? rows[0].name : `${rows.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
+      <Folded text={steps.length === 1 ? steps[0].name : `${steps.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
     </div>
   );
 }
@@ -234,6 +236,7 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
       {last ? <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} /> : <span className="spacer" />}
       <div className="stackm">
         {first && <span className="name">{nameLine(a)}</span>}
+        <GroupAbove m={m} />
         <div className="bub agent">
           {whole ? (
             <>

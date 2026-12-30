@@ -24,7 +24,8 @@
 //   or more at once, and, where its answer can be changed, "Change" (ui/questionpick.tsx);
 // - a question whose choices sit in small menus (server/src/questionmenus.ts): the menus, then the other
 //   choices as buttons (ui/questionmenus.tsx);
-// - the picture it is about, with the spot marked (ui/questionpicture.tsx).
+// - the picture it is about, with the spot marked (ui/questionpicture.tsx), or several (ui/questionpictures.tsx);
+// - several questions answered with one button, or in a window (ui/questiongroups.tsx).
 // - a question nobody answered in time (server/src/questionclosed.ts): one line in the chat says so and what the
 //   agent took; the window keeps the choices, without a button (ui/questionclosed.tsx).
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
@@ -48,7 +49,7 @@ import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
 import { questionHeading, textUnderTitle, wholeTitle } from "../questionsaid.ts";
-import { answerField, buttonChoices, fieldAnswer, turn } from "../answerfield.ts";
+import { answerField, buttonChoices, changeChoice, fieldAnswer, turn } from "../answerfield.ts";
 import { boardUrl, NO_FILTERS } from "../board.ts";
 import { AnswerFieldForm } from "./answerfield.tsx";
 import { asksMore } from "../choiceinputs.ts";
@@ -56,6 +57,8 @@ import { ChoiceInput } from "./choiceinput.tsx";
 import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
+import { QuestionPictures } from "./questionpictures.tsx";
+import { GroupsButton, QuestionGroups, type GroupsAnswer } from "./questiongroups.tsx";
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
 import { QuestionMenus } from "./questionmenus.tsx";
 import { hasMenus } from "../questionmenus.ts";
@@ -162,6 +165,25 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const more = live ? choices.find((c) => c.value === turned && asksMore(c)) : undefined;
   // one field at a time
   const field = live && !more ? answerField(q, turned) : null;
+  const [begin, setBegin] = useState<{ text: string }>();
+  // several questions at once: the server's own answer is shown, since it says all of it in one line
+  const answerGroups = (a: GroupsAnswer) => {
+    if (busy || ans) return Promise.resolve(false);
+    setBusy(true);
+    return api
+      .post<{ comment: TaskComment }>(`/api/tasks/${q.taskId}/comments/${q.id}/answer`, withTrains(a, q, trains))
+      .then((r) => {
+        onAnswered(r.comment);
+        onAnswered({ ...q, answer: { by: r.comment.author, choice: a.choice, groups: a.groups, said: r.comment.body, at: r.comment.createdAt } });
+        return true;
+      })
+      .catch((e) => {
+        // what's missing is said on the form; answered already, or gone: show what the server has now
+        if (e instanceof ApiError && e.status !== 400) reload();
+        throw e;
+      })
+      .finally(() => setBusy(false));
+  };
   const card = useRef<HTMLElement>(null);
   const closeMore = () => {
     card.current?.querySelector<HTMLElement>(`button[data-choice="${turned}"]`)?.focus();
@@ -175,6 +197,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {!short && !said && <div className="q-title">{wholeTitle(q) || (lapsed ? `${name} asked` : `${name} needs input`)}</div>}
       {!short && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
       {!short && q.picture && <QuestionPicture picture={q.picture} />}
+      {!short && q.pictures && <QuestionPictures pictures={q.pictures} onAsk={live && changeChoice(q) ? (label) => (setTurned(""), setBegin({ text: `${label}: ` })) : undefined} />}
       {q.link && (!short || inWindow) && (
         <a className="btn sm q-look" href={q.link.url} target="_blank" rel="noopener noreferrer nofollow" data-question-link>
           {q.link.label}
@@ -191,6 +214,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
         ) : (
           <ul className="q-pick-names small muted">{choices.map((c) => <li key={c.value}>{c.label}</li>)}</ul>
         )
+      ) : q.groups && !q.groupsButton ? (
+        live && <QuestionGroups q={q} busy={busy} onSend={answerGroups} />
       ) : hasMenus(q) ? (
         <QuestionMenus q={q} live={live} busy={busy} turned={turned} onChoose={take} />
       ) : quickAnswers(q) ? (
@@ -238,8 +263,9 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           </tbody>
         </table>
       )}
+      {live && q.groupsButton && <GroupsButton q={q} busy={busy} onSend={answerGroups} />}
       {more && <ChoiceInput key={more.value} c={more} busy={busy} onSend={(given) => void answer({ choice: more.value, value: given.value }, undefined, given)} onClose={closeMore} />}
-      {field && <AnswerFieldForm field={field} turned={!!turned} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
+      {field && <AnswerFieldForm field={field} turned={!!turned} begin={begin} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
       {live && choices.some((c) => c.file) && (
         <input
           ref={picker}

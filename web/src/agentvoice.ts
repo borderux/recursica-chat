@@ -27,6 +27,8 @@ export interface StatusHelper {
   state: HelperState;
   taskId?: string;
   url?: string;
+  /** The row it's a line under. */
+  under?: string;
   request?: "stop" | "background";
   /** How long it has worked (server/src/workclock.ts). */
   clock?: WorkClock;
@@ -146,10 +148,18 @@ export const answered = (m: { kind: string; meta?: Record<string, any> }): boole
 /** The rows an answer keeps from its status message, shown under its text; none for any other message. */
 export const answerRows = (m: { kind: string; meta?: Record<string, any> }): StatusHelper[] => (answered(m) ? statusView(m.meta).rows : []);
 
-/** The plans whose cards a status message stands in for, or an answer that was one. */
+/** Rows with the lines under each of them right after it. */
+export function inRows(rows: StatusHelper[]): StatusHelper[] {
+  const known = new Set(rows.map((r) => r.id));
+  return rows.filter((r) => !r.under || !known.has(r.under)).flatMap((r) => [r, ...rows.filter((x) => x.under === r.id && x !== r)]);
+}
+
+/** The plans whose cards a status message stands in for, or an answer that was one: the one it names, and those with a task it has a row for. */
 export function plansShownAsStatus(msgs: { kind: string; meta: Record<string, any> }[], on = voice): Set<string> {
   const out = new Set<string>();
   if (!on) return out;
+  const rows = new Set(msgs.filter((m) => m.kind === "status" || answered(m)).flatMap((m) => statusView(m.meta).rows.map((h) => h.taskId).filter(Boolean)));
+  for (const m of msgs) if (m.kind === "plan" && Array.isArray(m.meta?.steps) && m.meta.steps.some((s: any) => rows.has(s?.id)) && m.meta.planId) out.add(String(m.meta.planId));
   for (const m of msgs) if ((m.kind === "status" || answered(m)) && typeof m.meta?.planId === "string" && m.meta.planId) out.add(m.meta.planId);
   return out;
 }

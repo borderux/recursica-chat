@@ -4,14 +4,22 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { AnswerField } from "../answerfield.ts";
 
-/** `turned`: a button on the card turned the field to its choice, so it takes the focus. */
-export function AnswerFieldForm({ field, turned, busy, onSend }: { field: AnswerField; turned: boolean; busy: boolean; onSend: (text: string) => void }) {
+/** `begin`: words to start the field with. `turned`: a button on the card turned the field to its choice, so it takes the focus. */
+export function AnswerFieldForm({ field, turned, begin, busy, onSend }: { field: AnswerField; turned: boolean; begin?: { text: string }; busy: boolean; onSend: (text: string) => void }) {
   const id = useId();
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (turned) box.current?.focus();
   }, [turned, field.value]);
+  // a change to one of the card's pictures begins with its name, after what's written already
+  useEffect(() => {
+    const el = box.current;
+    if (!begin || !el) return;
+    setText((t) => (t.trim() ? `${t.trimEnd()}\n` : "") + begin.text);
+    el.focus();
+    el.scrollIntoView({ block: "nearest" });
+  }, [begin]);
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (text.trim() && !busy) onSend(text.trim());
