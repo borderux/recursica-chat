@@ -18,10 +18,14 @@ export function MoreMenu({ label, icon, onPick }: { label: string; icon: string;
     };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", key);
-    box.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
+    // it belongs to its row: it goes when the row moves away
+    const gone = () => setOpen(false);
+    document.addEventListener("scroll", gone, true);
+    box.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("keydown", key);
+      document.removeEventListener("scroll", gone, true);
     };
   }, [open]);
   return (

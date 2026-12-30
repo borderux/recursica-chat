@@ -14,6 +14,7 @@
 //   as why the change came to nothing.
 // - A question on the task without `replaces` ends `changing`: the old card goes, as any answered one's does.
 // - Storage: with what a question keeps (questioncards.ts Kept). GET /api/service/features: questionStays.
+import { settle } from "./workclock.ts";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { CommentRefusal } from "./taskcomments.ts";
@@ -74,6 +75,8 @@ export function takePlace(app: App, t: { id: string; chatId: string }, questionI
     const m = svc.message(id)!;
     // a message that says only its question's title says the new one's
     if (m.body.trim() === title(replaces) && title(questionId)) db.prepare("UPDATE messages SET body = ? WHERE id = ?").run(title(questionId), id);
+    // it's the newest thing said, below what people wrote meanwhile
+    settle(db, m, at);
     svc.updateMessageMeta(id, { question: { ...m.meta.question, commentId: questionId } });
   }
 }

@@ -118,12 +118,13 @@ function Rows({ rows, className = "" }: { rows: StatusHelper[]; className?: stri
 }
 
 /** One line that opens the steps under it, and stays open whatever comes after it in the chat. */
-function Folded({ line, clock, rows, more, className = "" }: { line: ReactNode; clock?: Clock; rows: StatusHelper[]; more?: ReactNode; className?: string }) {
+function Folded({ text, clock, rows, more, className = "" }: { text: string; clock?: Clock; rows: StatusHelper[]; more?: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
+  const last = text.trimEnd().lastIndexOf(" ") + 1;
   if (!rows.length)
     return (
       <div className="voice-one">
-        <span className="voice-line">{line}</span> <WorkClock c={clock} />
+        <span className="voice-line"><WithTimes text={text} /></span> <WorkClock c={clock} />
         {more}
       </div>
     );
@@ -132,7 +133,11 @@ function Folded({ line, clock, rows, more, className = "" }: { line: ReactNode; 
       <div className="voice-one">
         <button type="button" className="voice-fold" aria-expanded={open} onClick={() => setOpen((x) => !x)} data-steps>
           <span className="voice-line">
-            {line} <Icon n={open ? "down" : "right"} size="sm" />
+            <WithTimes text={text.slice(0, last)} />
+            {/* never alone on a line */}
+            <span className="voice-tail">
+              <WithTimes text={text.slice(last)} /> <Icon n={open ? "down" : "right"} size="sm" />
+            </span>
           </span>
           <WorkClock c={clock} />
         </button>
@@ -149,7 +154,7 @@ export function AnswerRows({ m }: { m: Message }) {
   if (!rows.length) return null;
   return (
     <div className="voice-answer">
-      <Folded line={rows.length === 1 ? rows[0].name : `${rows.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
+      <Folded text={rows.length === 1 ? rows[0].name : `${rows.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
     </div>
   );
 }
@@ -216,7 +221,8 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
   const stopper = <StopWork m={m} />;
   const { tasks } = useContext(ChatWork);
   const next = nextStep(m.meta ?? {}, tasks.some((t) => t.assigneeId === m.authorId && t.status === "needs_you"));
-  const line = <WithTimes text={next ? `Next: ${next}` : shown.text} />;
+  const said = next ? `Next: ${next}` : shown.text;
+  const line = <WithTimes text={said} />;
   const runs = !!clock?.since;
   const silent = clock?.silent && !runs ? clock.silent : 0;
   // it goes on, or nobody hears it: its steps show; ended, or waiting for a person: one line
@@ -239,7 +245,7 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
               {view.rows.length > 0 && <Rows rows={view.rows} />}
             </>
           ) : (
-            <Folded line={line} clock={clock} rows={view.rows} more={stopper} />
+            <Folded text={said} clock={clock} rows={view.rows} more={stopper} />
           )}
           {!!silent && (
             <div className="voice-silent">

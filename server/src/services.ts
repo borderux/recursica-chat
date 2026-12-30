@@ -1097,6 +1097,8 @@ export class Services {
     attachFileIds?: string[];
     /** An agent that hears of this message in another way: an @mention does not wake it a second time. */
     skipAgent?: string;
+    /** An agent it goes to without an @mention (agentvoice.ts). */
+    toAgent?: string;
   }): Message {
     const msg = this.insertMessage({
       chatId: input.chatId,
@@ -1112,7 +1114,7 @@ export class Services {
     const chat = this.chat(input.chatId);
     if (!chat) return msg;
     const agentsHere = this.chatAgents(input.chatId);
-    const targets = new Set<string>();
+    const targets = new Set<string>(input.toAgent ? [input.toAgent] : []);
     if (chat.kind === "dm" && input.authorType === "user") for (const a of agentsHere) targets.add(a.id);
     // a group with just one agent: that agent answers every message from a person, no @ needed
     if (chat.kind === "group" && input.authorType === "user" && agentsHere.length === 1) targets.add(agentsHere[0].id);

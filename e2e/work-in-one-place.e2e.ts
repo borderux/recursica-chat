@@ -134,7 +134,7 @@ test("work runs: its steps with a clock that counts, last in the chat, and the l
   const at = await inner(clock);
   assert.match(at, /^0:\d\d$/);
   await waitFor(async () => (await inner(clock)) !== at, "it counts", 5_000, 100);
-  assert.match(await strip(), /Designer working on Map user flows 0:\d\d/);
+  assert.match(await strip(), /Designer Map user flows 0:\d\d/);
   assert.deepEqual(await page.$$eval(`[data-mid="${work}"] .voice-state`, (l) => l.map((e) => (e as HTMLElement).innerText)), ["working", "next", "next", "next", "next"]);
   assert.equal((await page.$$(`[data-mid="${work}"] [data-stop-work]`)).length, 1, "one Stop");
   await shot("1-work-with-the-clock");
@@ -214,6 +214,7 @@ test("a change: the card stays last, out of use, with the clock and Stop, and th
   assert.equal((await page.$$(".thread [data-stop-work]")).length, 1);
   assert.equal(await page.$$eval(`${card()} button, ${card()} textarea`, (l) => l.every((e) => e.matches(":disabled"))), true, "out of use");
   assert.match(await inner(`.m.me [data-answers="${layoutQ}"]`), /Please put the filters above the plants\./);
+  assert.match(await inner(`[data-changing="${layoutQ}"]`), /Please put the filters above the plants\./, "what they asked for stands with the change");
   const id = say("The rest looks good.");
   await waitFor(async () => (await order()).slice(-2).join() === [id, holder].join(), "a new message goes above the card", 10_000, 100);
   await shot("4-a-change-the-card-stays");

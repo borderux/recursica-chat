@@ -274,7 +274,7 @@ test("one stop for the whole work: told to a service that takes it, else said to
     assert.equal((await s.owner.post(`/api/status/${each}/stop`, {})).status, 200);
     assert.deepEqual([a, b, c].map((t) => svc.task(t).status), ["working", "working", "todo"], "the agent does it");
     const said = () => svc.messages(s.chat).filter((m: any) => m.authorType === "user").map((m: any) => [m.authorId, m.body]);
-    assert.deepEqual(said().slice(-1), [[s.me, "@designer Please stop for now."]]);
+    assert.deepEqual(said().slice(-1), [[s.me, "Please stop for now."]]);
     await waitFor(() => got.some((e) => JSON.stringify(e).includes("Please stop for now.")), "its service hears the message as a typed one");
     const count = said().length;
     await s.owner.post(`/api/status/${each}/stop`, {});
@@ -303,7 +303,16 @@ test("one stop for the whole work: told to a service that takes it, else said to
     assert.equal(place(), "button");
     await s.service("PATCH", `/api/service/status/${whole}`, { done: true });
     await s.owner.post(`/api/status/${each}/stop`, { end: true });
-    assert.deepEqual(said().slice(-1), [[s.me, "@designer stop"]]);
+    assert.deepEqual(said().slice(-1), [[s.me, "stop"]]);
+    // with more agents in the chat it goes to its own agent alone, with no @mention to read
+    const other = (await s.owner.post("/api/agents", { name: "Reviewer", handle: "reviewer", engine: "mock", sandbox: "local" })).json.agent.id;
+    svc.addMember(s.chat, "agent", other);
+    const again = await post({});
+    await s.owner.post(`/api/status/${again}/stop`, {});
+    const sent = svc.messages(s.chat).at(-1) as any;
+    assert.match(sent.body, /^Please stop /);
+    assert.deepEqual(h.app.db.prepare("SELECT agent_id FROM service_requests WHERE message_id = ?").all(sent.id).map((r: any) => r.agent_id), [svc.message(again)!.authorId]);
+    await s.service("PATCH", `/api/service/status/${again}`, { done: true });
     // only the end is "stop" alone, for that ends work for good
     for (const words of [STOP_WORDS.pause, STOP_WORDS.pauseOne("Example app"), STOP_WORDS.pauseOne("")]) assert.ok(words.split(" ").length > 3 && !/^\W*stop\W*$/i.test(words), words);
     // an agent without a way to stop shows none
@@ -471,6 +480,7 @@ test("a card stays while its change is made, and changes in place; asked twice i
     assert.equal(next.status, 201);
     const q2 = next.json.comment.id;
     assert.deepEqual([ref().commentId, svc.message(mid)!.meta.changing, svc.message(mid)!.body], [q2, undefined, "Is this layout right now?"]);
+    assert.ok(svc.message(mid)!.ts > svc.message(note)!.ts, "the chat's newest, in the list of chats too");
     const again = await ask("Is this layout right now?", { replaces: q1 });
     assert.deepEqual([again.status, again.json.comment.id], [200, q2], "asked again after a restart");
     const view = chatQuestionView({ taskId: t, commentId: q1, title: "" }, await list(), "needs_you") as any;

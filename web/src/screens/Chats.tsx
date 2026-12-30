@@ -636,7 +636,7 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
         const w = waits(a);
         const d = now(a);
         const v = d ? (d.kind === "silent" ? "blocked" : "working") : w ? "waiting" : vis(a.status);
-        const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on ? (small || d.says ? d.on : `working on ${d.on}`) : "working") :
+        const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on || "working") :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
         const open = () => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`);
         return (
@@ -645,7 +645,7 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
             className="now-pill"
             role="button"
             tabIndex={0}
-            aria-label={v === "working" ? `Watch ${a.name}${d?.on ? `, working on ${d.on}` : ""}` : undefined}
+            aria-label={v === "working" ? `Watch ${a.name}${d?.on ? `, ${d.on}` : ""}` : undefined}
             onClick={open}
             onKeyDown={(e) => {
               if (e.key !== "Enter" && e.key !== " ") return;

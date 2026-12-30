@@ -10,7 +10,6 @@
 /* a card that stays while its change is made (ui/changing.tsx): out of use, with the work's clock under it */
 .q-hold { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
 .q-hold:disabled .q-card { opacity: .7; }
-.q-changing > .work-clock { margin-left: auto; }
-.q-changing > .work-clock + .voice-stop { margin-left: 0; }
-.q-changing { display: flex; align-items: center; gap: 4px 10px; margin-top: 6px; padding: 8px 14px; border-radius: 14px; background: var(--tint, var(--them)); }
+.q-changing { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content; align-items: center; gap: 4px 10px; margin-top: 6px; padding: 8px 14px; border-radius: 14px; background: var(--tint, var(--them)); }
 .q-notice { margin: 0; font-weight: 500; }
+.q-changing > .q-asked { grid-column: 1 / -1; min-width: 0; color: var(--ink-2); font-size: 13.5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

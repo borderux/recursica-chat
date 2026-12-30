@@ -33,6 +33,7 @@
 .voice-stop > .plan-more { display: block; margin: -2px -8px -2px 0; }
 .voice-helpers .work-clock, .voice-fold .work-clock { text-align: right; }
 .voice-fold .work-clock { margin-left: auto; padding-top: 2px; }
+.voice-tail { white-space: nowrap; }
 .voice-line .i { vertical-align: -3px; }
 .voice-fold { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .voice-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
