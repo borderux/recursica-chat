@@ -46,6 +46,7 @@ import { ChatAvatar, TaskBox, chatTitle } from "./Chats.tsx";
 import { Renamable } from "../ui/planrename.tsx";
 import { RENAME_TEXT } from "../planrename.ts";
 import { PLAN_GROUP_WORD } from "../plangroupword.ts";
+import { VersionList } from "../ui/goalversions.tsx";
 import { PLAN_WORD } from "../planword.ts";
 
 /** The status menu in the window of a person's task. A task an agent runs has none: only "Cancel task". */
@@ -442,6 +443,7 @@ export function TaskModal(props: TaskModalProps) {
           </dd>
         </dl>
         <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} closed={finished} />
+        <VersionList chatId={t.chatId} groupId={props.planGroup?.id} />
         <section className="bt-files" aria-label="Files">
           <div className="bt-h">Files</div>
           {files[t.id]?.length ? <FileChips files={files[t.id]} /> : <div className="small muted">No files yet.</div>}

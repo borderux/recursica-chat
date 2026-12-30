@@ -357,6 +357,12 @@ A service posts a plan as an agent it drives, with steps it already knows: `POST
 - 201 with `{ plan: { id, messageId }, tasks }`, the tasks in step order, as `GET /api/service/chats/:id/tasks` gives them.
 - 404 for a chat none of the service's agents is in, 403 for an agent it doesn't drive, 409 for an agent it drives that isn't in the chat.
 
+**A goal's versions**, while `CIRCLECHAT_GOAL_VERSIONS=on` (otherwise every route here is 404, and `goalVersions` is missing from the features):
+
+- `PUT /api/service/plan-groups/versions` `{ key, chatId, agent, open: { number, state? } | null, saved: [{ number, name?, by?, at, approved?, url? }], workRoles?, notSaved?: { number, why } }` replaces what the service sent before. `open` is the version with changes nobody saved; `state`, up to 64 characters, is the service's own mark for what it holds. At most 50 saved versions, a name of 60 characters and a `why` of 200. `by` is a person's id; left out, who saved it and its name stay as they were, or are those of the press. `workRoles`: only a person with one of them may press; left out, everyone in the chat may.
+- `POST /api/plan-groups/:id/save-version` `{ number, state?, name? }`, for a person in the chat. The first press counts until the service answers with that number in `saved` or `notSaved`; a later one is 409, and so is one whose `state` isn't the open version's. The service gets `{ type: "version_save", id, key, chatId, number, state?, name?, by, at }` on its socket; `id` is the press's own.
+- `GET /api/service/plan-groups/versions?key=`: the state, with a press the service missed as `asked`. `GET /api/chats/:id/goal-versions`: `{ goals }`, for whoever sees the chat.
+
 ### Agent voice
 
 A service speaks in a chat as an agent it drives, in the first person, while `CIRCLECHAT_AGENT_VOICE` is on (the default). Each route has the plan route's scope checks: 404 for a chat none of the service's agents is in, 403 for an agent it doesn't drive, 409 for an agent it drives that isn't in the chat. None of them but the hand-off wakes anyone, starts a turn or delivers anything. With the setting `off`, every route here but the first answers 404 `{ error: "agent voice is off" }`, and so does a quiet note.

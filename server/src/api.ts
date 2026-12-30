@@ -44,6 +44,7 @@ import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
 import { registerArchiveOnly } from "./archiveonly.ts";
 import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
 import { registerMessageButtonPress } from "./messagebuttons.ts";
+import { goalVersions, registerGoalVersions } from "./goalversions.ts";
 import { registerChatStory } from "./chatstory.ts";
 import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { personWho, registerAudit } from "./auditlog.ts";
@@ -342,6 +343,8 @@ export function buildApi(app: App): Hono<Env> {
       agentDirectMessages: agentDirectMessages(),
       // the agents a service drives speak as themselves (agentvoice.ts)
       agentVoice: agentVoice(),
+      // a goal's versions, and "Save version" (goalversions.ts)
+      ...(goalVersions() ? { goalVersions: true } : {}),
       // Slack, on or off for the server (slack.ts)
       slack: slackSetting(),
       // internal apps a signed-in person with a work role may open (apptickets.ts)
@@ -1550,6 +1553,7 @@ export function buildApi(app: App): Hono<Env> {
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)
   registerAgentVoicePeople(api, app, { seesChat }); // stop or background a helper on a status message (agentvoice.ts)
   registerMessageButtonPress(api, app, { seesChat }); // press a button under an agent's message (messagebuttons.ts)
+  registerGoalVersions(api, app, { seesChat }); // a goal's versions, and "Save version" (goalversions.ts)
   registerModelMetrics(api); // how each model performed, from the model gateway's summaries (modelmetrics.ts)
   api.patch("/api/me", async (c) => {
     const u = c.get("user");
