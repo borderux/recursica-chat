@@ -15,7 +15,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "hono": "^4.13.28",
     "imapflow": "^2.12.2",
-    "mailparser": "^3.15.1",
+    "mailparser": "^3.15.17",
     "nodemailer": "^10.6.2",
     "web-push": "^4.0.0",
     "ws": "^8.23.0",
