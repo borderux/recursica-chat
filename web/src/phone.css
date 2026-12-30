@@ -102,6 +102,7 @@
   .composer .round, .composer .round.plus { width: 44px; height: 44px; }
   /* the small links under a message: a thumb's height, in the same place */
   .meta .linkbtn, .voice-ctl .linkbtn { min-height: 44px; margin-block: -14px; padding-inline: 4px; }
+  .start-idea { min-height: 44px; }
   .suggest { padding: 4px 12px 0; }
   .todo .who:not(.small) { flex: none; }
   .main.solo > .convo > .convo-head { flex-wrap: wrap; }
