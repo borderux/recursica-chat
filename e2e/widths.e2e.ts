@@ -71,6 +71,8 @@ const tooWide = () =>
       const box = e.closest(".board-card, .card, .modal, .group");
       if (box && box !== e && !e.closest(".q-tip") && r.right > box.getBoundingClientRect().right + 1 && !e.parentElement?.closest(scrolls)?.closest(".board-card, .card, .modal, .group")) out.push(`out of its card: ${name(e)}`);
       else if (r.right > set + 1 && !e.parentElement?.closest(scrolls)) out.push(`${Math.round(r.right)}: ${name(e)}`);
+      // a choice hidden at the side, with nothing to say so
+      if (e.matches(".filters, .seg") && e.scrollWidth > e.clientWidth + 1) out.push(`hidden at the side: ${name(e)}`);
       // words cut off with nothing to say so
       if (e.matches("button, a.btn, .filters span") && css.overflow !== "visible" && e.scrollWidth > e.clientWidth + 1 && css.textOverflow !== "ellipsis") out.push(`cut off: ${name(e)}`);
     }

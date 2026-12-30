@@ -16,6 +16,7 @@
 .todo .who-in { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the buttons over the list of chats go on in a second line when they don't fit */
 .list .filters { flex-wrap: wrap; }
+@media (max-width: 1023px) { .filters, .row:has(> .filters) { flex-wrap: wrap; } }
 /* the board's four columns fit side by side from 1024px on */
 @media (min-width: 1024px) and (max-width: 1240px) { .board-cols:not(.board-one) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* people and agents, memory, settings: what a thumb presses is 44px high */
