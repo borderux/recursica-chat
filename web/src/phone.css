@@ -30,10 +30,16 @@
   .stylepick { min-height: 44px; }
   .eng-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* the tool log on a small laptop: long words go on in the next line, so all seven columns fit */
+@media (min-width: 1024px) and (max-width: 1500px) {
+  .logt:not(.metrics-table) td, .logt:not(.metrics-table) .status { white-space: normal; }
+  .logt:not(.metrics-table) :is(td:nth-child(3), td:nth-child(4)) { overflow-wrap: anywhere; }
+  .logt:not(.metrics-table) .args { display: inline; white-space: normal; }
+}
 /* a table (metrics, the tool log): each row is a card, with each value beside its name */
 @media (max-width: 1023px) {
   .logt, .logt tbody, .logt caption { display: block; }
-  .logt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .logt thead { display: none; } /* each value says its name */
   .logt tr { display: block; margin-bottom: 10px; padding: 6px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
   .logt td, .logt td:nth-child(3), .metrics .metrics-table .num { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 0; white-space: normal; text-align: right; }
   .logt td::before { content: attr(data-name); flex: none; max-width: 55%; text-align: left; color: var(--ink-3); }
