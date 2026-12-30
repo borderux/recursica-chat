@@ -679,13 +679,7 @@ test("voice: splitIntoSentences keeps abbreviations and caps long chunks", async
 });
 
 test("voice: DictationController records in background, Done inserts, Cancel discards, Transcribing caps at 2s", async () => {
-  const { DictationController, computeRmsLevel, formatElapsedShort, formatCallTimer } = await import("../web/src/ui/voice.ts");
-  assert.equal(formatElapsedShort(0), "0:00");
-  assert.equal(formatElapsedShort(7_400), "0:07");
-  assert.equal(formatElapsedShort(72_000), "1:12");
-  assert.equal(formatCallTimer(0), "00:00");
-  assert.equal(formatCallTimer(42_000), "00:42");
-  assert.equal(formatCallTimer(72_000), "01:12");
+  const { DictationController, computeRmsLevel } = await import("../web/src/ui/voice.ts");
 
   // Silent audio buffer (all 128) -> 0; loud oscillating buffer -> high normalised level
   assert.equal(computeRmsLevel(new Uint8Array(64).fill(128)), 0);

@@ -4,22 +4,23 @@
 import type { Task } from "./api.ts";
 import { inNeedsYou } from "./needsyoucount.ts";
 import { mayAnswer } from "./workroles.ts";
+import { NEEDS_ANSWER } from "./questionlink.ts";
 
 export interface Waits {
   taskId: string;
-  /** "waiting for you", or "waiting for an answer" where only others may answer. */
+  /** "Needs your answer", or "Waiting for an answer" where only others may answer. */
   says: string;
 }
 
 /** The card each agent waits on: one this person may answer first, then the oldest. An agent with none isn't in it. */
 export function agentsWaiting(tasks: Pick<Task, "id" | "status" | "archivedAt" | "assigneeType" | "assigneeId" | "openQuestion">[], mine: string[] | null): Map<string, Waits> {
   const out = new Map<string, Waits>();
-  for (const t of tasks) {
+  for (const t of [...tasks].sort((a, b) => (a.openQuestion?.at ?? 0) - (b.openQuestion?.at ?? 0))) {
     if (t.assigneeType !== "agent" || !inNeedsYou(t)) continue;
     const yours = mayAnswer({ workRoles: t.openQuestion?.roles }, mine);
     const had = out.get(t.assigneeId);
-    if (!had || (yours && had.says !== YOU)) out.set(t.assigneeId, { taskId: t.id, says: yours ? YOU : "waiting for an answer" });
+    if (!had || (yours && had.says !== YOU)) out.set(t.assigneeId, { taskId: t.id, says: yours ? YOU : "Waiting for an answer" });
   }
   return out;
 }
-const YOU = "waiting for you";
+const YOU = NEEDS_ANSWER;

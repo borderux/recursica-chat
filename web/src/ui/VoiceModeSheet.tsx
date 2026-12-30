@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Full-screen phone-call voice mode screen and minimised floating call bar for single-agent chats.
+import { clockText } from "../workclock.ts";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, type Agent, type Message } from "../api.ts";
 import { useBus, usePhone, useStore } from "../store.tsx";
@@ -9,8 +10,6 @@ import {
   MicLevelMonitor,
   VoiceModeSession,
   createBrowserVoiceDriver,
-  formatCallTimer,
-  formatElapsedShort,
   hasSeenMicNotice,
   isDictationShortcut,
   markdownToSpeech,
@@ -47,7 +46,7 @@ function stateLine(snap: VoiceModeSnapshot, agentName: string): string {
     case "approval":
       return "Needs your approval";
     case "ended":
-      return `Call ended · ${formatElapsedShort(snap.elapsedMs)}`;
+      return `Call ended · ${clockText(snap.elapsedMs)}`;
     default:
       return "";
   }
@@ -252,7 +251,7 @@ export function VoiceModeSheet({
             <b>{agent.name}</b>
             <span className="vm-call-bar-state">{stateLine(snap, agent.name)}</span>
           </span>
-          <span className="vm-call-bar-timer num">{formatCallTimer(snap.elapsedMs)}</span>
+          <span className="vm-call-bar-timer num">{clockText(snap.elapsedMs)}</span>
           <span className="vm-call-bar-ret">Return</span>
         </button>
         <button
@@ -279,7 +278,7 @@ export function VoiceModeSheet({
       <div className="vm-call-head">
         <h2 className="vm-call-name">{agent.name}</h2>
         <div className="vm-call-status" role="status" aria-live="polite">
-          {!isCalling && !isEnded && <span className="vm-call-timer num">{formatCallTimer(snap.elapsedMs)}</span>}
+          {!isCalling && !isEnded && <span className="vm-call-timer num">{clockText(snap.elapsedMs)}</span>}
           {!isCalling && !isEnded && <span className="vm-call-sep" aria-hidden="true">·</span>}
           <span className="vm-call-state-text">{stateLine(snap, agent.name)}</span>
         </div>

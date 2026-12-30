@@ -60,7 +60,7 @@ test("an address of the Tasks screen: the board, one chat's part of it, or the t
 test("the rail: Board carries the number, no icon for Needs input or Tasks, and nothing in the web app links to their old addresses", () => {
   const web = new URL("../web/src/", import.meta.url);
   const app = readFileSync(new URL("App.tsx", web), "utf8");
-  assert.match(app, /\{item\("board", "layers", "Board", "\/board", needsYou,/);
+  assert.match(app, /\{item\("board", "layers", "Board", "\/board"\)\}\s*<NeedsYouNumber n=\{needsYou\} \/>/);
   assert.doesNotMatch(app, /item\("(needs|tasks)"/);
   assert.match(app, /case "tasks":[\s\S]{0,240}<TasksRedirect /);
   assert.match(app, /case "needs":[\s\S]{0,240}<NeedsRedirect /);

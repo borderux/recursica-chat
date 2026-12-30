@@ -588,7 +588,7 @@ export interface Task {
   /** How many of those ask for an approval: a choice's value is "approve" (server/src/taskcomments.ts). */
   openApprovals?: number;
   /** The question that waits first: its title, and the roles that may answer it as people see them (none: anyone). */
-  openQuestion?: { id: string; title?: string; roles: string[] } | null;
+  openQuestion?: { id: string; title?: string; at?: number; roles: string[] } | null;
   /** It is only a question, no piece of work (server/src/questioncards.ts). */
   asks?: true;
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */

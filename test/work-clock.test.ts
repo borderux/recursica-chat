@@ -532,14 +532,15 @@ test("a card stays while its change is made, and changes in place; asked twice i
 });
 
 test("the browser's clock: seconds, minutes and hours, by the server's time", () => {
-  assert.deepEqual([0, 7_900, 75_000, 1_214_000, 3_760_000].map(clockText), ["0:00", "0:07", "1:15", "20:14", "1:02:40"]);
-  assert.equal(clockText(-5), "0:00");
+  assert.deepEqual([0, 7_900, 75_000, 1_214_000, 3_760_000].map(clockText), ["0s", "7s", "1m 15s", "20m 14s", "1h 2m 40s"]);
+  assert.equal(clockText(-5), "0s");
   setServerTime(1_000_000, 400_000);
   assert.equal(serverNow(400_500), 1_000_500);
   setServerTime(undefined);
   assert.equal(workedFor({ worked: 5000, since: 10_000 }, 12_000), 7000);
   assert.equal(workedFor({ worked: 5000, since: null }, 99_000), 5000);
   assert.equal(withoutMinutes("Writing the summary, 3 minutes so far"), "Writing the summary");
+  for (const t of ["50s", "1m 15s", "1h 0m 5s"]) assert.equal(withoutMinutes(`Writing the summary, ${t} so far`), "Writing the summary");
   assert.equal(withoutMinutes("Page 2 of 3"), "Page 2 of 3");
 });
 

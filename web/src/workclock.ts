@@ -24,17 +24,21 @@ export const serverNow = (here = Date.now()) => here + ahead;
 /** How long it has worked, in ms. */
 export const workedFor = (c: WorkClock, at = serverNow()): number => c.worked + (c.since === null ? 0 : Math.max(0, at - c.since));
 
-/** "0:07", "1:15" or "1:02:40". */
+/**
+ * How long something runs or took: "50s", "1m 15s", "1h 31m 50s". The one form for every such time in the app
+ * (test/durations.test.ts). Zero parts at the front are left out, those behind stay: "2m 0s", "1h 0m 5s".
+ */
 export function clockText(ms: number): string {
   const s = Math.floor(Math.max(0, ms) / 1000);
-  const two = (n: number) => String(n).padStart(2, "0");
   const h = Math.floor(s / 3600);
   const m = Math.floor(s / 60) % 60;
-  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+  return `${h ? `${h}h ` : ""}${h || m ? `${m}m ` : ""}${s % 60}s`;
 }
+/** The same for a measured average, where parts of a second count: "0.35s", "4.2s", and from a minute "1m 15s". */
+export const measuredText = (ms: number): string => (ms < 59_950 ? `${(ms / 1000).toFixed(ms < 9_995 ? 2 : 1)}s` : clockText(Math.round(ms / 1000) * 1000));
 
 /** A line without the minutes an agent counted itself, "Writing the summary, 3 minutes so far": the clock says them. */
-export const withoutMinutes = (line: string): string => line.replace(/[,;]?\s*\b\d+ (?:minutes?|min|hours?|h)(?: \d+ min(?:utes?)?)? so far\.?$/i, "").trimEnd();
+export const withoutMinutes = (line: string): string => line.replace(/[,;]?\s*\b\d+ ?(?:minutes?|min|hours?|h|m|s)(?: \d+ ?(?:min(?:utes?)?|m|s))* so far\.?$/i, "").trimEnd();
 
 /** Said of work that stands at "working" while its agent, which is there, doesn't work on it. */
 export const TURN = "Waiting for its turn";

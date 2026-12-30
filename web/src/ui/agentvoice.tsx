@@ -2,6 +2,8 @@
 // Agent voice in a chat's thread (web/src/agentvoice.ts, server/src/agentvoice.ts): a status message as
 // the agent's own, with its helpers, their links and their Stop, and a service's note as the agent.
 // Their text shows each time marker in the reader's zone, as everywhere else (localtime.ts).
+import { asks } from "../questionlink.ts";
+import { NeedsAnswer } from "./questionlink.tsx";
 import { Fragment, useContext, useMemo, useState, type ReactNode, useEffect } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
@@ -100,6 +102,8 @@ const turnRow = (h: StatusHelper) => h.state === "running" && !!h.clock?.turn;
 
 /** The steps of a piece of work: each with its state, its name, its line and how long it took. */
 function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
+  const { tasks } = useContext(ChatWork);
+  const asking = (h: StatusHelper) => tasks.find((t) => t.id === h.taskId && asks(t) && h.state !== "done");
   return (
     <ul className={"voice-helpers" + className}>
       {inRows(rows).map((h) => (
@@ -110,7 +114,11 @@ function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; c
           </span>
           {/* one clock at a time: the line's that runs, not its step's too */}
           {!still && h.state !== "waiting" && !(h.clock?.since && rows.some((x) => x.under === h.id && x.clock?.since)) && <WorkClock c={h.clock} />}
-          {h.line && (
+          {asking(h) ? (
+            <span className="voice-hline">
+              <NeedsAnswer t={asking(h)} />
+            </span>
+          ) : h.line && (
             <span className="voice-hline">
               <VoiceText text={h.line} />
             </span>

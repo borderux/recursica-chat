@@ -424,16 +424,16 @@ export function openQuestionsOf(db: DB, taskId: string): number {
 
 /**
  * The question that waits on a task, the oldest first, for the task JSON's openQuestion: its id, its
- * title when it has one, and the roles that may answer it as people see them (workroles.ts shownRoles:
+ * title when it has one, when it was asked, and the roles that may answer it as people see them (workroles.ts shownRoles:
  * none means anyone who sees the task). Null when none waits.
  */
-export function openQuestionOf(db: DB, taskId: string): { id: string; title?: string; roles: string[] } | null {
+export function openQuestionOf(db: DB, taskId: string): { id: string; title?: string; at: number; roles: string[] } | null {
   table(db);
   const q = db
-    .prepare(`SELECT id, title, work_roles, own_answer, choices FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND ${MUST} AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1`)
+    .prepare(`SELECT id, title, created_at, work_roles, own_answer, choices FROM task_comments q WHERE q.task_id = ? AND q.choices IS NOT NULL AND q.deleted_at IS NULL AND q.closed IS NULL AND ${MUST} AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) ORDER BY q.created_at, q.rowid LIMIT 1`)
     .get(taskId) as any;
   if (!q) return null;
-  return { id: q.id, ...(q.title ? { title: named(q.title, keptOf(storedChoices(q.choices))) } : {}), roles: shownRoles(workRolesOf(db), rolesToAnswer(db, q.work_roles, storedChoices(q.choices) ?? [], !!q.own_answer)) };
+  return { id: q.id, ...(q.title ? { title: named(q.title, keptOf(storedChoices(q.choices))) } : {}), at: q.created_at, roles: shownRoles(workRolesOf(db), rolesToAnswer(db, q.work_roles, storedChoices(q.choices) ?? [], !!q.own_answer)) };
 }
 
 /** The answer to the task's latest question, by a person: who, the value chosen, when (taskfinished.ts). Null while that question has none, whatever an earlier one has. */

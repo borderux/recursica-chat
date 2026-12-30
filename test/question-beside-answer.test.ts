@@ -103,6 +103,8 @@ test("while an agent waits for an answer nothing says that it works; what somebo
 test("\"Stopped\" stands once in a bubble", () => {
   assert.deepEqual(stoppedWords("Stopped", false), { line: "Stopped", mark: "" });
   assert.deepEqual(stoppedWords("Stopped.", true), { line: "Stopping…", mark: "" });
+  assert.deepEqual(stoppedWords("Design stopped", false), { line: "Design stopped", mark: "" }, "the word isn't said twice");
+  assert.deepEqual(stoppedWords("Design stopped", true), { line: "Design", mark: "Stopping…" });
   assert.deepEqual(stoppedWords("I'm designing it.", false), { line: "I'm designing it.", mark: "Stopped" });
 });
 

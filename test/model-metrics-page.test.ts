@@ -69,9 +69,9 @@ test("each number reads plainly, and no data reads as a dash", () => {
   assert.equal(rate(41.53), "41.5 tokens/sec");
   assert.equal(rate(1234.4), "1,234 tokens/sec");
   assert.equal(rate(null), "—");
-  assert.equal(seconds(350), "0.35 sec");
-  assert.equal(seconds(12_340), "12.3 sec");
-  assert.equal(seconds(75_000), "75 sec");
+  assert.equal(seconds(350), "0.35s");
+  assert.equal(seconds(12_340), "12.3s");
+  assert.equal(seconds(75_000), "1m 15s");
   assert.equal(seconds(null), "—");
   assert.equal(failedNote(3), "3 failed");
   assert.equal(failedNote(0), "");

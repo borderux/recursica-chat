@@ -7,7 +7,7 @@ import { clockText, workedFor, type WorkClock as Clock } from "../workclock.ts";
 import { fullTime, hhmm } from "./ui.tsx";
 import "../workclock.css";
 
-/** "1:15", counting while it runs; nothing for work that hasn't begun. A screen reader finds it, and isn't told each second. */
+/** "1m 15s", counting while it runs; nothing for work that hasn't begun. A screen reader finds it, and isn't told each second. */
 export function WorkClock({ c }: { c?: Clock }) {
   const [, tick] = useState(0);
   const runs = !!c?.since;
