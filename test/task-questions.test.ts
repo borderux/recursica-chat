@@ -471,7 +471,7 @@ test("an older task_comments table gains the columns in place, once", () => {
 
     const again = openDb(path);
     assert.equal(commentsOf(again, "t_1").length, 3, "opening it again changes nothing");
-    assert.equal(cols(again).length, 24);
+    assert.equal(cols(again).length, 25);
     assert.deepEqual(commentsOf(again, "t_1")[1].answer, { by: { type: "user", id: "u_1", name: "", handle: "" }, choice: "yes", at: 30 });
     again.close();
   } finally {
