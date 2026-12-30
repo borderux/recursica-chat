@@ -84,6 +84,14 @@ export function workClockOf(db: DB, t: { id: string; assignee_id?: string }): Wo
   return r && t.assignee_id && driverOf(db, t.assignee_id) ? out(r) : undefined;
 }
 
+/** Whether an agent works on something now, in any chat: a card's clock or a status message's runs. */
+export function worksNow(db: DB, agentId: string): boolean {
+  if (db.prepare("SELECT 1 FROM work_clock w JOIN tasks t ON t.id = w.task_id WHERE t.assignee_id = ? AND t.status = 'working' AND w.since IS NOT NULL LIMIT 1").get(agentId)) return true;
+  return !!db
+    .prepare("SELECT 1 FROM messages WHERE kind = 'status' AND author_id = ? AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.done') IS NOT 1 AND json_extract(meta, '$.clock.since') IS NOT NULL END LIMIT 1")
+    .get(agentId);
+}
+
 /** Holds the clocks of these tasks, or lets them go on, whatever their agent sets meanwhile. */
 export function hold(app: App, ids: string[], on: boolean, at = now()): void {
   for (const id of ids) {

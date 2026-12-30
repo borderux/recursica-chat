@@ -68,13 +68,13 @@ import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
 import { freeWork, heardFrom, parseQuiet, registerServiceAgentVoice, syncStatus } from "./agentvoice.ts";
-import { registerServiceAlive, WorkClocks } from "./workclock.ts";
+import { registerServiceAlive, WorkClocks, worksNow } from "./workclock.ts";
 import { registerServiceBring } from "./bringagent.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
 import { registerServiceGroupVersions } from "./groupversions.ts";
-import { registerServiceTyping } from "./servicetyping.ts";
+import { registerServiceTyping, typesNow } from "./servicetyping.ts";
 import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
 import { personWorkRoles, registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
@@ -229,7 +229,11 @@ export class DrivenAgents {
   /** One note in the chat for each request nobody picked up within NOTE_AFTER_MS. */
   noteWaiting(at = now()): number {
     const rows = this.app.db.prepare("SELECT * FROM service_requests WHERE state = 'pending' AND noted_at IS NULL AND created_at <= ?").all(at - NOTE_AFTER_MS) as any[];
+    let n = 0;
     for (const r of rows) {
+      // busy isn't gone: the note comes only if the request still waits once the agent works on nothing
+      if (worksNow(this.app.db, r.agent_id) || typesNow(this.app, r.agent_id)) continue;
+      n++;
       this.app.db.prepare("UPDATE service_requests SET noted_at = ? WHERE id = ?").run(at, r.id);
       const handle = this.app.svc.agent(r.agent_id)?.handle ?? "the agent";
       const service = serviceById(this.app.db, r.service_id)?.name ?? "its service";
@@ -242,7 +246,7 @@ export class DrivenAgents {
         meta: { reason: "service_waiting", requestId: r.id, agent: handle },
       });
     }
-    return rows.length;
+    return n;
   }
 
   // ---------------------------------------------------------------- scope

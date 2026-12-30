@@ -17,7 +17,8 @@ import { WatchAgent, WatchButton, watchPath } from "./WatchEntry.tsx";
 import { DirectMessageClosedBar, agentDirectMessagesOn } from "./AgentChannel.tsx";
 import { AnswerRows, StatusMessage, useAgentVoice } from "../ui/agentvoice.tsx";
 import { MessageButtons } from "../ui/messagebuttons.tsx";
-import { answered } from "../agentvoice.ts";
+import { answered, stopping } from "../agentvoice.ts";
+import { TypingStop } from "../ui/typingstop.tsx";
 import { authorKey, bubbleAgent, bubbleRuns } from "../bubblegroups.ts";
 import { VersionLine } from "../ui/groupversions.tsx";
 import { StoryButton, StoryPanel, useStoryJump } from "../ui/storypanel.tsx";
@@ -397,6 +398,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const [more, setMore] = useState(false);
   const [approvals, setApprovals] = useState<Record<string, Approval>>({});
   const [typing, setTyping] = useState<Set<string>>(new Set());
+  const [stops, setStops] = useState<Set<string>>(new Set()); // the ones that take a stop
   const [err, setErr] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
   // where the list sits: at the newest message, or where the reader scrolled up to (ui/chatscroll.ts)
@@ -428,6 +430,11 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
       setMore(m.messages.length >= 100);
       setApprovals(Object.fromEntries((ap.approvals as Approval[]).map((a) => [a.id, a])));
       markRead();
+      // the dots that were on before this page was open
+      const { typing: on } = await api.get(`/api/chats/${chatId}/typing`).catch(() => ({ typing: [] }));
+      if (!on.length) return;
+      setTyping((t) => new Set([...t, ...on.map((x: any) => x.agentId)]));
+      setStops((t) => new Set([...t, ...on.filter((x: any) => x.stop).map((x: any) => x.agentId)]));
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -451,6 +458,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
     // work that ends takes its place at the end of the chat, with a later time: it's read here too
     if (e.type === "message_updated" && e.chatId === chatId && msgs.some((x) => x.id === e.message.id && x.ts < e.message.ts)) markRead();
     if (e.type === "message_updated" && e.chatId === chatId) setMsgs((l) => (l.some((x) => x.id === e.message.id) ? withMessage(l, e.message) : l));
+    if (e.type === "typing" && e.chatId === chatId && e.stop) setStops((t) => new Set(t).add(e.agentId));
     if (e.type === "typing" && e.chatId === chatId)
       setTyping((t) => {
         const n = new Set(t);
@@ -499,7 +507,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   const title = chatTitle(chat, agent);
   const doing = new Map(agentsHere.map((a) => [a.id, agentNow(a.id, msgs, tasks, typing.has(a.id))]));
   // work that shows its clock needs no dots beside it
-  const dots = [...typing].filter((id) => !msgs.some((m) => m.authorId === id && goesOn(m) && m.meta.clock.since));
+  const dots = [...typing].filter((id) => !msgs.some((m) => m.authorId === id && goesOn(m) && (m.meta.clock.since || stopping(m.meta))));
   // each agent's job is its name's tooltip
   const memberNames = [
     ...[...people].sort((x) => (x.id === me.id ? -1 : 1)).map((m) => <span key={m.id}>{m.id === me.id ? "You" : who(m.id)}</span>),
@@ -576,6 +584,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
                     <i />
                     <i />
                   </div>
+                  {a && stops.has(id) && <TypingStop chatId={chatId} handle={a.handle} />}
                 </div>
               </div>
             );
