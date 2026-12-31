@@ -104,7 +104,7 @@ import { changePages, LATE, type ListedPage, parsePages } from "./pagelist.ts";
 import { checkMessageChoices, parseAsMessage } from "./questionmessage.ts";
 import { beginAnswer, changeTaken, parseTakes, takesField, type Takes } from "./questiontakes.ts";
 import { CLOSED_TEXT, closeQuestion, closedField, tookAtOnce, type Closed } from "./questionclosed.ts";
-import { REPLACED_TEXT, mayReplace, replacedWords } from "./questionreplaced.ts";
+import { REPLACED_TEXT, inItsPlace, replacedWords } from "./questionreplaced.ts";
 import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
@@ -530,7 +530,6 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const task = app.svc.task(taskId);
   if (!task) throw new CommentRefusal(404, "no such task");
   const stays = parseStays(app.db, taskId, author.id, card, !!choices);
-  if (stays.replaces) mayReplace(app.db, stays.replaces, { choices: choices!, roles, optional: !!stays.optional });
   const series = parseSeries(card.series, !!choices);
   const picture = parsePicture(app.db, taskId, card.picture, !!choices);
   const pictures = parsePictures(app.db, taskId, card.pictures, !!choices, !!picture);
@@ -541,9 +540,11 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const taken = tookAtOnce(app.db, taskId, card.took, card.takes, choices, !!pick?.many, at);
   if (taken && series) throw new CommentRefusal(400, "a question taken at once stands alone, in no series");
   const cid = id("tcm_");
-  app.db
+  const insert = () => void app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture, pick, takes, closed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays, ...shown, ...grouped, ...listed, ...decidedHere, ...parseAbout(card.about, !!choices), pictures })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null, takes, taken);
+  if (stays.replaces) inItsPlace(app.db, stays.replaces, { id: cid, agentId: author.id, choices: choices!, roles, optional: !!stays.optional }, at, insert);
+  else insert();
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
   if (choices && (stays.optional || taken || !holdForQuestion(app, taskId)) && task.planId) app.svc.refreshPlanCard(task.planId);

@@ -119,6 +119,26 @@ test("a person's yes stands: just before the new card it refuses that card, just
     }
   }));
 
+test("a stop between the new card and the old one's end does neither, and the same request then makes one open card", () =>
+  withApp(async (s) => {
+    const old = await s.asked();
+    // the old one's end fails, as when the server stops there
+    s.db.exec("CREATE TRIGGER stop_here BEFORE UPDATE OF closed ON task_comments BEGIN SELECT RAISE(ABORT, 'stopped'); END");
+    await s.ask({ replaces: old }).catch(() => {});
+    assert.deepEqual([await s.open(), (await s.list()).length], [[old], 1], "no second card");
+    s.db.exec("DROP TRIGGER stop_here");
+    const next = await s.asked({ replaces: old });
+    assert.deepEqual(await s.open(), [next]);
+
+    // approved while the server was away: the same request is refused, and the yes stands
+    s.db.exec("CREATE TRIGGER stop_here BEFORE UPDATE OF closed ON task_comments BEGIN SELECT RAISE(ABORT, 'stopped'); END");
+    await s.ask({ replaces: next }).catch(() => {});
+    s.db.exec("DROP TRIGGER stop_here");
+    assert.equal((await s.answer(next, { choice: "approve" })).status, 201);
+    const no = await s.ask({ replaces: next });
+    assert.deepEqual([no.status, no.json.answered, await s.open()], [409, true, []]);
+  }));
+
 test("an answer that asks for a change still lets the new card come, and the same request twice makes one card", () =>
   withApp(async (s) => {
     const a = await s.asked();

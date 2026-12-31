@@ -27,7 +27,7 @@ const approvers = (choices: readonly Choice[], roles: unknown): string[] | undef
 };
 
 /** Whether the new question may take the old one's place. Throws a 409. `roles`: the new one's, as stored. */
-export function mayReplace(db: DB, old: string, next: { choices: readonly Choice[]; roles: unknown; optional: boolean }): void {
+function mayReplace(db: DB, old: string, next: { choices: readonly Choice[]; roles: unknown; optional: boolean }): void {
   if (db.prepare("SELECT 1 FROM task_comments WHERE answer_to = ? AND choice = ?").get(old, APPROVE)) throw new CommentRefusal(409, "A person approved this question, so no other takes its place", { answered: true });
   const q = db.prepare("SELECT choices, work_roles, closed, (SELECT 1 FROM task_comments a WHERE a.answer_to = q.id) AS answered FROM task_comments q WHERE q.id = ?").get(old) as { choices: unknown; work_roles: unknown; closed: string | null; answered: 1 | null };
   const before = approvers(storedChoices(q.choices) ?? [], q.work_roles);
@@ -42,4 +42,21 @@ export const REPLACED_TEXT = "A newer version took this question's place, so you
 /** What an agent reads of it. */
 export const replacedWords = (by: string): string => `(over: a newer question, ${by}, took its place. Nobody answered this one, and nothing was approved)`;
 
-export const logReplaced = (old: string, by: string, agentId: string): void => console.log(`Question ${old} was replaced by ${by}, asked by agent ${agentId}.`);
+/**
+ * Writes the new question (`insert`) and closes the old one, as one: a server that stops in between has done neither, so
+ * two cards are never open for one approval. An old one that has an answer, or was closed, stays as it is.
+ */
+export function inItsPlace(db: DB, old: string, next: { id: string; agentId: string; choices: readonly Choice[]; roles: unknown; optional: boolean }, at: number, insert: () => void): void {
+  db.exec("SAVEPOINT in_its_place");
+  let closed = 0;
+  try {
+    mayReplace(db, old, next);
+    insert();
+    closed = Number(db.prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)").run(JSON.stringify({ at, by: next.id }), old, old).changes);
+    db.exec("RELEASE in_its_place");
+  } catch (e) {
+    db.exec("ROLLBACK TO in_its_place; RELEASE in_its_place");
+    throw e;
+  }
+  if (closed) console.log(`Question ${old} was replaced by ${next.id}, asked by agent ${next.agentId}.`);
+}
