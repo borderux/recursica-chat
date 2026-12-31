@@ -460,7 +460,7 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 - `features.approvalReplaces: true`: what `replaces` may do to an approval (a choice whose `value` is `approve`). An agent can't end one: `/close` stays 403 for it. It can only ask it anew.
   - The old question then carries `closed: { at, by: "<the new question>" }`, and its `answer` stays `null`: neither a yes nor a no. The web app says "A newer version took its place", with a link to the task's question.
   - 409 with `answered: true`: a person approved the old one. Their yes stands, and nothing is posted. An answer that asks for a change lets the new question come.
-  - 400, and the old one stays open: the new question has no choice `approve`, is `optional`, or its `approve` is for more work roles than the old one's.
+  - 409 without `answered`, and the old one stays open: the new question has no choice `approve`, is `optional`, or its `approve` is for more work roles than the old one's.
   - A later answer to the old question is 409. So is a `/close` that takes a choice on it, with `replaced: true`; a bare one is 200.
 - `notice`: one line of at most 200 characters above the buttons, such as why a change came to nothing.
 - `features.questionUnchanged: true`: `unchanged: true` beside `replaces`: nothing came of what the person wrote. The same card opens again, also after words of their own, and no second one comes.

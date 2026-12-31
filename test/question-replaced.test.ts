@@ -133,7 +133,11 @@ test("an answer that asks for a change still lets the new card come, and the sam
 test("refused, and the approval still waits: a new question without approve, an optional one, another agent's or another task's card", () =>
   withApp(async (s) => {
     const old = await s.asked();
-    for (const more of [{ choices: [LEFT, { value: "top", label: "On top" }] }, { optional: true }]) assert.equal((await s.ask({ replaces: old, ...more })).status, 400, JSON.stringify(more));
+    const no = async (body: Record<string, unknown>) => {
+      const r = await s.ask(body);
+      return [r.status, r.json.answered];
+    };
+    for (const more of [{ choices: [LEFT, { value: "top", label: "On top" }] }, { optional: true }]) assert.deepEqual(await no({ replaces: old, ...more }), [409, undefined], JSON.stringify(more));
     const theirs = s.make("Write the summary", s.writer.id);
     assert.equal((await s.ask({ replaces: old }, theirs)).status, 409, "another agent of the same service");
     assert.equal((await s.ask({ replaces: old }, s.make("Design the pages"))).status, 409, "the same agent on another task");
@@ -164,7 +168,7 @@ test("the new approval is for the same people or fewer", () =>
     setRolesOfPerson(s.db, r.json.user.id, ["Reviewer"]);
     const only = (workRoles?: string[]) => [{ ...APPROVE, ...(workRoles ? { workRoles } : {}) }, CHANGE];
     const old = await s.asked({ choices: only(["Approver"]) });
-    for (const more of [{ choices: only() }, { choices: only(["Reviewer", "Approver"]) }, { choices: only(), workRoles: ["Reviewer"] }]) assert.equal((await s.ask({ replaces: old, ...more })).status, 400, JSON.stringify(more));
+    for (const more of [{ choices: only() }, { choices: only(["Reviewer", "Approver"]) }, { choices: only(), workRoles: ["Reviewer"] }]) assert.equal((await s.ask({ replaces: old, ...more })).status, 409, JSON.stringify(more));
     const next = await s.asked({ replaces: old, choices: only(), workRoles: ["Approver"] });
     assert.deepEqual(await s.open(), [next]);
     const wide = await s.asked({ title: "Another?", body: "Another?" });
