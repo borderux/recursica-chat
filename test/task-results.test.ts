@@ -5,7 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
+import { addressRefusal, resultAddresses } from "../server/src/resultaddresses.ts";
 import { opensMade, resultHref } from "../web/src/taskresults.ts";
+
+// the addresses results may lead to (server/src/resultaddresses.ts)
+const LIST = "https://example.com";
+process.env.CIRCLECHAT_RESULT_ADDRESSES = LIST;
 
 const PNG = Buffer.from("89504e470d0a1a0a0000000d494844520000002800000014080200000000000000", "hex");
 
@@ -72,6 +77,44 @@ test("a task carries what it made: checked links, live, also once it's done, and
     assert.equal((await put([], "t_none")).status, 404);
     assert.deepEqual([resultHref({ url }), resultHref({ file: "f 1" })], [url, "/api/files/f%201"]);
   } finally {
+    await h.close();
+  }
+});
+
+test("a result leads only to an address of this server's list", async () => {
+  const at = (list: string, url: string) => addressRefusal(url, { CIRCLECHAT_RESULT_ADDRESSES: list });
+  const list = "https://git.example.com/acme, https://previews.example.com:8443";
+  for (const yes of ["https://git.example.com/acme", "https://git.example.com/acme/site/commit/abc", "https://previews.example.com:8443/", "https://previews.example.com:8443/a%2Fb"]) assert.equal(at(list, yes), "", yes);
+  for (const no of ["https://git.example.com/", "https://git.example.com/acme-other/x", "https://git.example.com/acme/../other", "https://git.example.com/acme/%2e%2e/other", "https://git.example.com/acme/..%2Fother", "https://previews.example.com/", "https://git.example.com.evil.example/acme", "https://evil.example/https://git.example.com/acme"]) assert.match(at(list, no), /may not lead to https:/, no);
+  assert.match(at("", "https://example.com/"), /no list of addresses/);
+  const said: string[] = [];
+  for (const bad of ["http://git.example.com", "git.example.com", "https://a:b@git.example.com", "https://*.example.com"]) assert.equal(resultAddresses({ CIRCLECHAT_RESULT_ADDRESSES: `https://example.com,${bad}` }, (l) => said.push(l)), null, bad);
+  assert.equal(said.length, 4);
+  assert.ok(said.every((l) => !l.includes("a:b")), "no password in the log");
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const task = s.make("Map user flows", s.designer.id);
+    const url = "https://example.com/flows", picture = await s.file(task, "layout.png");
+    const put = (results: unknown) => s.service("PUT", `/api/service/tasks/${task}/results`, { results });
+    const elsewhere = await put([{ name: "Flows", url: "https://elsewhere.example/flows" }]);
+    assert.deepEqual([elsewhere.status, /may not lead to https:\/\/elsewhere\.example/.test(elsewhere.json.error)], [400, true]);
+    assert.equal((await put([{ name: "Flows", url, newest: "https://elsewhere.example/flows" }])).status, 400);
+    const row = async (to: string) => {
+      const r = await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "Working", helpers: [{ id: "s1", name: "Flows", line: "", state: "done", url: to }] });
+      assert.ok(r.status < 300, JSON.stringify(r.json));
+      return (await s.service("GET", `/api/service/status/${r.json.messageId}`)).json.helpers[0].url;
+    };
+    assert.deepEqual([await row(url), await row("https://elsewhere.example/flows")], [url, undefined]);
+    await put([{ name: "Flows", url }, { name: "Layout", url, picture }]);
+    assert.equal((await s.service("GET", "/api/service/features")).json.resultLinks, true);
+    delete process.env.CIRCLECHAT_RESULT_ADDRESSES;
+    assert.equal((await s.service("GET", "/api/service/features")).json.resultLinks, false);
+    assert.deepEqual(h.app.svc.task(task).results, [{ name: "Layout", picture }], "stored before, and not on the list now");
+    assert.match((await put([{ name: "Flows", url }])).json.error, /no list of addresses/);
+    assert.equal((await put([{ name: "Layout", picture }])).status, 200, "a picture needs no list");
+  } finally {
+    process.env.CIRCLECHAT_RESULT_ADDRESSES = LIST;
     await h.close();
   }
 });

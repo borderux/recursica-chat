@@ -79,7 +79,7 @@ export function closeQuestion(app: App, taskId: string, questionId: string, mine
   const taken = takenChoice(raw.choice, choices);
   if (raw.leftOpen === true && !taken) throw new CommentRefusal(400, "leftOpen goes with the choice that leaves it open");
   // what it took by itself, in its own words (questiontakes.ts): not once somebody began to answer
-  const took = parseTook(raw.took, choices, !!storedPick(q.pick)?.many);
+  const took = parseTook(db, taskId, raw.took, choices, !!storedPick(q.pick)?.many);
   if ((took || taken) && !q.closed && !answered(db, questionId)) mayTake(q.takes, at);
   const closed: Closed = { at, ...(taken ? { choice: taken.value } : {}), ...(raw.leftOpen === true ? { leftOpen: true as const } : {}), ...took };
   // one statement: it takes the question only while it has no answer and isn't closed

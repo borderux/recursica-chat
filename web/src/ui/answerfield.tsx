@@ -5,9 +5,13 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { AnswerField } from "../answerfield.ts";
 
 /** `begin`: words to start the field with. `turned`: a button on the card turned the field to its choice, so it takes the focus. */
-export function AnswerFieldForm({ field, turned, begin, busy, onSend }: { field: AnswerField; turned: boolean; begin?: { text: string }; busy: boolean; onSend: (text: string) => void }) {
+// what was typed and not sent, by question: there again when the question opens again with "Change"
+const drafts = new Map<string, string>();
+
+export function AnswerFieldForm({ question, field, turned, begin, busy, onSend }: { question: string; field: AnswerField; turned: boolean; begin?: { text: string }; busy: boolean; onSend: (text: string) => void }) {
   const id = useId();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.get(question) ?? "");
+  useEffect(() => void (text.trim() ? drafts.set(question, text) : drafts.delete(question)), [question, text]);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (turned) box.current?.focus();
@@ -22,7 +26,9 @@ export function AnswerFieldForm({ field, turned, begin, busy, onSend }: { field:
   }, [begin]);
   const send = (e: FormEvent) => {
     e.preventDefault();
-    if (text.trim() && !busy) onSend(text.trim());
+    if (!text.trim() || busy) return;
+    drafts.delete(question);
+    onSend(text.trim());
   };
   return (
     <form className="q-own" data-option={field.value} onSubmit={send}>

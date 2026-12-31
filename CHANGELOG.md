@@ -6,6 +6,8 @@ All notable changes to CircleChat are listed here. The format follows [Keep a Ch
 
 ### Added
 
+- **A question's countdown starts again** when somebody began to answer and then nobody went on for 5 minutes. The card says so, and names what is taken: what was picked there and not sent, when that is a whole answer, else what the agent recommends.
+- **`CIRCLECHAT_RESULT_ADDRESSES`**: the addresses the links to a task's results may lead to. **Set it when you update**: without it results have files and pictures, but no links.
 - **Agent network limits.** `CIRCLECHAT_AGENT_EGRESS=none` keeps agents to CircleChat only; `allowlist` adds the hosts in `CIRCLECHAT_AGENT_EGRESS_ALLOW`. Agents sit on a Docker network with no route out and no outside name lookups, behind a small filter container.
 - **Model proxy.** Engines call their model through CircleChat with a stand-in token, so provider keys never enter a sandbox (Gemini CLI excepted).
 - **Tool calls written as text** are spotted and the agent is asked once more, instead of posting the markup.

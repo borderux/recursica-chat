@@ -6,7 +6,7 @@
 //   the service drives: the whole list each time, in the order to show, 0 to MAX_RESULTS. It may be sent while the
 //   task is worked on and after it's done. 200 { task }. The same list again changes nothing and sends no event.
 // - `name`: one line of 1 to MAX_NAME characters. One of `url`, an https address of the exact version, and `file`, a
-//   file on this task; neither when it's only a `picture`. `newest`: an https address of a newer version, shown as "Newest version".
+//   file on this task (an address only from this server's list, resultaddresses.ts); neither when it's only a `picture`. `newest`: an https address of a newer version, shown as "Newest version".
 //   `picture`: a PNG or JPEG on this task, which opens large.
 // - The task carries `results` in every route and event, and no such field without any. A picture that is gone is left
 //   out, and a result whose file is gone too.
@@ -15,6 +15,7 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { now } from "./db.ts";
+import { addressRefusal } from "./resultaddresses.ts";
 import { drivenAgents } from "./serviceaccounts.ts";
 
 export const MAX_RESULTS = 40;
@@ -55,6 +56,8 @@ function httpsUrl(v: unknown, what: string): string {
   }
   if (u!.protocol !== "https:") refuse(`${what} must start with https://`);
   if (u!.username || u!.password) refuse(`${what} can't hold a name or a password`);
+  const why = addressRefusal(u!.href);
+  if (why) refuse(`${what}: ${why}`);
   return u!.href;
 }
 
@@ -93,6 +96,7 @@ export function resultsField(db: DB, taskId: string): { results?: TaskResult[] }
   if (!raw) return {};
   const results = (JSON.parse(raw) as TaskResult[])
     .filter((r) => !r.file || fileOn(db, taskId, r.file))
+    .map(({ url, newest, ...r }) => ({ ...r, ...(url && !addressRefusal(url) ? { url } : {}), ...(newest && !addressRefusal(newest) ? { newest } : {}) }) as TaskResult)
     .map(({ picture, ...r }) => (picture && fileOn(db, taskId, picture) ? { ...r, picture } : r))
     .filter((r) => r.url || r.file || "picture" in r);
   return results.length ? { results } : {};

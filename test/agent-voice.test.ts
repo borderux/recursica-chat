@@ -66,6 +66,9 @@ async function withVoice<T>(value: string | undefined, f: () => Promise<T>): Pro
 const count = (h: Harness, table: string) => (h.app.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as any).n;
 const helper = (over: Record<string, unknown> = {}) => ({ id: "helper-a", name: "Summary", line: "Reading section 3", state: "running", ...over });
 
+// the addresses a step may lead to (server/src/resultaddresses.ts)
+process.env.CIRCLECHAT_RESULT_ADDRESSES = "https://example.com";
+
 test("the setting: unset or on is on, off is off, anything else fails closed", () => {
   assert.equal(agentVoice({}), true);
   assert.equal(agentVoice({ CIRCLECHAT_AGENT_VOICE: "on" }), true);
@@ -135,7 +138,7 @@ test("features, and the agent's own message: shown as the agent, waking no one",
   const h = await startApp();
   try {
     const s = await seed(h);
-    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, statusAnswers: true, messageButtons: true, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: true, messagePictures: true, questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: true, neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: [] });
+    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, statusAnswers: true, messageButtons: true, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, takesAgain: true, resultLinks: true, choiceRoles: true, questionOptional: true, messagePictures: true, questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: true, neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: [] });
     assert.equal((await s.a.c.get("/api/state")).json.agentVoice, true);
 
     const before = { deliveries: count(h, "deliveries"), requests: count(h, "service_requests") };
@@ -461,7 +464,7 @@ test("off: features says so, every other route answers 404, the state says false
     const h = await startApp();
     try {
       const s = await seed(h);
-      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, statusAnswers: false, messageButtons: false, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: false, messagePictures: false, questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: false, neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: [] });
+      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, statusAnswers: false, messageButtons: false, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, takesAgain: true, resultLinks: true, choiceRoles: true, questionOptional: false, messagePictures: false, questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: false, neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: [] });
       assert.equal((await s.a.c.get("/api/state")).json.agentVoice, false);
       const before = count(h, "messages");
       for (const [method, path, body] of [

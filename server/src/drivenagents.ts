@@ -82,6 +82,7 @@ import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
 import { personWorkRoles, registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
 import { QuestionsInChat } from "./questionsinchat.ts";
+import { TakesAgain } from "./takesagain.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
 const STATES = ["pending", "taken", "done", "declined"] as const;
@@ -137,6 +138,8 @@ export class DrivenAgents {
   private wss = new WebSocketServer({ noServer: true });
   /** Each agent's question on a task, in the task's chat too (questionsinchat.ts). */
   readonly questions: QuestionsInChat;
+  /** A question's countdown starts again when nobody went on (takesagain.ts). */
+  private takesAgain: TakesAgain;
   /** How long its agents have worked, and whether they still give signs of life (workclock.ts). */
   readonly clocks: WorkClocks;
 
@@ -144,6 +147,7 @@ export class DrivenAgents {
     this.app = app;
     requestTables(app);
     this.questions = new QuestionsInChat(app);
+    this.takesAgain = new TakesAgain(app);
     this.clocks = new WorkClocks(app, (mid, o) => syncStatus(app, mid, o), (mid, what) => freeWork(app, mid, what));
     this.requests.setMaxListeners(0);
     app.svc.divert = (d) => this.take(d);
@@ -157,12 +161,14 @@ export class DrivenAgents {
     this.timer = setInterval(() => this.noteWaiting(), 30_000);
     this.timer.unref?.();
     this.questions.start();
+    this.takesAgain.start();
     this.clocks.start();
   }
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.questions.stop();
+    this.takesAgain.stop();
     this.clocks.stop();
     for (const ws of this.wss.clients) ws.terminate();
   }

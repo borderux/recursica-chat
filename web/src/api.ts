@@ -652,7 +652,7 @@ export interface TaskComment {
   /** On a question its agent closed because nobody answered in time: when, the choice it went on with, and whether that leaves it open (server/src/questionclosed.ts). Its `answer` stays null. */
   closed?: { at: number; choice?: string; leftOpen?: true; choices?: string[]; text?: string; final?: true };
   /** On a question with a time limit: what its agent takes and when, by the server's clock; or that somebody has begun to answer (server/src/questiontakes.ts). */
-  takes?: { choice?: string; choices?: string[]; at?: number; begun?: { at: number }; reopened?: true };
+  takes?: { choice?: string; choices?: string[]; at?: number; begun?: { at: number }; reopened?: true; strict?: true; again?: true; chosen?: { choice?: string; choices?: string[]; groups?: Record<string, { values: string[] }> } };
   pick?: { many?: true; none?: string; again?: true; button?: string; beside?: string[] };
   /** On a question: the button that opens what it's about (server/src/questioncards.ts). */
   link?: { label: string; url: string };

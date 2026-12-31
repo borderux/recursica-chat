@@ -808,13 +808,14 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
   });
   // a question with a time limit: somebody begins to answer it, or wants what was taken changed (questiontakes.ts)
   for (const [path, act] of [["begin", beginAnswer], ["change", changeTaken]] as const)
-    api.post(`/api/tasks/:id/comments/:cid/${path}`, (c) =>
-      answer(c, () => {
+    api.post(`/api/tasks/:id/comments/:cid/${path}`, async (c) => {
+      const b = await c.req.json().catch(() => undefined);
+      return answer(c, () => {
         const u = c.get("user");
         const t = visibleTask(u, c.req.param("id"));
-        return c.json({ comment: forPerson(db, act(app, t.id, c.req.param("cid"), u.id), u.id) });
-      }),
-    );
+        return c.json({ comment: forPerson(db, act(app, t.id, c.req.param("cid"), u.id, b), u.id) });
+      });
+    });
   api.post("/api/tasks/:id/comments/:cid/answer", async (c) => {
     const b = await jsonBody(c);
     return answer(c, () => {

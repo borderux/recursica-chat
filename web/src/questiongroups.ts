@@ -55,6 +55,9 @@ const differs = (g: Group, now: GroupNow) => now.values.join("\n") !== suggested
 /** Whether it can be sent; from a window, only with something changed. */
 export const canSend = (groups: readonly Group[], now: GroupsNow, inWindow: boolean): boolean => groups.every((g) => complete(g, now[g.id])) && (!inWindow || groups.some((g) => differs(g, now[g.id])));
 
+/** Whether choices alone answer every group: no words and no files anywhere. */
+export const choicesAlone = (groups: readonly Group[], now: GroupsNow): boolean => canSend(groups, now, false) && groups.every((g) => !now[g.id].text.trim() && !chosen(g, now[g.id], "file"));
+
 /** What is sent: each group with its values, and its text and files only where a choice, or the group, takes them. */
 export function groupsBody(groups: readonly Group[], now: GroupsNow, files: Record<string, string[]>): Record<string, { values: string[]; text?: string; files?: string[] }> {
   return Object.fromEntries(

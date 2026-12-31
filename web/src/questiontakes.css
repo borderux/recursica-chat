@@ -2,4 +2,6 @@
 /* A question with a time limit (ui/questiontakes.tsx). Its digits keep their width, so nothing moves each second. */
 .q-taking { font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; color: var(--waiting); }
 .q-options .q-taking { display: block; margin-top: 6px; }
+.q-again { margin: 8px 0 0; }
+.q-again-off { margin: 0; }
 .took { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

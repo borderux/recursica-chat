@@ -64,7 +64,7 @@ import { GroupsButton, QuestionGroups, type GroupsAnswer } from "./questiongroup
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
 import { QuestionMenus } from "./questionmenus.tsx";
 import { hasMenus } from "../questionmenus.ts";
-import { ChangeTaken, Taking, useBegin } from "./questiontakes.tsx";
+import { ChangeTaken, Taking, TakingAgain, useBegin } from "./questiontakes.tsx";
 import { canChange } from "../questiontakes.ts";
 import { ClosedQuestion } from "./questionclosed.tsx";
 import { closedLead } from "../questionclosed.ts";
@@ -159,8 +159,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const live = !ans && can && !closed && !lapsed;
   const over = !ans && closed && !lapsed;
   // the first click or letter in the card, and nothing is taken by itself any more
-  const begins = useBegin(q, live, onAnswered);
-  const onRow = live && !!q.takes?.choice && !q.pick && !q.groups && !hasMenus(q) && !quickAnswers(q);
+  const { begins, picks } = useBegin(q, live, onAnswered);
+  const onRow = live && !!q.takes?.choice && !q.takes.chosen && !q.pick && !q.groups && !hasMenus(q) && !quickAnswers(q);
   const who = whoMayAnswer(q.workRoles);
   const inWindow = shown.length > 0;
   // one line in the chat: answered, or closed by its agent
@@ -221,12 +221,12 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {!ans && !over && !lapsed && q.notice && <p className="small q-notice" data-notice>{q.notice}</p>}
       {ans || over || lapsed ? null : q.pick ? (
         live ? (
-          <PickForm q={q} trains={trains} onAnswered={onAnswered} reload={reload} />
+          <PickForm q={q} trains={trains} onPicked={picks} onAnswered={onAnswered} reload={reload} />
         ) : (
           <ul className="q-pick-names small muted">{choices.map((c) => <li key={c.value}>{c.label}</li>)}</ul>
         )
       ) : q.groups && !q.groupsButton ? (
-        live && <QuestionGroups q={q} busy={busy} onSend={answerGroups} />
+        live && <QuestionGroups q={q} busy={busy} onPicked={picks} onSend={answerGroups} />
       ) : hasMenus(q) ? (
         <QuestionMenus q={q} live={live} busy={busy} turned={turned} onChoose={take} />
       ) : quickAnswers(q) ? (
@@ -275,10 +275,11 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           </tbody>
         </table>
       )}
+      {live && <TakingAgain q={q} />}
       {live && !onRow && <Taking q={q} />}
       {!quickAnswers(q) && editAll}
       {more && <ChoiceInput key={more.value} c={more} busy={busy} onSend={(given) => void answer({ choice: more.value, value: given.value }, undefined, given)} onClose={closeMore} />}
-      {field && <AnswerFieldForm field={field} turned={!!turned} begin={begin} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
+      {field && <AnswerFieldForm key={q.id} question={q.id} field={field} turned={!!turned} begin={begin} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
       {live && choices.some((c) => c.file) && (
         <input
           ref={picker}

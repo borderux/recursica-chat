@@ -58,7 +58,7 @@ export function MessageCard({ q, said, onAnswered, reload }: { q: TaskComment; s
             row.current?.querySelector<HTMLElement>(`[data-choice="${turned}"]`)?.focus();
           }}
         >
-          <AnswerFieldForm field={field} turned busy={busy} onSend={(t) => send(field.value, t)} />
+          <AnswerFieldForm question={q.id} field={field} turned busy={busy} onSend={(t) => send(field.value, t)} />
         </div>
       )}
     </>
