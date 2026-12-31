@@ -61,6 +61,7 @@ import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zi
 import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
+import { aboutField } from "./aboutline.ts";
 import { answersSomething } from "./answerbubble.ts";
 import { heldStatus } from "./taskwaiting.ts";
 import { markWork } from "./questioncards.ts";
@@ -204,6 +205,7 @@ export class DrivenAgents {
       from: { type: r.from_type, ...(r.from_type === "user" ? { id: r.from_id } : {}), handle: this.handleOf(r.from_type, r.from_id), ...(r.from_type === "agent" ? agentRef(this.app.db, r.from_id) : {}), ...senderRoles(this.app.db, r.from_type, r.from_id) },
       text: r.text,
       messageId: r.message_id,
+      ...(r.message_id ? aboutField(this.app.svc.message(r.message_id)?.meta?.about) : {}),
       // the files a person attached to the message (uploads.ts), with whether each one's text is ready
       files: r.message_id
         ? (

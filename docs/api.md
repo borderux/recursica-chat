@@ -472,8 +472,23 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 `features.questionDecided: true`. A question may take `decided: [{ id, group, label, value, question?, ask? }]`, 1 to 40 in the order to show. The web app lists them on the card, those of one `group`, such as a page, under its name; more than 8 are folded. Not together with `asMessage`, `groups` or `pick`.
 
 - `question: { taskId, id }` is the question the agent took by itself. "Change" asks it again and goes to it, and its answer comes on that question. One that can't be asked again (gone, taken for good, answered by a person, in another chat) is left out of the line when the card is read. Only people who may answer it have the button, and the server checks it.
-- `ask: true`: "Change" opens a field, and the person's words answer the card: `POST /api/tasks/:id/comments/:cid/answer` `{ choice: "change", text, decided: "<id>" }`. The question's `answer` then has `decided`, `text` and `said`, the line's label with the words. The card needs a choice `change` with `note: true`. No comment of its own follows.
+- `ask: true`: "Change" goes to the chat's message field (in a task's window, it opens a field), and the person's words answer the card: `POST /api/tasks/:id/comments/:cid/answer` `{ choice: "change", text, decided: "<id>" }`. The question's `answer` then has `decided`, `text` and `said`, the line's label with the words. The card needs a choice `change` with `note: true`. No comment of its own follows.
 - A line with neither has no button.
+
+### Words written in the chat's message field
+
+In a chat, a card has no text field of its own. "Change", a choice with `note: true` and an answer in own words go to the message field at the bottom, with a small line above it, such as "Changing: the brief", and an x. Lists, number fields and short fields of a form stay on the card.
+
+- `features.questionAbout: true`. A question may take `about`, the thing in 1 to 60 characters, such as "the brief". Without it the line has the question's title.
+- What the person sends is the question's answer, as from a field on the card. Their message has `meta.answers` `{ taskId, commentId, asked }`, with the line in `asked`. No request is made for it.
+- Typing stops the question's countdown, as a click does.
+- A question that is answered or closed meanwhile takes no answer. The words stay in the field, and the field says so. Sent again, they are an ordinary message: `POST /api/chats/:id/messages` `{ body, about: { taskId, commentId, decided? } }`. The message has `meta.about` `{ taskId, commentId, line }`, and the agent's request has the same `about`.
+
+### A step's own window
+
+A click on a step's name in a status message opens a window with that name, and the rows `under` it as a list, each with its sign and its time. A row without `taskId` has its own clock, which runs while its `state` is `running`.
+
+- `features.rowResults: true`. A row without `taskId` may take `resultsOf`, the id of a task in the chat whose results belong to it.
 
 ### Answers in the chat
 

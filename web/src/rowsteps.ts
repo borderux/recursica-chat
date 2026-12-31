@@ -26,8 +26,11 @@ export const stepClock = (s: RowStep): WorkClock | undefined =>
 /** The rows with steps under a row, such as the pages under "Design pages". */
 export const pagesOf = (h: Row, rows: Row[]): Row[] => rows.filter((x) => x.under === h.id && x !== h && (x.steps?.length || x.number));
 
-/** A row that opens and closes: it has steps, or rows with steps. */
-export const folds = (h: Row, rows: Row[]): boolean => !!h.steps?.length || pagesOf(h, rows).length > 0;
+/** Whether the rows under a row are pages, which have numbers or steps, and not the parts of its work. */
+export const numbered = (h: Row, rows: Row[]): boolean => pagesOf(h, rows).length > 0;
+
+/** A row that opens and closes: it has steps, or rows under it. */
+export const folds = (h: Row, rows: Row[]): boolean => !!h.steps?.length || rows.some((x) => x.under === h.id && x !== h);
 
 /** Open unless a person said otherwise: the pages until all of it is done. A page says what is done for it in one line, and opens with a press. */
 export const opensItself = (h: Row): boolean => !h.steps?.length && h.state !== "done";

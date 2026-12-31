@@ -5,6 +5,7 @@
 import { asks } from "../questionlink.ts";
 import { NeedsAnswer } from "./questionlink.tsx";
 import { Fragment, useContext, useMemo, useState, type MouseEvent, type ReactNode, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
@@ -16,10 +17,11 @@ import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
 import { nameLine } from "../agentname.ts";
-import { countOf, folds, lineOf, opensItself } from "../rowsteps.ts";
+import { countOf, folds, lineOf, numbered, opensItself } from "../rowsteps.ts";
 import { type Sign, StepSign } from "./stepsign.tsx";
 import { Steps, useOpenRows } from "./rowsteps.tsx";
-import { OpenMade, StepResults } from "./taskresults.tsx";
+import { TaskNumbers } from "./tasknumbers.tsx";
+import { OpenMade, StepResults, TaskResults } from "./taskresults.tsx";
 import { opensMade } from "../taskresults.ts";
 import "../agentvoice.css";
 
@@ -72,11 +74,24 @@ export function useAgentVoice(msgs: Message[], o: { story?: boolean } = {}): (m:
   };
 }
 
-/** A helper's name: it opens the helper's card when the row names one, else its url; with both, the url follows the name. */
-function HelperName({ h }: { h: StatusHelper }) {
+/** A row's name. A step's opens the step's own window, always the same one; a line's under it opens its card when it names one, else its url. With both, the url follows the name. */
+function HelperName({ h, onStep }: { h: StatusHelper; onStep?: () => void }) {
   const { go } = useStore();
   const card = helperCard(h);
   const href = helperHref(h);
+  if (onStep)
+    return (
+      <>
+        <button type="button" className="step-name" aria-haspopup="dialog" title={`Open ${h.name}`} onClick={onStep} data-step-name={h.id}>
+          {h.name}
+        </button>
+        {href && h.state !== "done" && (
+          <a className="voice-out" href={href} target="_blank" rel="noopener noreferrer" title={`Open what ${h.name} made`} aria-label={`Open what ${h.name} made`}>
+            ↗
+          </a>
+        )}
+      </>
+    );
   if (!card) return href ? <a href={href} target="_blank" rel="noopener noreferrer">{h.name}</a> : <>{h.name}</>;
   return (
     <>
@@ -116,10 +131,15 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
   const { tasks } = useContext(ChatWork);
   const asking = (h: StatusHelper) => tasks.find((t) => t.id === h.taskId && asks(t) && h.state !== "done");
   const kept = useOpenRows(mid);
+  // the step whose window is open: by its id, so it stays that step's, whatever runs (StepWindow)
+  const [step, setStep] = useState("");
+  const shownStep = rows.find((h) => h.id === step && !h.under);
   const isOpen = (h: StatusHelper) => !folds(h, rows) || kept.open(h.id, opensItself(h));
   const all = inRows(rows);
   const shown = all.filter((h) => !h.under || !rows.some((x) => x.id === h.under && !isOpen(x)));
   return (
+    <>
+    {shownStep && <StepWindow h={shownStep} rows={rows} still={still} onClose={() => setStep("")} />}
     <ul className={"voice-helpers" + className}>
       {shown.map((h) => {
         const open = isOpen(h), count = h.under ? "" : countOf(h, rows), made = h.state === "done" && h.taskId ? tasks.find((t) => t.id === h.taskId) : undefined, opens = opensMade(h, made?.results), line = lineOf(h, open), { sign, says } = signOf(h, !!asking(h));
@@ -128,10 +148,10 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
             <StepSign sign={sign} says={says} />
             {h.under && <span className="voice-no">{h.number}</span>}
             <span className="voice-name">
-              <span><HelperName h={h} /></span>
+              <span><HelperName h={h} onStep={h.under ? undefined : () => setStep(h.id)} /></span>
               {count && <span className="voice-count" data-count> {count}</span>}
               {folds(h, rows) && (
-                <button type="button" className="row-open" aria-expanded={open} aria-label={h.steps?.length ? `What is done for ${h.name}` : `The pages of ${h.name}`} onClick={() => kept.toggle(h.id, !open)} data-row-open={h.id}>
+                <button type="button" className="row-open" aria-expanded={open} aria-label={h.steps?.length ? `What is done for ${h.name}` : `${numbered(h, rows) ? "The pages" : "The parts"} of ${h.name}`} onClick={() => kept.toggle(h.id, !open)} data-row-open={h.id}>
                   <Icon n={open ? "down" : "right"} size="sm" />
                 </button>
               )}
@@ -153,8 +173,66 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
         );
       })}
     </ul>
+    </>
   );
 }
+
+/** A step's own window: its name, its sign and its time, its parts or pages as a list, and what each of them made. */
+function StepWindow({ h, rows, still, onClose }: { h: StatusHelper; rows: StatusHelper[]; still: boolean; onClose: () => void }) {
+  const { go } = useStore();
+  const { tasks } = useContext(ChatWork);
+  const parts = rows.filter((x) => x.under === h.id && x !== h);
+  const taskOf = (x: StatusHelper) => tasks.find((t) => t.id === x.taskId);
+  const madeBy = (x: StatusHelper) => x.taskId ?? x.resultsOf;
+  const ids = [...new Set([h, ...parts].map(madeBy).filter((x) => !!x))];
+  const one = (x: StatusHelper) => {
+    const t = taskOf(x), waits = !!t && asks(t) && x.state !== "done", { sign, says } = signOf(x, waits);
+    return { t, waits, sign, says, line: lineOf(x, true), clock: !still && x.state !== "waiting" ? <WorkClock c={x.clock} /> : null };
+  };
+  const own = one(h);
+  return createPortal(
+    <div onClick={(e) => e.stopPropagation()} data-step-window={h.id}>
+      <Modal title={h.name} icon={<StepSign sign={own.sign} says={own.says} />} sub={own.clock} onClose={onClose} width={560}>
+        {own.waits && <p className="step-waits"><NeedsAnswer t={own.t} /></p>}
+        {own.line && !COUNTS.test(own.line) && <p className="step-line"><VoiceText text={own.line} /></p>}
+        {!!h.steps?.length && <Steps steps={h.steps} still={still} />}
+        {parts.length > 0 && (
+          <ul className="step-parts" aria-label={numbered(h, rows) ? "Pages" : "Parts"}>
+            {parts.map((x) => {
+              const p = one(x), card = helperCard(x), made = opensMade(x, x.state === "done" ? tasks.find((t) => t.id === madeBy(x))?.results : undefined);
+              return (
+                <li key={x.id} className={"is-" + p.sign} data-step-part={x.id}>
+                  <StepSign sign={p.sign} says={p.says} />
+                  <span className="step-part-name">
+                    {x.number && <span className="step-part-no">{x.number}</span>}
+                    {x.name}
+                    {made && <OpenMade name={x.name} to={made} />}
+                    {card && x.taskId !== h.taskId && (
+                      <button type="button" className="linkbtn small" aria-label={`Show the task: ${x.name}`} onClick={() => go(card)}>
+                        Task
+                      </button>
+                    )}
+                    {p.waits ? <NeedsAnswer t={p.t} /> : p.line && <span className="step-part-line"><VoiceText text={p.line} /></span>}
+                  </span>
+                  {p.clock}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <TaskResults t={{ results: ids.flatMap((id) => tasks.find((t) => t.id === id)?.results ?? []) }} />
+        {h.taskId && <TaskNumbers taskId={h.taskId} chatId={tasks.find((t) => t.id === h.taskId)?.chatId ?? ""} />}
+        {helperCard(h) && (
+          <button type="button" className="linkbtn step-task" onClick={() => go(helperCard(h)!)}>
+            Show the task
+          </button>
+        )}
+      </Modal>
+    </div>,
+    document.body,
+  );
+}
+const COUNTS = /^\d+ of \d+( pages?)?$/;
 
 /** One line that opens the steps under it, and stays open whatever comes after it in the chat. */
 function Folded({ mid, text, clock, rows, more, className = "" }: { mid: string; text: string; clock?: Clock; rows: StatusHelper[]; more?: ReactNode; className?: string }) {

@@ -149,6 +149,8 @@ export interface Helper {
   line: string;
   state: HelperState;
   taskId?: string;
+  /** The task whose results belong here, for a row without a task of its own: its clock and its name's link stay the row's. */
+  resultsOf?: string;
   url?: string;
   /** The helper it's a line under, one of the same message. */
   under?: string;
@@ -214,6 +216,10 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
     if (h.taskId !== undefined && h.taskId !== null) {
       if (typeof h.taskId !== "string" || !h.taskId) return { error: `${at}'s taskId is a task's id` };
       helper.taskId = h.taskId;
+    }
+    if (h.resultsOf !== undefined && h.resultsOf !== null) {
+      if (typeof h.resultsOf !== "string" || !h.resultsOf || helper.taskId) return { error: `${at}'s resultsOf is a task's id, for one without taskId` };
+      helper.resultsOf = h.resultsOf;
     }
     if (h.url !== undefined && h.url !== null) {
       if (!httpsUrl(h.url)) return { error: `${at}'s url is an https address` };
@@ -313,6 +319,7 @@ function statusBody(app: App, mid: string): { messageId: string; line: string; d
   const helpers: Helper[] = (m.meta.helpers ?? []).map((h: Helper) => {
     const out: Helper = { id: h.id, name: h.name, line: h.line, state: h.state };
     if (h.taskId) out.taskId = h.taskId;
+    if (h.resultsOf) out.resultsOf = h.resultsOf;
     if (h.url) out.url = h.url;
     if (h.under) out.under = h.under;
     if (h.steps) out.steps = sentSteps(h.steps);
@@ -541,7 +548,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, takesAgain: true, takesAgainSame: true, tookAtOnce: true, groupNumbers: true, questionDecided: true, resultNewestFile: true, taskNumbers: true, resultLinks: resultAddresses() !== null, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: agentVoice(), neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, takesAgain: true, takesAgainSame: true, tookAtOnce: true, groupNumbers: true, questionDecided: true, questionAbout: true, rowResults: true, resultNewestFile: true, taskNumbers: true, resultLinks: resultAddresses() !== null, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: agentVoice(), neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -554,6 +561,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   const checkTasks = (chatId: string, helpers: Helper[]) => {
     for (const h of helpers) {
       if (h.taskId && svc.task(h.taskId)?.chatId !== chatId) throw new Refusal(400, `helper ${h.id}'s taskId isn't a task in this chat`);
+      if (h.resultsOf && svc.task(h.resultsOf)?.chatId !== chatId) throw new Refusal(400, `helper ${h.id}'s resultsOf isn't a task in this chat`);
     }
   };
   const ownStatus = (c: any) => {

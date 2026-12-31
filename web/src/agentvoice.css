@@ -68,3 +68,18 @@
   .voice-one:has(> .voice-stop.btn) > .work-clock { grid-area: 2 / 1; padding-top: 0; text-align: left; }
   .voice-one > .voice-stop.btn { grid-area: 1 / 2; }
 }
+/* a step's name opens its window: a button that reads like the name */
+.step-name { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.step-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.step-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+/* the step's own window */
+[data-step-window] { --step-gray: #5D6072; --step-blue: #2247DB; }
+.step-line, .step-waits { margin: 0 0 12px; }
+.step-parts { list-style: none; margin: 0 0 16px; padding: 0 0 0 14px; display: grid; gap: 10px; }
+.step-parts > li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0 10px; align-items: start; line-height: 1.4; }
+.step-parts .step-sign { margin-top: calc((1lh - 16px) / 2); }
+.step-part-name { min-width: 0; overflow-wrap: anywhere; }
+.step-part-name > :is(button, a) { margin-left: 10px; }
+.step-part-no { margin-right: 8px; font-variant-numeric: tabular-nums; }
+.step-part-line { display: block; font-size: 13px; color: #5D6072; }
+.step-task { margin-top: 12px; }

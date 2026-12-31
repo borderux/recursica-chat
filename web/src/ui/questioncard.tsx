@@ -50,7 +50,7 @@ import { useMyRoles } from "./workroles.tsx";
 import { mayAnswer, whoMayAnswer } from "../workroles.ts";
 import { questionLine } from "../answersentence.ts";
 import { questionHeading, textUnderTitle, wholeTitle } from "../questionsaid.ts";
-import { answerField, buttonChoices, changeChoice, fieldAnswer, turn } from "../answerfield.ts";
+import { answerField, buttonChoices, changeChoice, fieldAnswer, turn, OWN } from "../answerfield.ts";
 import { boardUrl, NO_FILTERS } from "../board.ts";
 import { AnswerFieldForm } from "./answerfield.tsx";
 import { asksMore } from "../choiceinputs.ts";
@@ -59,6 +59,7 @@ import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionPictures } from "./questionpictures.tsx";
+import { useWords } from "./writeto.tsx";
 import { DecidedList } from "./decidedlist.tsx";
 import { PageList } from "./pagelist.tsx";
 import { GroupsButton, QuestionGroups, type GroupsAnswer } from "./questiongroups.tsx";
@@ -154,7 +155,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   };
   /** A choice's button: it answers at once, turns the text field to a choice that waits for words, or opens what the choice asks for. */
   const waits = (c?: (typeof choices)[number]) => !!c?.note || asksMore(c);
-  const take = (choice: string) => (waits(choices.find((c) => c.value === choice)) ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
+  const take = (choice: string) => (write && choices.find((c) => c.value === choice)?.note ? write({ choice }) : waits(choices.find((c) => c.value === choice)) ? setTurned((now) => turn(now, choice)) : void answer({ choice }));
   // its agent closed it because nobody answered in time
   const lapsed = !ans && !!q.closed;
   const live = !ans && can && !closed && !lapsed;
@@ -174,6 +175,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   // one field at a time
   const field = live && !more ? answerField(q, turned) : null;
   const [begin, setBegin] = useState<{ text: string }>();
+  // in a chat its words are written in the message field at the bottom, not here (writeto.ts)
+  const write = useWords(q, onAnswered, reload);
   // several questions at once: the server's own answer is shown, since it says all of it in one line
   const answerGroups = (a: GroupsAnswer) => {
     if (busy || ans) return Promise.resolve(false);
@@ -207,8 +210,8 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {!short && !said && <div className="q-title">{wholeTitle(q) || (lapsed ? `${name} asked` : `${name} needs input`)}</div>}
       {!short && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
       {!short && q.picture && <QuestionPicture picture={q.picture} />}
-      {!short && q.pictures && <QuestionPictures pictures={q.pictures} onAsk={live && changeChoice(q) ? (label) => (setTurned(""), setBegin({ text: `${label}: ` })) : undefined} />}
-      {!short && q.decided && <DecidedList q={q} busy={busy} onWords={live ? (decided, text) => void answer({ choice: "change", text, decided }) : undefined} />}
+      {!short && q.pictures && <QuestionPictures pictures={q.pictures} onAsk={live && changeChoice(q) ? (label) => (write ? write({ choice: changeChoice(q)!.value }, `${label}: `) : (setTurned(""), setBegin({ text: `${label}: ` }))) : undefined} />}
+      {!short && q.decided && <DecidedList q={q} busy={busy} onWrite={live && write ? (l) => write({ decided: l.id, label: l.label }) : undefined} onWords={live ? (decided, text) => void answer({ choice: "change", text, decided }) : undefined} />}
       {!short && q.pages && <PageList q={q} onChanged={live && q.pagesEdit ? onAnswered : undefined} />}
       {q.link && (!short || inWindow) && (
         <a className="btn sm q-look" href={q.link.url} target="_blank" rel="noopener noreferrer nofollow" data-question-link>
@@ -281,7 +284,12 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {live && !onRow && <Taking q={q} />}
       {!quickAnswers(q) && editAll}
       {more && <ChoiceInput key={more.value} c={more} busy={busy} onSend={(given) => void answer({ choice: more.value, value: given.value }, undefined, given)} onClose={closeMore} />}
-      {field && <AnswerFieldForm key={q.id} question={q.id} field={field} turned={!!turned} begin={begin} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
+      {field && write && (
+        <button type="button" className="btn sm q-write" data-write={field.value} title={field.hint} disabled={busy} onClick={() => write(field.value === OWN ? { own: true } : { choice: field.value })}>
+          {field.label}
+        </button>
+      )}
+      {field && !write && <AnswerFieldForm key={q.id} question={q.id} field={field} turned={!!turned} begin={begin} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
       {live && choices.some((c) => c.file) && (
         <input
           ref={picker}

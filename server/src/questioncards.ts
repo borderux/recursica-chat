@@ -56,6 +56,8 @@ export interface Kept extends Stays {
   /** The pages it's about, and whether they can be changed on the card (pagelist.ts). */
   pages?: ListedPage[];
   pagesEdit?: true;
+  /** The thing it's about, in a few words (aboutline.ts). */
+  about?: string;
   /** What its agent decided by itself (decidedlist.ts). */
   decided?: DecidedLine[];
 }

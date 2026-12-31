@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, Client } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { useWorkRoles } from "../server/src/workroles.ts";
+import { aboutLine } from "../server/src/aboutline.ts";
+import { afterAll, writeLine } from "../web/src/writeto.ts";
 import { decidedGroups } from "../web/src/decidedlist.ts";
 
 const PASSWORD = "example-password-1";
@@ -164,4 +166,42 @@ test("a result's newer file: only its link goes when the file does", withApp(asy
   assert.deepEqual((await put(result)).json.task.results, [result]);
   s.h.app.db.prepare("DELETE FROM files WHERE id = ?").run(two);
   assert.deepEqual(s.h.app.svc.task(task).results, [{ name: "Labels, version 1", file: one }]);
+}));
+
+test("words written in the message field: the bubble says what for, and a closed question's words are a message about it", withApp(async (s) => {
+  const task = s.make("Design the pages");
+  assert.equal((await s.ask(task, { about: "x".repeat(61) })).status, 400);
+  const q = (await s.ask(task, { about: "the brief", ownAnswer: true })).json.comment;
+  assert.equal(q.about, "the brief");
+  await s.service("POST", `/api/service/chats/${s.chat.id}/agent-messages`, { agent: "designer", text: q.body, question: { taskId: task, commentId: q.id } });
+  assert.equal((await s.a.c.post(`/api/tasks/${task}/comments/${q.id}/answer`, { choice: "change", note: "Make it shorter." })).status, 201);
+  const last = () => (s.h.app.svc.messages(s.chat.id) as any[]).at(-1);
+  assert.deepEqual([last().body, last().meta.answers], ["Make it shorter.", { taskId: task, commentId: q.id, asked: "Changing: the brief" }]);
+  const before = (await s.service("GET", "/api/service/requests")).json.requests.length;
+  const about = { taskId: task, commentId: q.id };
+  assert.equal((await s.b.c.post(`/api/chats/${s.chat.id}/messages`, { body: "@designer And blue.", about })).status, 200);
+  const requests = (await s.service("GET", "/api/service/requests")).json.requests;
+  assert.equal(requests.length, before + 1, "the answer made no request, the message one");
+  const r = requests.find((x: any) => x.text.includes("And blue."));
+  assert.deepEqual(r.about, { ...about, line: "Changing: the brief" });
+  await s.b.c.post(`/api/chats/${s.chat.id}/messages`, { body: "@designer Hello", about: { taskId: task, commentId: "tcm_none" } });
+  assert.equal(last().meta.about, undefined, "nothing of this chat");
+  // both sides make the same line
+  for (const [x, how] of [[{ title: "Is **this** right?", body: "b" }, {}], [{ body: "First line\nsecond" }, { own: true }], [{ body: "b" }, { line: "Font" }], [{ body: "word ".repeat(60) }, {}]] as const) assert.equal(writeLine(x as any, how), aboutLine(x as any, how));
+  assert.equal(afterAll({ handle: "designer" }, "Use a serif"), "@designer Use a serif");
+  assert.equal(afterAll({ handle: "designer" }, "Please, @designer, a serif"), "Please, @designer, a serif");
+}));
+
+test("a row without a task can say whose results are its own", withApp(async (s) => {
+  const task = s.make("Map user flows");
+  const url = `/api/service/chats/${s.chat.id}/status`;
+  const row = { id: "flows", name: "Map user flows", line: "", state: "running" };
+  const send = (h: object) => s.service("POST", url, { agent: "designer", line: "Designing", helpers: [{ ...row, ...h }] });
+  assert.equal((await send({ resultsOf: "t_none" })).status, 400);
+  assert.equal((await send({ resultsOf: task, taskId: task })).status, 400);
+  const r = await send({ resultsOf: task });
+  assert.equal(r.status, 201);
+  const [h] = s.h.app.svc.message(r.json.messageId)!.meta.helpers;
+  assert.equal(h.resultsOf, task);
+  assert.ok(h.clock.since, "its own clock runs");
 }));

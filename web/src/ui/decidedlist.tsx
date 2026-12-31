@@ -22,7 +22,7 @@ async function opened(id: string): Promise<HTMLElement | undefined> {
 }
 
 /** `onWords`: sends the person's words about one line, as the card's answer. Without it, the list is only shown. */
-export function DecidedList({ q, busy = false, onWords }: { q: Pick<TaskComment, "id" | "author" | "decided">; busy?: boolean; onWords?: (decided: string, text: string) => void }) {
+export function DecidedList({ q, busy = false, onWrite, onWords }: { q: Pick<TaskComment, "id" | "author" | "decided">; busy?: boolean; /** takes the person to the chat's message field instead (writeto.ts) */ onWrite?: (l: DecidedLine) => void; onWords?: (decided: string, text: string) => void }) {
   const { fail, go } = useStore();
   const mine = useMyRoles();
   const [open, setOpen] = useState("");
@@ -71,8 +71,8 @@ export function DecidedList({ q, busy = false, onWords }: { q: Pick<TaskComment,
                       className="linkbtn"
                       disabled={busy || asking === l.id}
                       aria-label={`Change: ${l.label}`}
-                      aria-expanded={l.ask ? open === l.id : undefined}
-                      onClick={() => (l.ask ? setOpen((x) => (x === l.id ? "" : l.id)) : void again(l))}
+                      aria-expanded={l.ask && !onWrite ? open === l.id : undefined}
+                      onClick={() => (l.ask && onWrite ? onWrite(l) : l.ask ? setOpen((x) => (x === l.id ? "" : l.id)) : void again(l))}
                     >
                       Change
                     </button>

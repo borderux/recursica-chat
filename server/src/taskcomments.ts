@@ -107,6 +107,7 @@ import { CLOSED_TEXT, closeQuestion, closedField, tookAtOnce, type Closed } from
 import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
+import { aboutLine, parseAbout } from "./aboutline.ts";
 import { decidedAnswer, decidedField, parseDecided, storedDecided, type DecidedLine } from "./decidedlist.ts";
 import { GROUPS, changesSomething, checkGroups, groupAnswers, groupsSaid, parseGroups, storedGroupAnswers, type GroupAnswers, type QuestionGroup } from "./questiongroups.ts";
 import { parsePictures, type LabelledPicture } from "./questionpictures.ts";
@@ -216,6 +217,8 @@ export interface TaskComment {
   /** On a question: the pages it's about, and whether they can be changed on the card (pagelist.ts). */
   pages?: ListedPage[];
   pagesEdit?: true;
+  /** On a question: the thing it's about, in a few words (aboutline.ts). */
+  about?: string;
   /** On a question: what its agent decided by itself (decidedlist.ts). An answer about one line has `decided`, its id, and `text`. */
   decided?: DecidedLine[];
 }
@@ -349,7 +352,7 @@ function authorHandle(db: DB, type: string, aid: string): string {
 }
 
 /** The person's words about one line of its card's list (decidedlist.ts). */
-const aboutLine = (row: any) => {
+const wordsOnLine = (row: any) => {
   const d = storedDecided(row.decided_line);
   return d ? { decided: d.id, text: d.text, said: row.body as string } : {};
 };
@@ -378,7 +381,7 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     choices,
     answerTo: questionOf(r.answer_to),
     choice: r.choice ?? null,
-    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, ...(answerRow.picks ? { choices: storedPicks(answerRow.picks) } : {}), ...(answerRow.given ? { given: storedGiven(answerRow.given) } : {}), ...(answerRow.group_answers ? { groups: storedGroupAnswers(answerRow.group_answers), ...(answerRow.deleted_at === null ? { said: answerRow.body } : {}) } : {}), at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...aboutLine(answerRow), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
+    answer: choices && answerRow ? { by: authorOf(db, answerRow.author_type, answerRow.author_id), choice: answerRow.choice, ...(answerRow.picks ? { choices: storedPicks(answerRow.picks) } : {}), ...(answerRow.given ? { given: storedGiven(answerRow.given) } : {}), ...(answerRow.group_answers ? { groups: storedGroupAnswers(answerRow.group_answers), ...(answerRow.deleted_at === null ? { said: answerRow.body } : {}) } : {}), at: answerRow.created_at, ...(answerRow.choice === OWN && answerRow.deleted_at === null ? { text: answerRow.body } : {}), ...wordsOnLine(answerRow), ...(answerRow.answer_files ? { files: answerFilesJson(db, answerRow.answer_files) } : {}), ...trainsField(answerRow.trains) } : null,
     ...(choices ? questionRolesField(db, r.work_roles) : {}),
     ...(choices && r.title ? { title: named(r.title, now) } : {}),
     ...(choices && r.own_answer ? { ownAnswer: true as const } : {}),
@@ -401,6 +404,7 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     ...(kept.pictures ? { pictures: kept.pictures } : {}),
     ...(kept.pages ? { pages: kept.pages } : {}),
     ...(kept.pagesEdit ? { pagesEdit: true } : {}),
+    ...(kept.about ? { about: named(kept.about, now) } : {}),
     ...decidedField(db, r.task_id, kept.decided),
   };
 }
@@ -499,7 +503,7 @@ export function announce(app: App, taskId: string, ...commentIds: string[]): Tas
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; groups?: unknown; groupsButton?: unknown; groupsPreview?: unknown; asMessage?: unknown; pictures?: unknown; pages?: unknown; pagesEdit?: unknown; decided?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown; takes?: unknown; took?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; groups?: unknown; groupsButton?: unknown; groupsPreview?: unknown; asMessage?: unknown; pictures?: unknown; pages?: unknown; pagesEdit?: unknown; decided?: unknown; about?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown; takes?: unknown; took?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
@@ -537,7 +541,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const cid = id("tcm_");
   app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture, pick, takes, closed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays, ...shown, ...grouped, ...listed, ...decidedHere, pictures })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null, takes, taken);
+    .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays, ...shown, ...grouped, ...listed, ...decidedHere, ...parseAbout(card.about, !!choices), pictures })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null, takes, taken);
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
   if (choices && (stays.optional || taken || !holdForQuestion(app, taskId)) && task.planId) app.svc.refreshPlanCard(task.planId);
@@ -588,7 +592,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (own && !q.own_answer) throw new CommentRefusal(400, "This question takes one of its choices only");
   const text = own ? parseCommentBody(rawText) : "";
   // several questions answered at once, by their one button or in their window (questiongroups.ts)
-  const { groups, groupsButton, decided } = keptOf(choices);
+  const { groups, groupsButton, decided, about: thing } = keptOf(choices);
   // words about one line of what its agent decided (decidedlist.ts)
   const about = decidedAnswer(decided, { decided: rawDecided, choice: rawChoice, text: rawText });
   if (about && [rawChoices, rawNote, rawValue, rawGroups, rawFiles].some((v) => v !== undefined)) throw new CommentRefusal(400, "Words about a line go with choice, text and decided only");
@@ -657,7 +661,12 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     const names = !grouped && files.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
     const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : grouped && groupsButton ? groupsSaid(groups!, grouped, true, "\n") || label : label; // each change on its own line
     bringQuestion(app, app.svc.task(taskId).chatId, taskId, questionId);
-    sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId });
+    sayAnswer(app, app.svc.task(taskId).chatId, userId, about?.text ?? note ?? said, {
+      taskId,
+      commentId: questionId,
+      // words of their own say what they were for
+      ...(own || about || note !== undefined ? { asked: aboutLine({ title: q.title, body: q.body, about: thing }, { own, line: about ? decided!.find((l) => l.id === about.id)!.label : undefined }) } : {}),
+    });
   }
   // its card stays while the change is made (questionstays.ts)
   changing(app, app.svc.task(taskId).chatId, questionId, q.choices, "ends" in picked && picked.ends ? { value: picked.value, ends: true } : { value: picked.value }, at);
@@ -874,7 +883,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice"), optional: fieldOf(b, "optional"), asMessage: fieldOf(b, "asMessage"), takes: fieldOf(b, "takes"), took: fieldOf(b, "took"), groups: fieldOf(b, "groups"), groupsButton: fieldOf(b, "groupsButton"), groupsPreview: fieldOf(b, "groupsPreview"), pictures: fieldOf(b, "pictures"), pages: fieldOf(b, "pages"), pagesEdit: fieldOf(b, "pagesEdit"), decided: fieldOf(b, "decided"), unchanged: fieldOf(b, "unchanged") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice"), optional: fieldOf(b, "optional"), asMessage: fieldOf(b, "asMessage"), takes: fieldOf(b, "takes"), took: fieldOf(b, "took"), groups: fieldOf(b, "groups"), groupsButton: fieldOf(b, "groupsButton"), groupsPreview: fieldOf(b, "groupsPreview"), pictures: fieldOf(b, "pictures"), pages: fieldOf(b, "pages"), pagesEdit: fieldOf(b, "pagesEdit"), decided: fieldOf(b, "decided"), about: fieldOf(b, "about"), unchanged: fieldOf(b, "unchanged") };
       // asked again after a restart: the question that's there (questionstays.ts)
       const there = replacedBy(db, t.id, card.replaces);
       if (there) return c.json({ comment: seen(asAsked(db, commentById(db, there))) });

@@ -674,6 +674,8 @@ export interface TaskComment {
   pictures?: { file: string; label: string }[];
   /** The pages it's about, and whether they can be changed on the card (server/src/pagelist.ts). */
   pages?: ListedPage[];
+  /** The thing it's about, in a few words (server/src/aboutline.ts). */
+  about?: string;
   /** What its agent decided by itself; an answer about one line has its id. */
   decided?: DecidedLine[];
   pagesEdit?: true;

@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The small line above the message field, for words that belong to a card (ui/writeto.tsx). */
+.write-to { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; margin: 0 6px 6px 18px; font-size: 13px; }
+.write-to-what { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.write-to p { grid-column: 1 / -1; margin: 2px 0 0; }
+.composer:has(.write-to) { flex-wrap: wrap; }
+.composer > .write-to { flex: 1 0 calc(100% - 24px); min-width: 0; }
+@media (max-width: 760px) { .write-to .btn { width: 44px; height: 44px; margin: -8px 0; } }
+.q-write { justify-self: start; align-self: flex-start; }
