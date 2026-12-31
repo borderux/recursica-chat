@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // CIRCLECHAT_ENVIRONMENT_LABEL (server/src/pagetitle.ts): each HTML page the server serves names the
-// environment in its <title>, HTML-escaped. Scripts and styles are served as they are. A bad label
+// environment first in its <title>, HTML-escaped, and so does the manifest. Scripts and styles are served as they are. A bad label
 // stops the server at start.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { environmentLabel, pageTitle, escapeHtml, withTitle, titledStatic } from "../server/src/pagetitle.ts";
+import { environmentLabel, environmentName, pageTitle, withAppName, escapeHtml, withTitle, titledStatic } from "../server/src/pagetitle.ts";
 import { staticHandler } from "../server/src/api.ts";
 
 const label = (v: string) => ({ CIRCLECHAT_ENVIRONMENT_LABEL: v });
@@ -20,10 +20,18 @@ test("unset or empty: the plain name", () => {
   assert.equal(pageTitle(label(" ")), "Recursica Chat");
 });
 
-test("set: the name, a hyphen, and the trimmed label", () => {
+test("set: the trimmed label, a hyphen, and the product's name", () => {
   assert.equal(environmentLabel(label("  staging ")), "staging");
-  assert.equal(pageTitle(label("staging")), "Recursica Chat - staging");
-  assert.equal(pageTitle(label("Example Co test")), "Recursica Chat - Example Co test");
+  assert.equal(pageTitle(label("staging")), "staging - Recursica Chat");
+  assert.equal(pageTitle(label("Example Co test")), "Example Co test - Recursica Chat");
+});
+
+test("the label counts before the workspace's name, which counts when there is no label", () => {
+  assert.equal(environmentName("staging", "Acme"), "staging");
+  assert.equal(environmentName(null, "Acme"), "Acme");
+  assert.equal(pageTitle(label("staging"), "Acme"), "staging - Recursica Chat");
+  assert.equal(pageTitle({}, " Acme\n "), "Acme - Recursica Chat");
+  assert.equal(pageTitle({}, "  "), "Recursica Chat");
 });
 
 test("more than 60 characters stops the server, naming the setting", () => {
@@ -60,7 +68,7 @@ test("served: index.html and the SPA fallback get the title; scripts and styles 
     writeFileSync(join(dist, "assets", "app.css"), css);
 
     const serve = titledStatic(staticHandler(dist), label("acme <staging>"));
-    const want = "<title>Recursica Chat - acme &lt;staging&gt;</title>";
+    const want = "<title>acme &lt;staging&gt; - Recursica Chat</title>";
     for (const path of ["/", "/index.html", "/chats/c_1", "/settings?tab=people"]) {
       const f = serve(path)!;
       assert.match(f.type, /^text\/html/, path);
@@ -75,6 +83,20 @@ test("served: index.html and the SPA fallback get the title; scripts and styles 
     const plain = titledStatic(staticHandler(dist), {});
     assert.ok(plain("/")!.body.toString("utf8").includes("<title>Recursica Chat</title>"));
     assert.equal(titledStatic(() => null, {})("/"), null, "web app not built: still nothing");
+
+    // the workspace's name as it is at each loading
+    let name = "";
+    const named = titledStatic(staticHandler(dist), {}, () => name);
+    const title = () => /<title>(.*)<\/title>/.exec(named("/")!.body.toString("utf8"))![1];
+    assert.equal(title(), "Recursica Chat");
+    name = "Acme";
+    assert.equal(title(), "Acme - Recursica Chat");
+
+    // an installed app has the same name; the rest of its manifest stays
+    writeFileSync(join(dist, "manifest.webmanifest"), readFileSync(join(import.meta.dirname, "..", "web", "public", "manifest.webmanifest")));
+    const app = JSON.parse(serve("/manifest.webmanifest")!.body.toString("utf8"));
+    assert.deepEqual([app.name, app.short_name, app.start_url, app.icons.length], ["acme <staging> - Recursica Chat", "acme <staging> - Recursica Chat", "/", 3]);
+    assert.equal(withAppName("not JSON", "x"), "not JSON");
 
     assert.throws(() => titledStatic(staticHandler(dist), label("a".repeat(61))), /CIRCLECHAT_ENVIRONMENT_LABEL/, "read at start");
   } finally {

@@ -1,6 +1,6 @@
 {
-  "name": "CircleChat",
-  "short_name": "CircleChat",
+  "name": "Recursica Chat",
+  "short_name": "Recursica Chat",
   "display": "standalone",
   "start_url": "/",
   "scope": "/",
