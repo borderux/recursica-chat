@@ -132,12 +132,12 @@ test("a limit that can't be is refused", withApp(async (s) => {
 }));
 
 test("the line names what will be taken, and when", () => {
-  const q: any = { choices: CHOICES, takes: { choice: "notice", at: 200_000 }, answer: null };
-  assert.equal(takingLine(q, 95_000), 'Taking "Copyright notice" in 1m 45s');
-  assert.equal(takingLine(q, 199_500), 'Taking "Copyright notice" in 1s');
-  assert.equal(takingLine(q, 200_000), 'Taking "Copyright notice" now');
-  assert.equal(takingLine({ ...q, takes: { choices: ["notice", "links"], at: 60_000 } }, 0), 'Taking "Copyright notice" and "Links to the main pages" in 1m 0s');
-  assert.equal(takingLine({ ...q, takes: { at: 50_000 } }, 0), "Taking the recommended answers in 50s");
+  const q: any = { author: { name: "Designer" }, choices: CHOICES, takes: { choice: "notice", at: 200_000 }, answer: null };
+  assert.equal(takingLine(q, 95_000), 'Designer takes "Copyright notice" in 1m 45s');
+  assert.equal(takingLine(q, 199_500), 'Designer takes "Copyright notice" in 1s');
+  assert.equal(takingLine(q, 200_000), 'Designer takes "Copyright notice" now');
+  assert.equal(takingLine({ ...q, takes: { choices: ["notice", "links"], at: 60_000 } }, 0), 'Designer takes "Copyright notice" and "Links to the main pages" in 1m 0s');
+  assert.equal(takingLine({ ...q, takes: { at: 50_000 } }, 0), "Designer takes the recommended answers in 50s");
   for (const no of [{ takes: { begun: { at: 1 } } }, { closed: { at: 1 } }, { answer: {} }, { takes: undefined }]) assert.equal(counts({ ...q, ...no }), false);
 });
 
