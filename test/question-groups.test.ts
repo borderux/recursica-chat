@@ -105,7 +105,7 @@ test("groups that don't fit are 400 with the reason, and ask nothing", async () 
     const s = await seed(h);
     const g = (x: object) => ({ groups: [{ id: "a", label: "A", choices: [{ value: "x", label: "X" }], ...x }] });
     for (const [extra, why] of [
-      [{ groups: [] }, /1 to 4/],
+      [{ groups: [] }, /1 to 5/],
       [g({ choices: [] }), /needs own: true/],
       [g({ own: true, choices: [{ value: "x", label: "X", note: true }] }), /none of its choices takes a note/],
       [g({ choices: [{ value: "x", label: "X", recommended: true }, { value: "y", label: "Y", recommended: true }] }), /at most one is recommended/],

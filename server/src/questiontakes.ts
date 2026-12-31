@@ -42,6 +42,8 @@ export interface Takes {
   /** What each person has picked and not sent, by their id: the server's own. */
   picked?: Record<string, Chosen>;
   strict?: true;
+  /** How long it counts: again from there when nobody went on. The server's own. */
+  inMs?: number;
   /** It counts again after nobody went on; `chosen`: what was picked and not sent (takesagain.ts). */
   again?: true;
   chosen?: Chosen;
@@ -80,7 +82,7 @@ export function parseTakes(raw: unknown, choices: readonly Choice[] | null, many
   if (raw.strict !== undefined && typeof raw.strict !== "boolean") throw new CommentRefusal(400, "takes.strict must be true or false");
   if (choices.some((c) => c.value === "approve")) throw new CommentRefusal(400, "An approval waits for a person: it takes no time limit");
   if (!Number.isInteger(raw.inMs) || (raw.inMs as number) < MIN_TAKES_MS || (raw.inMs as number) > MAX_TAKES_MS) throw new CommentRefusal(400, `takes.inMs must be ${MIN_TAKES_MS} to ${MAX_TAKES_MS}`);
-  return JSON.stringify({ ...takenOf(raw, choices, many), ...(raw.strict === true ? { strict: true as const } : {}), at: at + (raw.inMs as number) } satisfies Takes);
+  return JSON.stringify({ ...takenOf(raw, choices, many), ...(raw.strict === true ? { strict: true as const } : {}), at: at + (raw.inMs as number), inMs: raw.inMs as number } satisfies Takes);
 }
 
 export function storedTakes(stored: unknown): Takes | undefined {
@@ -94,7 +96,7 @@ export function storedTakes(stored: unknown): Takes | undefined {
 export const takesField = (stored: unknown): { takes?: Takes } => {
   const t = storedTakes(stored);
   if (!t) return {};
-  const { picked: _, ...takes } = t;
+  const { picked: _, inMs: _ms, ...takes } = t;
   return { takes: takes.begun ? { ...takes, begun: { at: takes.begun.at } } : takes };
 };
 
@@ -140,7 +142,7 @@ export function beginAnswer(app: App, taskId: string, questionId: string, userId
   const { [userId]: _, ...others } = t.picked ?? {};
   const mine = chosenOf(db, q, userId, isObject(raw) ? raw.picked : undefined);
   const picked = { ...others, ...(mine ? { [userId]: mine } : {}) };
-  const next: Takes = { ...(t.choice ? { choice: t.choice } : {}), ...(t.choices ? { choices: t.choices } : {}), ...(t.strict ? { strict: t.strict } : {}), begun: { at: t.begun?.at ?? at, last: at }, ...(Object.keys(picked).length ? { picked } : {}) };
+  const next: Takes = { ...(t.choice ? { choice: t.choice } : {}), ...(t.choices ? { choices: t.choices } : {}), ...(t.strict ? { strict: t.strict } : {}), ...(t.inMs ? { inMs: t.inMs } : {}), begun: { at: t.begun?.at ?? at, last: at }, ...(Object.keys(picked).length ? { picked } : {}) };
   const done = db.prepare("UPDATE task_comments SET takes = ? WHERE id = ? AND closed IS NULL").run(JSON.stringify(next), questionId);
   return Number(done.changes) && !t.begun ? announce(app, taskId, questionId) : asIs(db, taskId, questionId);
 }

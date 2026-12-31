@@ -74,6 +74,7 @@ import { registerServiceAlive, WorkClocks, worksNow } from "./workclock.ts";
 import { registerServiceBring } from "./bringagent.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServiceTaskResults } from "./taskresults.ts";
+import { registerServiceTaskNumbers } from "./tasknumbers.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
 import { registerServiceGroupVersions } from "./groupversions.ts";
@@ -514,6 +515,8 @@ export class DrivenAgents {
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
     // what a task made, as links with plain names (taskresults.ts)
     registerServiceTaskResults(api, this.app, (sid) => this.chatIds(sid));
+    // a number people may change while the agent works (tasknumbers.ts)
+    registerServiceTaskNumbers(api, this.app, (sid) => this.chatIds(sid));
     // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
     registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
     // a goal's versions, and a press on "Save version" (groupversions.ts)

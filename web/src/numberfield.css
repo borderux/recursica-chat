@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* A field for a whole number (ui/numberfield.tsx), and a task's own numbers in its window (ui/tasknumbers.tsx). */
+.nf { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.nf .nf-in { flex: none; width: 84px; font-variant-numeric: tabular-nums; }
+.nf > span { min-width: 0; overflow-wrap: anywhere; }
+.tn { display: grid; gap: 6px; margin: 0; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.tn-name { font-size: 13px; color: var(--ink-3); }
+.tn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.tn-row .nf { flex: 0 1 auto; }
+.tn p { margin: 0; }
+@media (max-width: 600px) { .nf .nf-in { min-height: 44px; font-size: 16px; } .tn .btn { min-height: 44px; } }

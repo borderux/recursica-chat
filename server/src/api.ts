@@ -42,6 +42,7 @@ import { registerUndoBring, tookOut } from "./bringagent.ts";
 import { openStatuses } from "./workclock.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
+import { registerTaskNumbers } from "./tasknumbers.ts";
 import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
 import { registerArchiveOnly } from "./archiveonly.ts";
 import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
@@ -1554,6 +1555,7 @@ export function buildApi(app: App): Hono<Env> {
   registerUploads(api, app.uploads, { isAdmin, seesChat, inChat });
   registerTaskStatusBy(api, app); // before the PATCH /api/tasks/:id route: records who set a status
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)
+  registerTaskNumbers(api, app); // the numbers of a task or its plan group (tasknumbers.ts)
   registerAgentVoicePeople(api, app, { seesChat }); // stop or background a helper on a status message (agentvoice.ts)
   registerUndoBring(api, app, { seesChat }); // take out again an agent that another one brought (bringagent.ts)
   registerMessageButtonPress(api, app, { seesChat }); // press a button under an agent's message (messagebuttons.ts)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The countdown on a question starts again (questiontakes.ts): somebody began to answer, so nothing is taken, and
-// then nobody touched the card for AGAIN_AFTER_MS. The server gives it AGAIN_MS more, and the card says so.
+// then nobody touched the card for AGAIN_AFTER_MS. The server counts again from the question's own time (takes.inMs), and the card says so.
 //
 // - POST /api/tasks/:id/comments/:cid/begin { picked? }, a person's: the web app sends it at the first click or
 //   letter in the card, and while they go on. `picked`, { choices } or { groups } as in an answer: what is picked there
@@ -10,7 +10,7 @@
 //   { groups }: what was picked and not sent. Not when two people picked different things, and not with takes.strict.
 //   It's never an answer: nobody sent it. The next click stops the countdown again.
 // - A question opened with "Change" doesn't count again: its agent works on anyway.
-// - GET /api/service/features: takesAgain, always true.
+// - GET /api/service/features: takesAgain and takesAgainSame, always true.
 import { isDeepStrictEqual } from "node:util";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -23,6 +23,7 @@ import { groupAnswers, type GroupAnswers } from "./questiongroups.ts";
 import { storedTakes, takenOf, type Takes } from "./questiontakes.ts";
 
 export const AGAIN_AFTER_MS = 5 * 60_000;
+/** For a question asked before its own time was kept. */
 export const AGAIN_MS = 60_000;
 const LOOK_MS = 5_000;
 
@@ -69,12 +70,12 @@ export function countAgain(app: App, at = now()): number {
     .all(at - AGAIN_AFTER_MS) as { id: string; task_id: string; takes: string; work_roles: string | null }[];
   let n = 0;
   for (const r of rows) {
-    const { begun, picked, choice, choices, strict } = storedTakes(r.takes)!;
+    const { begun, picked, choice, choices, strict, inMs } = storedTakes(r.takes)!;
     if (!begun) continue;
     // whose role was taken away meanwhile may not answer any more
     const all = strict ? [] : Object.entries(picked ?? {}).filter(([user]) => !answerRefusal(db, r.work_roles, user)).map(([, c]) => c);
     const chosen = all.length && all.every((c) => isDeepStrictEqual(c, all[0])) ? all[0] : undefined;
-    const next: Takes = { ...(choice ? { choice } : {}), ...(choices ? { choices } : {}), ...(strict ? { strict } : {}), at: at + AGAIN_MS, again: true, ...(chosen ? { chosen } : {}) };
+    const next: Takes = { ...(choice ? { choice } : {}), ...(choices ? { choices } : {}), ...(strict ? { strict } : {}), at: at + (inMs ?? AGAIN_MS), ...(inMs ? { inMs } : {}), again: true, ...(chosen ? { chosen } : {}) };
     // only while it's as it was read: a click or an answer in between counts
     if (!Number(db.prepare("UPDATE task_comments SET takes = ? WHERE id = ? AND takes = ? AND closed IS NULL").run(JSON.stringify(next), r.id, r.takes).changes)) continue;
     n++;

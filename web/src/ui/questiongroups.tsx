@@ -9,6 +9,7 @@ import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
 import { canSend, choicesAlone, choose, firstMissing, GROUPS, groupsBody, needs, startOf, typed, type Group, type GroupNow, type GroupsNow } from "../questiongroups.ts";
 import { DESIGN_ACCEPT } from "./files.tsx";
 import { GroupsPreview } from "./groupspreview.tsx";
+import { NumberField } from "./numberfield.tsx";
 import { Icon, Modal } from "./ui.tsx";
 import type { Picked } from "./questiontakes.tsx";
 import "../questionpick.css";
@@ -47,6 +48,7 @@ function OneGroup({ g, now, files, disabled, missing, onChange, onFiles }: { /**
           {missing}
         </p>
       )}
+      {g.number && <NumberField limits={g.number} text={now.text} label={g.label} invalid={!!missing} onText={(text) => onChange({ ...now, text })} />}
       {g.choices.length > 0 && (
         <div className="q-group-list">
           {g.choices.map((c) => {

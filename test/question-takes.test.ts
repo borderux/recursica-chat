@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { AGAIN_AFTER_MS, AGAIN_MS, countAgain } from "../server/src/takesagain.ts";
+import { AGAIN_AFTER_MS, countAgain } from "../server/src/takesagain.ts";
 import { againLine, canChange, counts, takingLine, tookText, watched } from "../web/src/questiontakes.ts";
 import { closedLead, closedLine } from "../web/src/questionclosed.ts";
 
@@ -103,7 +103,7 @@ test("nobody goes on for five minutes: it counts again, says so, and the next cl
   s.h.app.svc.bus.onEvent((e: any) => events.push(e.type));
   const at = last + AGAIN_AFTER_MS + 1_000;
   assert.equal(countAgain(s.h.app, at), 1);
-  assert.deepEqual((await s.read(id)).takes, { choice: "notice", at: at + AGAIN_MS, again: true });
+  assert.deepEqual((await s.read(id)).takes, { choice: "notice", at: at + 180_000, again: true });
   assert.deepEqual(events, ["task_comment", "task"]);
   assert.equal(countAgain(s.h.app, at), 0, "once");
   assert.equal((await s.take(id)).json.early, true, "and not before its minute is over");

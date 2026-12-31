@@ -42,6 +42,21 @@ export const CLOSED_TEXT = "This question is closed. To change what was taken, w
 
 const APPROVE = "approve";
 
+/**
+ * A question its agent took at once, with no time to answer (POST /api/service/tasks/:id/comments with `took`, as in a
+ * closing): it's closed from the start, so it waits for nobody and nobody is told of it, and "Change" asks it. Never one
+ * with an approval. Throws a 400. features.tookAtOnce, always true.
+ */
+export function tookAtOnce(db: DB, taskId: string, raw: unknown, takes: unknown, choices: readonly Choice[] | null, many: boolean, at: number): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (!choices) throw new CommentRefusal(400, "took is for a question, with choices");
+  if (takes !== undefined && takes !== null) throw new CommentRefusal(400, "a question is taken at once or after a time: give took or takes, not both");
+  if (choices.some((c) => c.value === APPROVE)) throw new CommentRefusal(400, "An approval waits for a person: it can't be taken");
+  const took = parseTook(db, taskId, raw, choices, many)!;
+  if (!took.choice && !took.choices && !took.groups) throw new CommentRefusal(400, "took says what is taken: choice, choices or groups");
+  return JSON.stringify({ at, ...took } satisfies Closed);
+}
+
 /** A question's `closed` field from its column; nothing while it isn't closed. */
 export function closedField(stored: unknown): { closed?: Closed } {
   if (typeof stored !== "string" || !stored) return {};

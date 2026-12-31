@@ -49,6 +49,7 @@ import { Renamable } from "../ui/planrename.tsx";
 import { RENAME_TEXT } from "../planrename.ts";
 import { PLAN_GROUP_WORD } from "../plangroupword.ts";
 import { VersionList } from "../ui/groupversions.tsx";
+import { TaskNumbers } from "../ui/tasknumbers.tsx";
 import { PLAN_WORD } from "../planword.ts";
 
 /** The status menu in the window of a person's task. A task an agent runs has none: only "Cancel task". */
@@ -419,6 +420,7 @@ export function TaskModal(props: TaskModalProps) {
             </>
           )}
         </dl>
+        <TaskNumbers taskId={t.id} chatId={t.chatId} />
         <details className="bt-more" data-task-details>
           <summary>Details</summary>
           <dl className="bt-facts">
