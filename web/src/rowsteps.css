@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The steps of a page in an agent's work bubble (ui/rowsteps.tsx), under its row (agentvoice.css). */
+.row-open { display: inline-flex; align-items: baseline; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.row-open .i { flex: none; align-self: center; color: var(--ink-3); }
+.row-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.voice-helpers .row-steps { grid-column: 2 / -1; list-style: none; margin: 4px 0 4px 14px; padding: 0; display: grid; gap: 4px; }
+.voice-helpers .row-steps li { display: grid; grid-column: auto; grid-template-columns: 16px minmax(0, 1fr) max-content; gap: 0 8px; align-items: baseline; }
+.row-mark { width: 14px; height: 14px; align-self: center; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; }
+.row-mark .i { width: 14px; height: 14px; }
+.row-steps .waiting .row-mark { border: 1.5px solid var(--line-strong); }
+.row-steps .done .row-mark { color: var(--done); }
+.row-steps .running .row-mark { color: var(--working); }
+.row-steps .running .row-step { font-weight: 600; color: var(--ink); }
+.row-step { min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
+.row-steps .done .row-step { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.row-steps .skipped .row-step, .row-not { color: var(--ink-3); }
+.row-not { font-size: 12.5px; }
+@media (max-width: 600px) {
+  /* a thumb's height, without a taller bubble */
+  .row-open { padding: 11px 0; margin: -11px 0; }
+}

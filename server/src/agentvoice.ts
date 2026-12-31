@@ -97,6 +97,7 @@
 // The server reads requests and nothing more: what a stop or a background means for the helper is the
 // service's to do. Storage: two tables of its own, agent_status (who posted each status message) and
 // agent_status_requests (the people's requests, by message and helper id).
+import { parseSteps, type RowStep, sentSteps, withStepClocks } from "./rowsteps.ts";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -150,6 +151,8 @@ export interface Helper {
   url?: string;
   /** The helper it's a line under, one of the same message. */
   under?: string;
+  /** What its agent does for it, one after the other (rowsteps.ts). */
+  steps?: RowStep[];
   request?: HelperRequest;
 }
 /** A helper that has finished takes no request. */
@@ -212,6 +215,9 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
       helper.url = h.url;
     }
     if (h.under !== undefined && h.under !== null) helper.under = h.under;
+    const steps = parseSteps(h.steps, at);
+    if (steps && "error" in steps) return steps;
+    if (steps) helper.steps = steps;
     out.push(helper);
   }
   for (const [i, h] of out.entries()) {
@@ -293,6 +299,7 @@ function statusBody(app: App, mid: string): { messageId: string; line: string; d
     if (h.taskId) out.taskId = h.taskId;
     if (h.url) out.url = h.url;
     if (h.under) out.under = h.under;
+    if (h.steps) out.steps = sentSteps(h.steps);
     if (h.request) out.request = h.request;
     return out;
   });
@@ -315,7 +322,10 @@ const mentionsNow = (app: App, mid: string, m: { body: string; meta: Record<stri
 };
 
 /** A status message's meta with its clocks as they are now (workclock.ts). */
-const withClocks = (app: App, meta: Record<string, any>, before: Record<string, any>, o: Sync): Record<string, any> => clocked(meta, before, (tid) => app.svc.task(tid), o.at, o.heard);
+const withClocks = (app: App, meta: Record<string, any>, before: Record<string, any>, o: Sync): Record<string, any> => {
+  const out = clocked(meta, before, (tid) => app.svc.task(tid), o.at, o.heard);
+  return { ...out, helpers: withStepClocks(out.helpers, before.helpers ?? [], o.at) };
+};
 
 /** Works a status message's clocks out anew (workclock.ts), and sends message_updated if anything changed. */
 export const syncStatus = (app: App, mid: string, o: Sync): void => writeStatus(app, mid, {}, o);
@@ -368,7 +378,7 @@ export function freeWork(app: App, mid: string, what: "held" | "stopSent"): void
 }
 
 /** What people read in a status message, without its clocks. */
-const readable = (x: Record<string, any>) => JSON.stringify([x.line, x.done, !!x.waiting, !!x.held, (x.helpers ?? []).map((h: Helper) => [h.name, h.line, h.state])]);
+const readable = (x: Record<string, any>) => JSON.stringify([x.line, x.done, !!x.waiting, !!x.held, (x.helpers ?? []).map((h: Helper) => [h.name, h.line, h.state, h.steps?.map((s) => s.state)])]);
 
 /**
  * Writes a status message's line, helpers (with their kept requests), done and waiting, and sends
@@ -401,6 +411,7 @@ function writeStatus(app: App, mid: string, patch: { line?: string; helpers?: He
     const quiet = (c?: WorkClock) => (c?.since ? silenced(c, o.silentAt!) : c);
     meta.clock = quiet(meta.clock);
     meta.helpers = meta.helpers.map((h: any) => (h.taskId || !h.clock ? h : { ...h, clock: quiet(h.clock) }));
+    meta.helpers = withStepClocks(meta.helpers, meta.helpers, o.silentAt);
   }
   // asked to stop, and now it stands or has ended: stopped, until it goes on
   const stands = (x: Record<string, any>) => !x.clock?.since && (!!x.waiting || !!x.held || (x.helpers ?? []).some((h: Helper) => h.state === "stopped"));
@@ -514,7 +525,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {

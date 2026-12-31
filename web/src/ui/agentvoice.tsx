@@ -4,7 +4,7 @@
 // Their text shows each time marker in the reader's zone, as everywhere else (localtime.ts).
 import { asks } from "../questionlink.ts";
 import { NeedsAnswer } from "./questionlink.tsx";
-import { Fragment, useContext, useMemo, useState, type ReactNode, useEffect } from "react";
+import { Fragment, useContext, useMemo, useState, type MouseEvent, type ReactNode, useEffect } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
@@ -16,6 +16,8 @@ import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
 import { nameLine } from "../agentname.ts";
+import { folds, lineShows, opensItself, rowName } from "../rowsteps.ts";
+import { Steps, useOpenRows } from "./rowsteps.tsx";
 import "../agentvoice.css";
 
 /** A status line, a helper's row or a note: each web address a link, and each time marker in the reader's zone. */
@@ -67,11 +69,33 @@ export function useAgentVoice(msgs: Message[], o: { story?: boolean } = {}): (m:
   };
 }
 
-/** A helper's name: it opens the helper's card when the row names one, else its url; with both, the url follows the name. */
-function HelperName({ h }: { h: StatusHelper }) {
+/**
+ * A helper's name: it opens the helper's card when the row names one, else its url; with both, the url follows the name.
+ * `folding`: a row with steps under it, whose name opens and closes them; its card is the small link after it.
+ */
+function HelperName({ h, folding }: { h: StatusHelper; folding?: { name: string; open: boolean; toggle: () => void } }) {
   const { go } = useStore();
   const card = helperCard(h);
   const href = helperHref(h);
+  const opens = (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab opens it the browser's way
+    e.preventDefault();
+    go(card!);
+  };
+  if (folding)
+    return (
+      <>
+        <button type="button" className="row-open" aria-expanded={folding.open} onClick={folding.toggle} data-row-open={h.id}>
+          <b>{folding.name}</b>
+          <Icon n={folding.open ? "down" : "right"} size="sm" />
+        </button>
+        {card && (
+          <a className="voice-out" href={card} onClick={opens} title={`Open ${h.name}'s card`} aria-label={`Open ${h.name}'s card`}>
+            ↗
+          </a>
+        )}
+      </>
+    );
   if (!card) return <b>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{h.name}</a> : h.name}</b>;
   return (
     <>
@@ -79,11 +103,7 @@ function HelperName({ h }: { h: StatusHelper }) {
         <a
           href={card}
           title={`Open ${h.name}'s card`}
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab opens it the browser's way
-            e.preventDefault();
-            go(card);
-          }}
+          onClick={opens}
         >
           {h.name}
         </a>
@@ -101,28 +121,34 @@ function HelperName({ h }: { h: StatusHelper }) {
 const turnRow = (h: StatusHelper) => h.state === "running" && !!h.clock?.turn;
 
 /** The steps of a piece of work: each with its state, its name, its line and how long it took. */
-function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
+function Rows({ mid, rows, className = "", still = false }: { /** the message they're of */ mid: string; rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
   const { tasks } = useContext(ChatWork);
   const asking = (h: StatusHelper) => tasks.find((t) => t.id === h.taskId && asks(t) && h.state !== "done");
+  const kept = useOpenRows(mid);
+  const isOpen = (h: StatusHelper) => !folds(h, rows) || kept.open(h.id, opensItself(h));
+  const shown = inRows(rows).filter((h) => !h.under || !rows.some((x) => x.id === h.under && !isOpen(x)));
+  // with pages, each has its own clock beside the whole step's
+  const paged = rows.some((h) => h.steps?.length);
   return (
     <ul className={"voice-helpers" + className}>
-      {inRows(rows).map((h) => (
+      {shown.map((h) => (
         <li key={h.id} className={h.under ? "voice-under" : undefined}>
           <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) || turnRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : turnRow(h) ? "waiting" : helperStateLabel(h)}</span>
           <span className="voice-name">
-            <HelperName h={h} />
+            <HelperName h={h} folding={folds(h, rows) ? { name: rowName(h, rows, isOpen(h)), open: isOpen(h), toggle: () => kept.toggle(h.id, !isOpen(h)) } : undefined} />
           </span>
           {/* one clock at a time: the line's that runs, not its step's too */}
-          {!still && h.state !== "waiting" && !(h.clock?.since && rows.some((x) => x.under === h.id && x.clock?.since)) && <WorkClock c={h.clock} />}
+          {!still && h.state !== "waiting" && !(!paged && h.clock?.since && rows.some((x) => x.under === h.id && x.clock?.since)) && <WorkClock c={h.clock} />}
           {asking(h) ? (
             <span className="voice-hline">
               <NeedsAnswer t={asking(h)} />
             </span>
-          ) : h.line && (
+          ) : h.line && lineShows(h, isOpen(h)) && (
             <span className="voice-hline">
               <VoiceText text={h.line} />
             </span>
           )}
+          {!!h.steps?.length && isOpen(h) && <Steps steps={h.steps} still={still} />}
         </li>
       ))}
     </ul>
@@ -130,7 +156,7 @@ function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; c
 }
 
 /** One line that opens the steps under it, and stays open whatever comes after it in the chat. */
-function Folded({ text, clock, rows, more, className = "" }: { text: string; clock?: Clock; rows: StatusHelper[]; more?: ReactNode; className?: string }) {
+function Folded({ mid, text, clock, rows, more, className = "" }: { mid: string; text: string; clock?: Clock; rows: StatusHelper[]; more?: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const last = text.trimEnd().lastIndexOf(" ") + 1;
   if (!rows.length)
@@ -155,7 +181,7 @@ function Folded({ text, clock, rows, more, className = "" }: { text: string; clo
         </button>
         {more}
       </div>
-      {open && <Rows rows={rows} className={className} />}
+      {open && <Rows mid={mid} rows={rows} className={className} />}
     </>
   );
 }
@@ -167,7 +193,7 @@ export function AnswerRows({ m }: { m: Message }) {
   if (!rows.length) return null;
   return (
     <div className="voice-answer">
-      <Folded text={steps.length === 1 ? steps[0].name : `${steps.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
+      <Folded mid={m.id} text={steps.length === 1 ? steps[0].name : `${steps.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
     </div>
   );
 }
@@ -265,10 +291,10 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
                 {!ticking && !next && !still && <WorkClock c={clock} />}
                 {stopper}
               </div>
-              {view.rows.length > 0 && <Rows rows={view.rows} still={still} />}
+              {view.rows.length > 0 && <Rows mid={m.id} rows={view.rows} still={still} />}
             </>
           ) : (
-            <Folded text={said} clock={still ? undefined : clock} rows={view.rows} more={stopper} />
+            <Folded mid={m.id} text={said} clock={still ? undefined : clock} rows={view.rows} more={stopper} />
           )}
           {!!silent && (
             <div className="voice-silent">

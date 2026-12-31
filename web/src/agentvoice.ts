@@ -17,6 +17,7 @@
 // With it off, or on an older server that doesn't say, every one of them shows as before.
 
 import { boardUrl, NO_FILTERS } from "./board.ts";
+import type { RowStep } from "./rowsteps.ts";
 import { withoutMinutes, type WorkClock } from "./workclock.ts";
 
 export type HelperState = "running" | "waiting" | "done" | "failed" | "stopped";
@@ -29,6 +30,8 @@ export interface StatusHelper {
   url?: string;
   /** The row it's a line under. */
   under?: string;
+  /** What its agent does for it, one after the other (rowsteps.ts). */
+  steps?: RowStep[];
   request?: "stop" | "background";
   /** How long it has worked (server/src/workclock.ts). */
   clock?: WorkClock;
