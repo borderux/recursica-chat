@@ -65,7 +65,7 @@ function Step({ t, chatId }: { t: Task; chatId: string }) {
           <TaskBox t={t} />
         </span>
       )}
-      <span className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>
+      <span className={"plan-text" + (t.status === "done" || t.status === "cancelled" ? " done-t" : "")}>
         {t.title}
         {asks(t) ? <NeedsAnswer t={t} /> : progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>} {t.work?.silent && <Silent at={t.work.silent} />} {t.work?.turn && !progressLine(t) && <Turn />}
       </span>

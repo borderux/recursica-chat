@@ -132,9 +132,9 @@ test("work runs: its steps with a clock that counts, last in the chat, and the l
   await page.waitForSelector(clock, { timeout: 10_000 });
   assert.equal((await page.$$(clock)).length, 1, "one clock runs");
   const at = await inner(clock);
-  assert.match(at, /^0:\d\d$/);
+  assert.match(at, /^\d+s$/);
   await waitFor(async () => (await inner(clock)) !== at, "it counts", 5_000, 100);
-  assert.match(await strip(), /Designer Map user flows 0:\d\d/);
+  assert.match(await strip(), /Designer Map user flows \d+s/);
   assert.deepEqual(await page.$$eval(`[data-mid="${work}"] .voice-state`, (l) => l.map((e) => (e as HTMLElement).innerText)), ["working", "next", "next", "next", "next"]);
   assert.equal((await page.$$(`[data-mid="${work}"] [data-stop-work]`)).length, 1, "one Stop");
   await shot("1-work-with-the-clock");
@@ -160,7 +160,7 @@ test("a question is last, in its agent's color, and the clock stands while it wa
     for (const line of ["Drawing.", "I'm drawing the layout for both pages, with the filters where people look for them first."]) {
       await patch({ line });
       await waitFor(async () => (await inner(`[data-mid="${work}"] .voice-line`, phone)).startsWith(line.slice(0, 7)), line, 10_000, 100);
-      for (const clock of ["9:59", "59:59", "1:02:40"]) {
+      for (const clock of ["9m 59s", "59m 59s", "1h 31m 50s"]) {
         await phone.$eval(`[data-mid="${work}"] .work-clock.runs`, (e, t) => (e.textContent = t), clock);
         const { width: w, ...rest } = await edges(phone, work);
         wide.add(w);
@@ -170,7 +170,7 @@ test("a question is last, in its agent's color, and the clock stands while it wa
     assert.equal(wide.size, 1, `${width} px: the bubble keeps its width`);
     const pill = await phone.$eval(".now-pill", (e) => [Math.round(e.getBoundingClientRect().right), innerWidth, (e as HTMLElement).innerText.replace(/\s+/g, " ")] as const);
     assert.ok(pill[0] <= pill[1], `${width} px: the line at the top fits`);
-    if (width < 700) assert.match(pill[2], /^Designer Wireframe layout [\d:]+$/);
+    if (width < 700) assert.match(pill[2], /^Designer Wireframe layout \d+m \d+s$/);
   }
   await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.bringToFront();
@@ -264,7 +264,7 @@ test("a page that's ready has its link and Undo while the work goes on; the pres
 
 test("a very long step goes on counting, the same on the Board; who has scrolled up isn't moved", async () => {
   await older(4, 19 * MIN + 5_000);
-  await waitFor(async () => /2\d:\d\d/.test(await inner(`[data-mid="${work}"] [data-work-clock="runs"]`)), "20 minutes", 10_000, 100);
+  await waitFor(async () => /2\dm \d+s/.test(await inner(`[data-mid="${work}"] [data-work-clock="runs"]`)), "20 minutes", 10_000, 100);
   await shot("7-a-very-long-step");
   for (let i = 0; i < 12; i++) say(`A note for later, number ${i + 1}.`);
   await waitFor(async () => (await order()).length > 15, "the notes", 10_000, 100);
@@ -277,7 +277,7 @@ test("a very long step goes on counting, the same on the Board; who has scrolled
   await new Promise((r) => setTimeout(r, 1200));
   assert.ok((await page.$eval(box, (e) => e.scrollTop)) < 5, "nothing jumps");
   await page.goto(`${h.url}/board?chat=${chat}`, { waitUntil: "networkidle0" });
-  assert.match(await inner(`[data-task="${tasks[4]}"] [data-work-clock]`), /^2\d:\d\d$/);
+  assert.match(await inner(`[data-task="${tasks[4]}"] [data-work-clock]`), /^2\dm \d+s$/);
   await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
 });
 
@@ -287,7 +287,7 @@ test("done: one line with the whole time, which keeps its place; a click opens t
   const at = `[data-mid="${work}"]`;
   await page.waitForSelector(`${at}[data-work="ended"] [data-steps]`, { timeout: 10_000 });
   assert.equal(await page.$(`${at} [data-stop-menu]`), null);
-  assert.match(await inner(`${at} .bub`), /^Both pages are designed\. (\d+:)?\d+:\d\d$/);
+  assert.match(await inner(`${at} .bub`), /^Both pages are designed\. (\d+h )?\d+m \d+s$/);
   assert.equal(await page.$(`${at} [data-stop-work]`), null);
   assert.equal(await last(), work);
   await waitFor(async () => (await owner.get("/api/chats")).json.chats.find((c: any) => c.id === chat).unread === 0, "somebody looks at it, so it's read", 10_000, 100);
