@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { addressRefusal, resultAddresses } from "../server/src/resultaddresses.ts";
-import { openLabel, openText, opensMade, resultHref } from "../web/src/taskresults.ts";
+import { newestOf, openLabel, openText, opensMade, saidOf, resultHref } from "../web/src/taskresults.ts";
 
 // the addresses results may lead to (server/src/resultaddresses.ts)
 const LIST = "https://example.com";
@@ -172,11 +172,41 @@ test("a finished row's Open: a page or its picture, never a file; for a step the
   assert.equal(words({}, [made]), "Open");
   // a screen reader hears the same words first, then the page
   assert.equal(openLabel({ picture: "f1", name: "Wireframe" }, { name: "Orders", number: "3" }), "Open the wireframe, 3 Orders");
-  assert.equal(openLabel({ href: url }, { name: "Orders", number: "3" }), "Open, 3 Orders");
-  assert.equal(openLabel({ href: url }, { name: "Labels" }), "Open, Labels");
+  assert.equal(openLabel({ href: url }, { name: "Orders", number: "3" }), "Open, 3 Orders, opens in a new tab");
+  assert.equal(openLabel({ href: url }, { name: "Labels" }), "Open, Labels, opens in a new tab");
+  assert.equal(saidOf({ href: url }, "Labels"), "Labels, opens in a new tab");
   assert.deepEqual(opens({ url }), { href: url });
-  assert.equal(opens({}, [made, made]), undefined);
+  assert.equal(opens({}, [made, data]), undefined);
   assert.equal(opens({}), undefined, "it made nothing");
   assert.equal(opens({ url: "javascript:alert(1)" }), undefined);
   assert.equal(opens({ state: "running", url }, [made]), undefined);
+});
+
+test("what was made again: Open takes the newest version, for a page and for a step", () => {
+  // as a service sends them: each version beside the one before, the oldest first, the older ones with where the newest is
+  const w = (n: number, last: number) => ({ name: `Wireframe, version ${n}`, ...(n < last ? { newestFile: `w${last}` } : {}), picture: `w${n}` });
+  const l = (n: number, last: number) => ({ name: `Labels, version ${n}`, url: `https://example.com/labels/${n}`, ...(n < last ? { newest: `https://example.com/labels/${last}` } : {}) });
+  const data = { name: "Data", url: "https://example.com/data" };
+  const page = { state: "done", under: "s5" } as any, step = { state: "done" } as any, orders = { name: "Orders", number: "3" };
+  for (const last of [2, 3]) {
+    const drawn = Array.from({ length: last }, (_, k) => w(k + 1, last)), linked = Array.from({ length: last }, (_, k) => l(k + 1, last));
+    const to = opensMade(page, drawn)!;
+    assert.deepEqual(to, { picture: `w${last}`, name: `Wireframe, version ${last}` });
+    assert.equal(openLabel(to, orders), "Open the wireframe, 3 Orders", "the version is no part of the words");
+    assert.deepEqual(opensMade(page, linked), { href: `https://example.com/labels/${last}` });
+    assert.deepEqual(opensMade(page, [...drawn, { name: "Page", url: "https://example.com/page" }]), { href: "https://example.com/page" }, "the page itself, once it's there");
+    // a step that made one thing, in several versions
+    assert.deepEqual(opensMade(step, linked), { href: `https://example.com/labels/${last}` });
+    assert.deepEqual(opensMade(step, drawn), { picture: `w${last}`, name: `Wireframe, version ${last}` });
+    // several things: no "Open", and each has its name once
+    assert.equal(opensMade(step, [...linked, data]), undefined);
+    assert.deepEqual(newestOf([...linked, data]).map((r) => r.name), [`Labels, version ${last}`, "Data"]);
+    // the server drops a link its list doesn't allow, so an older version may say nothing: its name still does
+    assert.deepEqual(opensMade(page, drawn.map(({ newestFile: _, ...r }: any) => r)), { picture: `w${last}`, name: `Wireframe, version ${last}` });
+  }
+  // a newer version on another task: this step still opens what it made itself
+  assert.deepEqual(opensMade(step, [{ ...data, newest: "https://example.com/data/2" }]), { href: data.url });
+  // the newest is gone, and only the older one is left
+  assert.deepEqual(opensMade(page, [w(1, 2)]), { picture: "w1", name: "Wireframe, version 1" });
+  assert.deepEqual(newestOf([]), []);
 });

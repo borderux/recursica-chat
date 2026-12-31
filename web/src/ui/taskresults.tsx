@@ -4,7 +4,7 @@
 // work bubble a small "Open", or "Open the wireframe", behind the step, or the names when it made several. Nothing shows for a task that made nothing.
 import { useRef, useState } from "react";
 import type { Task, TaskResult } from "../api.ts";
-import { LINKS_ON_STEP, opened, openLabel, openText, resultHref, type Opens } from "../taskresults.ts";
+import { LINKS_ON_STEP, newestOf, opened, openLabel, openText, resultHref, saidOf, type Opens } from "../taskresults.ts";
 import type { StatusHelper } from "../agentvoice.ts";
 import { BigPicture, pictureSrc, QuestionPicture } from "./questionpicture.tsx";
 import { Icon } from "./ui.tsx";
@@ -43,8 +43,8 @@ export function TaskResults({ t }: { t: Pick<Task, "results"> }) {
   );
 }
 
-/** One link of a finished row: a page in a new tab, with its arrow, or a picture that opens large right here, as `alt`. `label`: for a screen reader, when it says more than `text`. */
-function Made({ text, label, alt, to }: { text: string; label?: string; alt: string; to: Opens }) {
+/** One link of a finished row: a page in a new tab, with its arrow, or a picture that opens large right here, as `alt`. `label`: for a screen reader. */
+function Made({ text, label, alt, to }: { text: string; label: string; alt: string; to: Opens }) {
   const [big, setBig] = useState(false);
   const at = useRef<HTMLButtonElement>(null);
   if ("href" in to)
@@ -67,15 +67,15 @@ function Made({ text, label, alt, to }: { text: string; label?: string; alt: str
 /** Behind a finished step or page: opens the one thing it made. */
 export const OpenMade = ({ h, to }: { h: Pick<StatusHelper, "name" | "number">; to: Opens }) => <Made text={openText(to)} label={openLabel(to, h)} alt={h.name} to={to} />;
 
-/** Below a step that made several things: the first few, and how many more its task's window has. */
+/** Below a step that made several things: the first few, each in its newest version, and how many more its task's window has. */
 export function StepResults({ t }: { t: Pick<Task, "results"> | undefined }) {
-  const all = t?.results ?? [];
+  const all = newestOf(t?.results ?? []);
   if (!all.length) return null;
   const more = all.length - LINKS_ON_STEP;
   return (
     <span className="step-results" data-step-results={all.length}>
       {all.slice(0, LINKS_ON_STEP).map((r, i) => (
-        <Made key={i} text={r.name} alt={r.name} to={opened(r)} />
+        <Made key={i} text={r.name} label={saidOf(opened(r), r.name)} alt={r.name} to={opened(r)} />
       ))}
       {more > 0 && <span className="small muted">and {more} more</span>}
     </span>
