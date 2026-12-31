@@ -487,7 +487,7 @@ test("in the chat: Change writes in the message field, for exactly one thing, an
   await waitFor(async () => (await page.$$eval(`[data-answers="${again}"]`, (l) => l.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()).join("|"))) === "Changing: Font of the buttons A serif, please", "the bubble", 10_000, 50);
 
   // a step's window: its own name, whatever runs
-  await page.click(".voice-status .voice-fold"); // no clock runs here, so the work is one line
+  if (!(await page.$('[data-step-name="plan"]'))) await page.click(".voice-status .voice-fold"); // work that waits is one line
   await page.waitForSelector('[data-step-name="plan"]', { timeout: 5_000 });
   await page.click('[data-step-name="plan"]');
   await waitOpen("the step's window");

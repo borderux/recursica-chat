@@ -316,16 +316,8 @@ function requestsOf(db: DB, mid: string): Map<string, HelperRequest> {
 /** The status body routes answer with, from the message as stored. */
 function statusBody(app: App, mid: string): { messageId: string; line: string; done: boolean; helpers: Helper[]; stop?: object } {
   const m = app.svc.message(mid)!;
-  const helpers: Helper[] = (m.meta.helpers ?? []).map((h: Helper) => {
-    const out: Helper = { id: h.id, name: h.name, line: h.line, state: h.state };
-    if (h.taskId) out.taskId = h.taskId;
-    if (h.resultsOf) out.resultsOf = h.resultsOf;
-    if (h.url) out.url = h.url;
-    if (h.under) out.under = h.under;
-    if (h.steps) out.steps = sentSteps(h.steps);
-    if (h.request) out.request = h.request;
-    return out;
-  });
+  // every field as it was sent, so that none can be forgotten here; only the clocks are the server's own
+  const helpers = ((m.meta.helpers ?? []) as (Helper & { clock?: unknown })[]).map(({ clock: _c, steps, ...h }): Helper => ({ ...h, ...(steps ? { steps: sentSteps(steps) as RowStep[] } : {}) }));
   return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers, ...(m.meta.stop || m.meta.stopUnread ? { stop: m.meta.stop ?? m.meta.stopUnread } : {}) };
 }
 

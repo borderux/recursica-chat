@@ -3,6 +3,7 @@
 // change a goal's number (server/src/tasknumbers.ts), and the newer file of a result (server/src/taskresults.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { startApp, setupOwner, mockAgent, Client } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { useWorkRoles } from "../server/src/workroles.ts";
@@ -204,4 +205,35 @@ test("a row without a task can say whose results are its own", withApp(async (s)
   const [h] = s.h.app.svc.message(r.json.messageId)!.meta.helpers;
   assert.equal(h.resultsOf, task);
   assert.ok(h.clock.since, "its own clock runs");
+}));
+
+test("a status message gives back every field of a row as it was sent", withApp(async (s) => {
+  const task = s.make("Design the pages");
+  const helpers = [
+    { id: "pages", name: "Design pages", line: "1 of 2", state: "running", taskId: task },
+    { id: "one", name: "Overview", line: "Stopped", state: "stopped", under: "pages", number: "1", paused: true, resultsOf: task, steps: [{ id: "wire", name: "Wireframe the page", state: "done", ms: 9000 }] },
+  ];
+  const all = ["id", "name", "line", "state", "taskId", "resultsOf", "url", "under", "number", "paused", "steps"];
+  // a new field of a row belongs into this test: these are the ones the server keeps
+  const src = readFileSync("server/src/agentvoice.ts", "utf8").match(/export interface Helper \{([\s\S]*?)\n\}/)![1];
+  assert.deepEqual([...src.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]).filter((f) => f !== "request").sort(), [...all].sort());
+  process.env.CIRCLECHAT_RESULT_ADDRESSES = "https://previews.example.com";
+  try {
+    const sent = [{ ...helpers[0], url: "https://previews.example.com/1" }, helpers[1]];
+    const r = await s.service("POST", `/api/service/chats/${s.chat.id}/status`, { agent: "designer", line: "Designing", helpers: sent });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.deepEqual((await s.service("GET", `/api/service/status/${r.json.messageId}`)).json.helpers, sent);
+  } finally {
+    delete process.env.CIRCLECHAT_RESULT_ADDRESSES;
+  }
+}));
+
+test("words about a line need the roles of the choice they go with", withApp(async (s) => {
+  useWorkRoles(s.h.app.db, { roles: ["Role A", "Role B"], newPeople: [] } as any);
+  await s.owner.put(`/api/users/${s.a.id}/work-roles`, { workRoles: ["Role A"] });
+  const task = s.make("Design the pages");
+  const q = (await s.ask(task, { decided: [{ ...LINE, ask: true }], choices: [{ value: "approve", label: "Approve" }, { value: "change", label: "Ask for a change", note: true, workRoles: ["Role A"] }] })).json.comment;
+  const say = (who: typeof s.a) => who.c.post(`/api/tasks/${task}/comments/${q.id}/answer`, { choice: "change", decided: LINE.id, text: "Another one." });
+  assert.equal((await say(s.b)).status, 403);
+  assert.equal((await say(s.a)).status, 201);
 }));

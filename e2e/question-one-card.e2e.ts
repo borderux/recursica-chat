@@ -28,7 +28,8 @@ const shot = async (name: string) => {
 };
 const say = (chat: string, body: string, question?: unknown) => h.app.svc.insertMessage({ chatId: chat, authorType: "agent", authorId: designer, kind: "text", body, meta: question ? { question } : {} });
 /** What the person's own message with their answer says. */
-const mine = (q: string) => inner(`.m.me [data-answers="${q}"]`).catch(() => "");
+/** The person's own message, without the small line above it. */
+const mine = (q: string) => page.$eval(`.m.me [data-answers="${q}"]`, (e) => { const c = e.cloneNode(true) as HTMLElement; c.querySelector(".answers-what")?.remove(); return c.textContent ?? ""; }).then(flat).catch(() => "");
 const gone = async (card: string) => (await page.$(card)) === null || (await page.$$(`${card} button[data-choice], ${card} textarea`)).length === 0;
 /** What no question's window or card may say. */
 const NOT_A_TASK = /Task list|Progress|Model use|Cancel task|Choose this|Assignee|Show the task|\bTask\b|Open the card|Open tasks|Archive/;
@@ -62,11 +63,11 @@ const KINDS: Kind[] = [
   {
     name: "an approval with a change",
     title: "Is the brief of Week plan right?",
-    ask: { body: "It has five screens.", choices: [{ value: "approve", label: "Approve the brief" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, link: { label: "Look at the brief", url: "https://example.com/acme/brief" } },
+    ask: { about: "the brief", body: "It has five screens.", choices: [{ value: "approve", label: "Approve the brief" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, link: { label: "Look at the brief", url: "https://example.com/acme/brief" } },
     answer: async (card) => {
       assert.deepEqual(await page.$$eval(`${card} button[data-choice]`, (l) => l.map((b) => (b as HTMLElement).innerText.trim())), ["Approve the brief"], "the change is none of them");
       assert.equal(await page.$$(`${card} textarea`).then((l) => l.length), 0, "no text field on the card");
-      await write(`${card} [data-write="change"]`, "Changing: Is the brief of Week plan right?", "Make the headline shorter.");
+      await write(`${card} [data-write="change"]`, "Changing: the brief", "Make the headline shorter.");
     },
     line: "Make the headline shorter.",
     short: new RegExp(`^Ask for a change\\. ${WHO} "Make the headline shorter\\."$`),
@@ -115,10 +116,10 @@ const KINDS: Kind[] = [
   {
     name: "own words",
     title: "When should the plan change?",
-    ask: { choices: YES_NO, ownAnswer: true },
+    ask: { about: "the time of the change", choices: YES_NO, ownAnswer: true },
     answer: async (card) => {
       assert.equal(await inner(`${card} [data-write="own"]`), "Or say it in your own words");
-      await write(`${card} [data-write="own"]`, "Answering: When should the plan change?", "Only on Mondays.");
+      await write(`${card} [data-write="own"]`, "Answering: the time of the change", "Only on Mondays.");
     },
     line: "Only on Mondays.",
     short: /^Person A answered in their own words: "Only on Mondays\.", today at \d{1,2}:\d\d(\s[AP]M)?\.$/,

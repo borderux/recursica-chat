@@ -603,7 +603,9 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   // what the choice asks for on the card, checked against the question's own list (choiceinputs.ts)
   const taken = own || all || about ? undefined : choices.find((c) => c.value === rawChoice);
   // a button for some work roles takes only them, whatever the page showed (choiceroles.ts)
-  const notYours = taken ? choiceRefusal(db, taken, userId) : "";
+  // words about a line of the list go with "change", so its roles count for them too
+  const pressed = taken ?? (about ? choices.find((c) => c.value === "change") : undefined);
+  const notYours = pressed ? choiceRefusal(db, pressed, userId) : "";
   if (notYours) throw new CommentRefusal(403, notYours);
   const given = givenWith(taken, rawValue);
   const grouped = fromGroups ? groupAnswers(db, taskId, userId, groups, rawGroups) : undefined;
