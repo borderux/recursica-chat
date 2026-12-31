@@ -59,6 +59,7 @@ import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionPictures } from "./questionpictures.tsx";
+import { PageList } from "./pagelist.tsx";
 import { GroupsButton, QuestionGroups, type GroupsAnswer } from "./questiongroups.tsx";
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
 import { QuestionMenus } from "./questionmenus.tsx";
@@ -206,6 +207,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {!short && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
       {!short && q.picture && <QuestionPicture picture={q.picture} />}
       {!short && q.pictures && <QuestionPictures pictures={q.pictures} onAsk={live && changeChoice(q) ? (label) => (setTurned(""), setBegin({ text: `${label}: ` })) : undefined} />}
+      {!short && q.pages && <PageList q={q} onChanged={live && q.pagesEdit ? onAnswered : undefined} />}
       {q.link && (!short || inWindow) && (
         <a className="btn sm q-look" href={q.link.url} target="_blank" rel="noopener noreferrer nofollow" data-question-link>
           {q.link.label}

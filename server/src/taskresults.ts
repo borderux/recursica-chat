@@ -5,12 +5,12 @@
 // - PUT /api/service/tasks/:id/results { results: [{ name, url? | file?, newest?, picture? }] }, for a task of an agent
 //   the service drives: the whole list each time, in the order to show, 0 to MAX_RESULTS. It may be sent while the
 //   task is worked on and after it's done. 200 { task }. The same list again changes nothing and sends no event.
-// - `name`: one line of 1 to MAX_NAME characters. Exactly one of `url`, an https address of the exact version, and
-//   `file`, a file on this task. `newest`: an https address of a newer version, shown as "Newest version".
+// - `name`: one line of 1 to MAX_NAME characters. One of `url`, an https address of the exact version, and `file`, a
+//   file on this task; neither when it's only a `picture`. `newest`: an https address of a newer version, shown as "Newest version".
 //   `picture`: a PNG or JPEG on this task, which opens large.
 // - The task carries `results` in every route and event, and no such field without any. A picture that is gone is left
 //   out, and a result whose file is gone too.
-// - Storage: a table of its own, not upstream's tasks. GET /api/service/features: taskResults, always true.
+// - Storage: a table of its own, not upstream's tasks. GET /api/service/features: taskResults and pictureResults, always true.
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
@@ -69,12 +69,13 @@ export function parseResults(db: DB, taskId: string, raw: unknown): TaskResult[]
     if (other) refuse(`${at} has ${other}: it takes name, url or file, newest and picture only`);
     const name = typeof r.name === "string" ? r.name.replace(/\s+/g, " ").trim() : "";
     if (!name || name.length > MAX_NAME) refuse(`${at}: name must be one line of 1 to ${MAX_NAME} characters`);
-    if ((r.url === undefined) === (r.file === undefined)) refuse(`${at} takes a url or a file, one of the two`);
+    if (r.url === undefined && r.file === undefined ? r.picture === undefined : r.url !== undefined && r.file !== undefined) refuse(`${at} takes a url or a file, one of the two, or only a picture`);
     if (r.file !== undefined && (typeof r.file !== "string" || !fileOn(db, taskId, r.file))) refuse(`${at}: file must be a file on this task`);
     if (r.picture !== undefined && (typeof r.picture !== "string" || !isPicture(fileOn(db, taskId, r.picture)))) refuse(`${at}: picture must be a PNG or JPEG on this task`);
     return {
       name,
-      ...(r.url === undefined ? { file: r.file as string } : { url: httpsUrl(r.url, `${at}: url`) }),
+      ...(r.url === undefined ? {} : { url: httpsUrl(r.url, `${at}: url`) }),
+      ...(r.file === undefined ? {} : { file: r.file as string }),
       ...(r.newest === undefined ? {} : { newest: httpsUrl(r.newest, `${at}: newest`) }),
       ...(r.picture === undefined ? {} : { picture: r.picture as string }),
     };
@@ -92,7 +93,8 @@ export function resultsField(db: DB, taskId: string): { results?: TaskResult[] }
   if (!raw) return {};
   const results = (JSON.parse(raw) as TaskResult[])
     .filter((r) => !r.file || fileOn(db, taskId, r.file))
-    .map(({ picture, ...r }) => (picture && fileOn(db, taskId, picture) ? { ...r, picture } : r));
+    .map(({ picture, ...r }) => (picture && fileOn(db, taskId, picture) ? { ...r, picture } : r))
+    .filter((r) => r.url || r.file || "picture" in r);
   return results.length ? { results } : {};
 }
 

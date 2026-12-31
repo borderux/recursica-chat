@@ -109,5 +109,6 @@ test("pages are numbered by their level; one that's gone has no number, and the 
   assert.deepEqual(at(1, 2, 3, 2, 2, 1, 2), ["1", "1.1", "1.1.1", "1.2", "1.3", "2", "2.1"]);
   assert.deepEqual(at(3, 1, 3), ["1", "2", "2.1"], "never deeper than one below the page above it");
   assert.deepEqual(pageNumbers([{ level: 1 }, { level: 1, gone: true }, { level: 1 }]), ["1", "", "2"]);
+  assert.deepEqual(pageNumbers([{ level: 1 }, { level: 2 }, { level: 3 }, { level: 2, dialog: true }, { level: 2 }]), ["1", "1.1", "1.1.1", "", "1.2"], "a dialog has none, and none is left out for it");
   assert.deepEqual(pageNumbers([{}, {}]), ["", ""], "no levels: no numbers");
 });

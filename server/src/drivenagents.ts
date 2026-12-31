@@ -65,6 +65,7 @@ import { answersSomething } from "./answerbubble.ts";
 import { heldStatus } from "./taskwaiting.ts";
 import { markWork } from "./questioncards.ts";
 import { registerServicePreviews } from "./groupspreview.ts";
+import { registerServicePageChanges } from "./pagelist.ts";
 import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
@@ -493,6 +494,7 @@ export class DrivenAgents {
 
     // a task's comments: read them, and post one as the driven agent the task belongs to (taskcomments.ts)
     registerServicePreviews(api, this.app); // groupspreview.ts
+    registerServicePageChanges(api, this.app); // pagelist.ts
     registerServiceTaskComments(api, this.app, (sid) => this.chatIds(sid));
     // a task its agent stopped on a failure: one plain sentence, the full reason, a "Try again" (taskstopped.ts)
     registerServiceTaskStopped(api, this.app, (sid) => this.chatIds(sid));
@@ -592,6 +594,11 @@ export class DrivenAgents {
     this.requests.emit("preview", sid, asked);
   }
 
+  /** A person changes a question's list of pages (pagelist.ts): told to the service of its agent alone, which gives the new list. */
+  pagesAsked(sid: string, asked: object): void {
+    this.requests.emit("pages", sid, asked);
+  }
+
   /** A person asked to save a goal's open version (groupversions.ts): told to the service that keeps it alone. */
   versionSave(sid: string, press: object): void {
     this.requests.emit("version", sid, press);
@@ -629,6 +636,8 @@ export class DrivenAgents {
     this.requests.on("stop", onStop);
     const onPreview = (sid: string, asked: object) => sid === s.id && send({ type: "groups_preview", ...asked });
     this.requests.on("preview", onPreview);
+    const onPages = (sid: string, asked: object) => sid === s.id && send({ type: "pages_change", ...asked });
+    this.requests.on("pages", onPages);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
       if ((e.type === "message" || e.type === "message_updated") && answersSomething(e.message as any)) return;
@@ -658,6 +667,7 @@ export class DrivenAgents {
       this.requests.off("version", onVersion);
       this.requests.off("stop", onStop);
       this.requests.off("preview", onPreview);
+      this.requests.off("pages", onPages);
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });

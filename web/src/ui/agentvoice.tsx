@@ -19,7 +19,8 @@ import { nameLine } from "../agentname.ts";
 import { countOf, folds, lineOf, opensItself } from "../rowsteps.ts";
 import { type Sign, StepSign } from "./stepsign.tsx";
 import { Steps, useOpenRows } from "./rowsteps.tsx";
-import { StepResults } from "./taskresults.tsx";
+import { OpenMade, StepResults } from "./taskresults.tsx";
+import { opensMade } from "../taskresults.ts";
 import "../agentvoice.css";
 
 /** A status line, a helper's row or a note: each web address a link, and each time marker in the reader's zone. */
@@ -90,7 +91,7 @@ function HelperName({ h }: { h: StatusHelper }) {
       >
         {h.name}
       </a>
-      {href && (
+      {href && h.state !== "done" && (
         <a className="voice-out" href={href} target="_blank" rel="noopener noreferrer" title={`Open what ${h.name} made`} aria-label={`Open what ${h.name} made`}>
           ↗
         </a>
@@ -121,20 +122,20 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
   return (
     <ul className={"voice-helpers" + className}>
       {shown.map((h) => {
-        const open = isOpen(h), count = h.under ? "" : countOf(h, rows), made = h.state === "done" && h.taskId && !h.under ? tasks.find((t) => t.id === h.taskId) : undefined, line = lineOf(h, open), { sign, says } = signOf(h, !!asking(h));
+        const open = isOpen(h), count = h.under ? "" : countOf(h, rows), made = h.state === "done" && h.taskId ? tasks.find((t) => t.id === h.taskId) : undefined, opens = opensMade(h, made?.results), line = lineOf(h, open), { sign, says } = signOf(h, !!asking(h));
         return (
           <li key={h.id} className={(h.under ? "voice-under " : "") + "is-" + sign}>
             <StepSign sign={sign} says={says} />
             {h.under && <span className="voice-no">{h.number}</span>}
             <span className="voice-name">
-              <HelperName h={h} />
+              <span><HelperName h={h} /></span>
               {count && <span className="voice-count" data-count> {count}</span>}
-              {made?.results?.length === 1 && <StepResults t={made} />}
               {folds(h, rows) && (
                 <button type="button" className="row-open" aria-expanded={open} aria-label={h.steps?.length ? `What is done for ${h.name}` : `The pages of ${h.name}`} onClick={() => kept.toggle(h.id, !open)} data-row-open={h.id}>
                   <Icon n={open ? "down" : "right"} size="sm" />
                 </button>
               )}
+              {opens && <OpenMade name={h.name} to={opens} />}
             </span>
             {!still && h.state !== "waiting" && <WorkClock c={h.clock} />}
             {asking(h) ? (
@@ -146,7 +147,7 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
                 <VoiceText text={line} />
               </span>
             )}
-            {(made?.results?.length ?? 0) > 1 && <StepResults t={made} />}
+            {!opens && <StepResults t={made} />}
             {!!h.steps?.length && open && <Steps steps={h.steps} still={still} />}
           </li>
         );

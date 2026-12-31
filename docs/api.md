@@ -435,9 +435,9 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 
 `features.taskResults: true`. `PUT /api/service/tasks/:id/results` `{ results: [{ name, url?, file?, newest?, picture? }] }`, for a task of an agent the service drives, while it's worked on and after: 200 `{ task }`. The whole list each time, 0 to 40; the same list again changes nothing.
 
-- `name` is one line of 1 to 60 characters. Exactly one of `url`, an `https:` address of the exact version, and `file`, the id of a file on the task. `newest` is an `https:` address of a newer version. `picture` is a PNG or JPEG on the task.
+- `name` is one line of 1 to 60 characters. One of `url`, an `https:` address of the exact version, and `file`, the id of a file on the task, or neither when there's only a `picture` (`features.pictureResults: true`). `newest` is an `https:` address of a newer version. `picture` is a PNG or JPEG on the task.
 - The task has `results` in every route and event, and no such field without any. A picture that is gone is left out, and a result whose file is gone too.
-- The web app shows them at the top of the task's window, and as small links behind the task's step in the agent's status message once the step is done.
+- The web app shows them at the top of the task's window. In the agent's status message a finished step has a small "Open" for the one thing its task made, or the names of several; without results it opens the row's `url`. A finished page, a row with `under`, opens its `url`, else its task's `url`, else its `picture`, large, and never a `file`. The list may be sent again later, such as with the page's address in place of its picture.
 
 ### A card that stays while a change is made
 
@@ -446,7 +446,14 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 - `stays: true`: after a press that asks for something else, any but `approve`, a choice with `ends` or one with the person's own words, the card stays in the chat while the task is `working`: out of use, last, with the clock and the Stop of its agent's work, which isn't shown beside it.
 - `replaces: <question id>`: this question takes the place of an earlier one of the same agent on the task, in the message that carried it, so no new message is needed. When a person said what they want in words of their own, with the answer or in the chat, the earlier one stays where it is, without its buttons, and the server gives this one a message of its own, last in the chat. Sent twice, the second answer is 200 with the question that's there. An old one nobody had answered is closed. 409 for any other question.
 - `notice`: one line of at most 200 characters above the buttons, such as why a change came to nothing.
+- `features.questionUnchanged: true`: `unchanged: true` beside `replaces`: nothing came of what the person wrote. The same card opens again, also after words of their own, and no second one comes.
 - A next question without `replaces`, or the end of the task, lets the old card go.
+
+### The pages a question is about
+
+`features.pageList: true`. A question may take `pages: [{ id, name, level, dialog?, mark?, note?, can? }]`, 1 to 60 in the order to show. `level` is 1 to 3: a page stands below the one it opens from, so the first is 1 and none is more than one deeper than the one before it. The web app numbers them 1, 1.1 and 1.1.1 and counts them, both without dialogs and removed ones. `mark` is `new` or `removed`; a removed page is crossed out. `note` is up to 80 characters beside the name.
+
+`features.pageListEdit: true`. With `pagesEdit: true`, on a question without `asMessage`, a person who may answer changes the list on the card. `can` says which of `remove`, `dialog` and `page` a page offers; a removed page can be put back. Each press sends the service `{ type: "pages_change", changeId, chatId, taskId, commentId, by, change }`, `change` one of `{ do: "remove" | "back" | "dialog" | "page", page, sure? }` and `{ do: "add", name, from?, sure? }`. The service answers `POST /api/service/page-changes/:changeId` within 5 seconds with the whole new list, `{ pages, picture? }`, where `picture` is `{ file, alt }`, a PNG or JPEG on the task that takes the place of the card's own when what it shows changed too, with `{ refused }`, one sentence, or with `{ confirm, button }`: a sentence and the button that sends the same change again with `sure: true`. An answer up to a minute late still counts, unless a newer change came. It's no answer to the question, which stays open.
 
 ### Answers in the chat
 

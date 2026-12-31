@@ -17,6 +17,7 @@
 // - `optional: true`: a question nobody has to answer, such as a text shown with a way to ask for a change. It
 //   doesn't move its task to Needs you, isn't among the task's openQuestions, and can be answered as long as its
 //   agent doesn't close it, also once the task is done.
+// - `unchanged: true` beside it: nothing came of what the person wrote, so the same card opens again, not a second one.
 // - A question on the task without `replaces` ends `changing`: the old card goes, as any answered one's does.
 // - Storage: with what a question keeps (questioncards.ts Kept). GET /api/service/features: questionStays.
 import { settle } from "./workclock.ts";
@@ -31,6 +32,8 @@ export interface Stays {
   replaces?: string;
   notice?: string;
   optional?: true;
+  /** It's the card before it, open again: nothing came of what the person wrote. */
+  unchanged?: true;
 }
 
 const refuse = (status: 400 | 409, why: string): never => {
@@ -39,8 +42,9 @@ const refuse = (status: 400 | 409, why: string): never => {
 const absent = (v: unknown) => v === undefined || v === null;
 
 /** The three fields from a request. Throws a 400, or a 409 for an old question that can't be replaced. */
-export function parseStays(db: DB, taskId: string, agentId: string, raw: { stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown }, isQuestion: boolean): Stays {
-  const { stays, replaces, notice, optional } = raw;
+export function parseStays(db: DB, taskId: string, agentId: string, raw: { stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown; unchanged?: unknown }, isQuestion: boolean): Stays {
+  const { stays, replaces, notice, optional, unchanged } = raw;
+  if (!absent(unchanged) && (typeof unchanged !== "boolean" || (unchanged && absent(replaces)))) refuse(400, "unchanged must be true or false, beside replaces");
   if (absent(stays) && absent(replaces) && absent(notice) && absent(optional)) return {};
   if (!isQuestion) refuse(400, "stays, replaces, notice and optional are for a question, with choices");
   if (!absent(stays) && typeof stays !== "boolean") refuse(400, "stays must be true or false");
@@ -51,7 +55,7 @@ export function parseStays(db: DB, taskId: string, agentId: string, raw: { stays
     const old = db.prepare("SELECT 1 FROM task_comments WHERE id = ? AND task_id = ? AND author_type = 'agent' AND author_id = ? AND choices IS NOT NULL AND deleted_at IS NULL").get(String(replaces), taskId, agentId);
     if (!old) refuse(409, "replaces must be an earlier question of the same agent on this task");
   }
-  return { ...(stays === true ? { stays: true as const } : {}), ...(absent(replaces) ? {} : { replaces: String(replaces) }), ...(line ? { notice: line } : {}), ...(optional === true ? { optional: true as const } : {}) };
+  return { ...(stays === true ? { stays: true as const } : {}), ...(absent(replaces) ? {} : { replaces: String(replaces) }), ...(line ? { notice: line } : {}), ...(optional === true ? { optional: true as const } : {}), ...(unchanged === true ? { unchanged: true as const } : {}) };
 }
 
 /** The question on the task that replaced this one already, or undefined. */
@@ -99,12 +103,12 @@ export function nextOfSeries(app: App, t: { id: string; chatId: string }, questi
  * A new question on the task: it takes the old one's place, or the card that waited for one goes. When the person had
  * said what they want in words, the old one stays where it is, whole, and the new one is a message of its own.
  */
-export function takePlace(app: App, t: { id: string; chatId: string }, questionId: string, replaces: string | undefined, at: number): void {
+export function takePlace(app: App, t: { id: string; chatId: string }, questionId: string, replaces: string | undefined, at: number, unchanged = false): void {
   const { db, svc } = app;
   for (const { id } of carriers(db, t.chatId, "json_extract(m.meta, '$.changing') IS NOT NULL AND json_extract(m.meta, '$.question.taskId') = ?", t.id)) svc.updateMessageMeta(id, { changing: undefined });
   if (!replaces) return;
   const old = db.prepare("SELECT id, choices, created_at FROM task_comments WHERE id = ?").get(replaces) as { id: string; choices: unknown; created_at: number };
-  const inWords = answeredInWords(db, t.chatId, old);
+  const inWords = !unchanged && answeredInWords(db, t.chatId, old);
   // nobody had answered the old one, and nobody can any more
   db.prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)").run(JSON.stringify({ at }), replaces, replaces);
   const last = inWords ? carriers(db, t.chatId, "json_extract(m.meta, '$.question.commentId') = ?", replaces).at(-1) : undefined;

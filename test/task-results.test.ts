@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { resultHref } from "../web/src/taskresults.ts";
+import { opensMade, resultHref } from "../web/src/taskresults.ts";
 
 const PNG = Buffer.from("89504e470d0a1a0a0000000d494844520000002800000014080200000000000000", "hex");
 
@@ -64,7 +64,7 @@ test("a task carries what it made: checked links, live, also once it's done, and
     assert.equal(events, 1, "the same again tells nobody");
     assert.deepEqual((await s.owner.get(`/api/tasks?chat=${s.chat.id}`)).json.tasks.find((t: any) => t.id === task).results, results, "for people too");
     h.app.svc.updateTask(task, { status: "done" });
-    assert.equal((await put([...results, { name: "Drawing", file: picture }])).status, 200, "after it's done");
+    assert.equal((await put([...results, { name: "Drawing", file: picture }, { name: "Wireframe", picture }])).status, 200, "after it's done, and only a picture");
     h.app.db.prepare("DELETE FROM files WHERE id = ?").run(picture);
     assert.deepEqual(h.app.svc.task(task).results, [results[0], { name: "Layout", url }], "a picture that is gone, and a result whose file is gone");
     assert.equal("results" in (await put([])).json.task, false);
@@ -108,4 +108,21 @@ test("a question that shows as a message: nothing waits, one choice is enough, a
   } finally {
     await h.close();
   }
+});
+
+test("a finished row's Open: a page or its picture, never a file; for a step the one thing it made; several have their names", () => {
+  const made = { name: "Layout", url: "https://example.com/layout" }, url = "https://example.com/page", drawn = { name: "Wireframe", picture: "f1" }, data = { name: "Data", file: "f2" };
+  const opens = (h: object, results?: object[]) => opensMade({ state: "done", ...h } as any, results as any);
+  assert.deepEqual(opens({}, [made]), { href: made.url });
+  assert.deepEqual(opens({}, [data]), { href: "/api/files/f2" });
+  assert.deepEqual(opens({}, [drawn]), { picture: "f1" });
+  assert.deepEqual(opens({ under: "s5" }, [data, drawn]), { picture: "f1" });
+  assert.equal(opens({ under: "s5" }, [data]), undefined, "a page never opens its data");
+  assert.deepEqual(opens({ under: "s5" }, [{ ...drawn, url }]), { href: url }, "the page itself, once it's there");
+  assert.deepEqual(opens({ url, under: "s5" }, [drawn]), { href: url });
+  assert.deepEqual(opens({ url }), { href: url });
+  assert.equal(opens({}, [made, made]), undefined);
+  assert.equal(opens({}), undefined, "it made nothing");
+  assert.equal(opens({ url: "javascript:alert(1)" }), undefined);
+  assert.equal(opens({ state: "running", url }, [made]), undefined);
 });

@@ -671,6 +671,18 @@ export interface TaskComment {
   groupsPreview?: true;
   /** Several pictures (server/src/questionpictures.ts). */
   pictures?: { file: string; label: string }[];
+  /** The pages it's about, and whether they can be changed on the card (server/src/pagelist.ts). */
+  pages?: ListedPage[];
+  pagesEdit?: true;
+}
+export interface ListedPage {
+  id: string;
+  name: string;
+  level: 1 | 2 | 3;
+  dialog?: true;
+  mark?: "new" | "removed";
+  note?: string;
+  can?: ("remove" | "dialog" | "page")[];
 }
 export interface Memory {
   id: string;

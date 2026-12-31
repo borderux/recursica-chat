@@ -56,9 +56,15 @@
 .voice-answer { margin: 4px 0 8px 12px; font-size: 13px; color: var(--ink-2); }
 .voice-answer .voice-line { font-size: 13px; }
 @media (max-width: 600px) {
+  /* all the width there is, so a name, its "Open" and its time fit on one line */
+  .m.voice-status { max-width: 100%; }
+  .voice-helpers { column-gap: 5px; }
   .voice-stop.btn, .voice-fold { min-height: 44px; }
   /* a thumb's height, without a taller bubble */
   .voice-one > .voice-fold { margin: -8px 0; padding: 11px 0; }
+  /* the time below the line, so the line has all the room beside Stop */
+  .voice-one:has(> .voice-stop.btn) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
   .voice-one:has(> .voice-stop.btn) > .voice-line { padding-top: 11px; }
-  .voice-one:has(> .voice-stop.btn) > .work-clock { padding-top: 13px; }
+  .voice-one:has(> .voice-stop.btn) > .work-clock { grid-area: 2 / 1; padding-top: 0; text-align: left; }
+  .voice-one > .voice-stop.btn { grid-area: 1 / 2; }
 }

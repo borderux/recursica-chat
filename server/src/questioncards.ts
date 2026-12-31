@@ -26,6 +26,7 @@ import { afterTitle, sameQuestion } from "./samequestion.ts";
 import type { Stays } from "./questionstays.ts";
 import type { QuestionGroup } from "./questiongroups.ts";
 import type { LabelledPicture } from "./questionpictures.ts";
+import type { ListedPage } from "./pagelist.ts";
 
 export const MAX_LINK_LABEL = 40;
 export const MAX_LINK_URL = 2000;
@@ -51,6 +52,9 @@ export interface Kept extends Stays {
   asMessage?: true;
   /** Several pictures (questionpictures.ts). */
   pictures?: LabelledPicture[];
+  /** The pages it's about, and whether they can be changed on the card (pagelist.ts). */
+  pages?: ListedPage[];
+  pagesEdit?: true;
 }
 
 const refuse = (why: string): never => {
