@@ -10,11 +10,20 @@ type Q = Pick<TaskComment, "choices" | "takes" | "closed" | "answer"> & { author
 /** Whether its agent will take something by itself: nobody has begun to answer, and it's still open. */
 export const counts = (q: Q): boolean => q.takes?.at !== undefined && !q.takes.begun && !q.closed && !q.answer;
 
+/** Whether its card tells the server about a click or a letter: the first one stops the time, and each later one keeps it stopped. */
+export const watched = (q: Q): boolean => counts(q) || (!!q.takes?.begun && !q.takes.reopened && !q.closed && !q.answer);
+
+/** Said on the card when the time runs again. */
+export const againLine = (q: Q): string => (counts(q) && q.takes!.again ? "Nobody has gone on here for 5 minutes, so the time runs again." : "");
+
 /** Designer takes "Copyright notice" in 1m 45s: who takes what, and when. "" where nothing is. */
 export function takingLine(q: Q, at: number): string {
   if (!counts(q)) return "";
-  const names = (q.takes!.choices ?? (q.takes!.choice ? [q.takes!.choice] : [])).map((v) => q.choices?.find((c) => c.value === v)).filter((c) => !!c).map((c) => `"${choiceText(c!)}"`);
-  const what = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "the recommended answers");
+  const t = q.takes!.chosen ?? q.takes!;
+  const names = (t.choices ?? (t.choice ? [t.choice] : [])).map((v) => q.choices?.find((c) => c.value === v)).filter((c) => !!c).map((c) => `"${choiceText(c!)}"`);
+  const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  // what somebody picked here and didn't send
+  const what = q.takes!.chosen ? `what was picked here${listed ? `, ${listed},` : ""}` : (listed ?? "the recommended answers");
   // the last second stands for a whole one, so it never says 0s while time is left
   const left = Math.ceil((q.takes!.at! - at) / 1000) * 1000;
   const takes = q.author?.name ? `${q.author.name} takes` : "Taking";

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Chat list, conversation, composer with @mentions, group info drawer, new chat.
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode, cloneElement, isValidElement, type ReactElement } from "react";
+import { useWriteField, WriteField, WriteLine } from "../ui/writeto.tsx";
+import { afterAll, isOver, OVER_TEXT } from "../writeto.ts";
 import { useQuestionJump, useToQuestion } from "../ui/questionlink.tsx";
 import { QuestionPicture } from "../ui/questionpicture.tsx";
 import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { RemovedFiles } from "../ui/removedfiles.tsx";
-import { api, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
+import { api, ApiError, type Agent, type Approval, type Chat, type Member, type Message, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { CardInChat, useCardLinks } from "../ui/cardinchat.tsx";
 import { Markdown } from "../ui/Markdown.tsx";
@@ -557,6 +559,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         </div>
         {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} chatId={chat.id} waiting={waiting} doing={doing} />}
         {dmAgent && <NowStrip agents={[dmAgent]} chatId={chat.id} waiting={waiting} doing={doing} onlyNews />}
+        <WriteField chatId={chat.id}>
         <div className="thread" ref={threadRef} onScroll={onScroll} onScrollCapture={asked.seen}>
           {more && (
             <button className="btn sm ghost" style={{ alignSelf: "center" }} onClick={loadEarlier}>
@@ -622,6 +625,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
           />
           </>
         )}
+        </WriteField>
       </div>
       {info && <GroupInfo chat={chat} onClose={() => go(`/chats/${chatId}`)} />}
       {story && !info && <StoryPanel chatId={chat.id} onJump={jump} onClose={() => setStory(false)} />}
@@ -771,7 +775,7 @@ function Bubble({ m, first, last, mine, dm, approvals, later }: { m: Message; la
   else
     content = (
       <div className={"bub" + (a ? " agent md-bub" : "") + (last ? " tail" : "")} data-answers={m.meta?.answers?.commentId ?? m.meta?.answers?.messageId}>
-        {m.meta?.answers?.asked && <span className="answers-what">{m.meta.answers.asked}</span>}
+        {(m.meta?.answers?.asked ?? m.meta?.about?.line) && <span className="answers-what" data-about>{m.meta.answers?.asked ?? m.meta.about.line}</span>}
         <MentionedAgents.Provider value={m.mentioned}>{a ? <Markdown text={m.body} /> : withMentions(m.body)}</MentionedAgents.Provider>
       </div>
     );
@@ -969,7 +973,11 @@ type PersonPick = { person: string; handle: string };
 function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agents: Agent[]; placeholder: string; onOpenInfo: () => void }) {
   const { fail, me, user, profiles } = useStore();
   // kept per person and chat until it's sent (keptdrafts.ts): a reload or a lost connection keeps it
-  const [text, setText] = useDraft(draftKey(me.id, chat.id), "");
+  // words for a card have a text of their own, so neither is lost (../writeto.ts)
+  const write = useWriteField(), to = write?.to ?? null;
+  const [text, setText] = useDraft(to ? `${draftKey(me.id, chat.id)}:to:${to.key}` : draftKey(me.id, chat.id), "");
+  const [why, setWhy] = useState("");
+  const over = useRef(false);
   const [sending, setSending] = useState(false);
   // files to send with the message: PDF, pictures, .txt and .md, and design files (server/src/uploads.ts)
   const [files, setFiles] = useState<File[]>([]);
@@ -978,7 +986,24 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
   const picker = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<{ q: string; start: number } | null>(null);
   const [sel, setSel] = useState(0);
-  const ta = useRef<HTMLTextAreaElement>(null);
+  const own = useRef<HTMLTextAreaElement>(null);
+  const ta = write?.field ?? own;
+  const forQuestion = to?.q?.id;
+  useEffect(() => {
+    setWhy("");
+    over.current = false;
+    if (!to) return;
+    if (to.begin) setText((t) => (t.includes(to.begin!) ? t : (t.trim() ? `${t.trimEnd()}\n` : "") + to.begin));
+    requestAnimationFrame(() => ta.current?.setSelectionRange(ta.current.value.length, ta.current.value.length));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [to]);
+  // answered or closed by somebody else while the words are written: said at once, and the words stay
+  useBus((e) => {
+    if (e.type !== "task_comment" || !forQuestion || e.comment?.id !== forQuestion || sending || !(e.comment.answer || e.comment.closed)) return;
+    if (to?.key.includes(":note:")) return;
+    over.current = true;
+    setWhy(OVER_TEXT);
+  });
 
   // Warm the chat's agents when it opens and again when typing starts (at most once a minute),
   // so an agent that went to sleep is already up by the time the message is sent.
@@ -1038,17 +1063,23 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
   };
   const send = async () => {
     const body = text.trim();
-    if ((!body && !files.length) || sending) return;
+    if ((!body && (to || !files.length)) || sending) return;
     setSending(true);
     try {
-      if (files.length) await api.upload(`/api/chats/${chat.id}/files`, files, body);
+      if (to && over.current) await api.post(`/api/chats/${chat.id}/messages`, { body: afterAll(to, body), about: { taskId: to.q!.taskId, commentId: to.q!.id, decided: to.q!.decided } });
+      else if (to) await to.send(body);
+      else if (files.length) await api.upload(`/api/chats/${chat.id}/files`, files, body);
       else await api.post(`/api/chats/${chat.id}/messages`, { body });
       setText("");
+      setMention(null);
+      if (to) return write!.end(); // the message's own files stay
       setFiles([]);
       setLeftOut("");
-      setMention(null);
     } catch (e) {
-      fail(e);
+      if (!to || !(e instanceof ApiError)) return fail(e);
+      // the words stay, and why they weren't taken is said above them
+      over.current = !!to.q && isOver(e.status);
+      setWhy(over.current ? OVER_TEXT : e.message);
     } finally {
       setSending(false);
       ta.current?.focus();
@@ -1076,6 +1107,7 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
         return;
       }
     }
+    if (e.key === "Escape" && to) return write!.end();
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
@@ -1175,12 +1207,13 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
         </div>
       )}
       <div className="composer">
-        {leftOut && (
+        {to && <WriteLine to={to} why={why} onCancel={() => (write!.end(), ta.current?.focus())} />}
+        {leftOut && !to && (
           <div className="small muted" role="status" data-testid="files-left-out" style={{ marginBottom: 6 }}>
             {leftOut}
           </div>
         )}
-        {files.length > 0 && (
+        {files.length > 0 && !to && (
           <div className="file-chips" style={{ marginBottom: 6 }}>
             {files.map((f, k) => (
               <span key={k} className="file-chip">
@@ -1210,10 +1243,12 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
             ref={ta}
             rows={1}
             value={text}
-            placeholder={placeholder}
+            placeholder={to ? "Write what you want" : placeholder}
             aria-label="Message"
+            aria-describedby={to ? "write-to" : undefined}
             onChange={(e) => {
               setText(e.target.value);
+              to?.typing?.();
               warm();
               detect(e.target.value, e.target.selectionStart);
             }}
@@ -1234,10 +1269,10 @@ function Composer({ chat, agents, placeholder, onOpenInfo }: { chat: Chat; agent
           >
             <Icon n="at" />
           </button>
-          <button className="round" aria-label="Attach files" title="Attach a PDF, PNG, JPEG, .txt, .md, .zip, .json or .css file" onClick={() => picker.current?.click()}>
+          {!to && <button className="round" aria-label="Attach files" title="Attach a PDF, PNG, JPEG, .txt, .md, .zip, .json or .css file" onClick={() => picker.current?.click()}>
             <Icon n="file" />
-          </button>
-          <button className="round send" aria-label="Send" onClick={send} disabled={sending || (!text.trim() && !files.length)}>
+          </button>}
+          <button className="round send" aria-label="Send" onClick={send} disabled={sending || (!text.trim() && (!!to || !files.length))}>
             <Icon n="send" />
           </button>
         </div>

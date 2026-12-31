@@ -206,8 +206,9 @@ const count = (text: string, what: string) => text.split(what).length - 1;
 test("a change in the person's own words: the question stays whole above them, the work runs below, and the new card is last", async () => {
   const card = () => `[data-open-question="${layoutQ}"]`;
   const holder = await page.$eval(card(), (e) => (e.closest("[data-msg-id]") as HTMLElement).dataset.msgId);
-  await page.type(`${card()} textarea`, "Please put the filters above the plants.");
-  await page.click(`${card()} form button`);
+  await page.click(`${card()} [data-write="change"]`);
+  await page.type(".composer textarea", "Please put the filters above the plants.");
+  await page.click('.composer [aria-label="Send"]');
   const old = `[data-asked="${layoutQ}"]`;
   await page.waitForSelector(old, { timeout: 10_000 });
   await patch({ line: "Changing the layout", waiting: false });

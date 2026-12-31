@@ -17,6 +17,7 @@ import { mayAnswer } from "../workroles.ts";
 import { withTrains } from "../trainingchoice.ts";
 import { questionLine } from "../answersentence.ts";
 import { afterClick, besides, canUse, dropdownWords, listed } from "../questionpick.ts";
+import type { Picked } from "./questiontakes.tsx";
 import "../questionpick.css";
 
 interface FormProps {
@@ -27,9 +28,11 @@ interface FormProps {
   onClose?: () => void;
   onAnswered: (a: TaskComment) => void;
   reload: () => void;
+  /** What is picked and not sent yet, when it can be sent (questiontakes.tsx). */
+  onPicked?: (p: Picked) => void;
 }
 
-export function PickForm({ q, trains = true, onClose, onAnswered, reload }: FormProps) {
+export function PickForm({ q, trains = true, onClose, onAnswered, reload, onPicked }: FormProps) {
   const { fail } = useStore();
   const id = useId();
   const [open, setOpen] = useState(!!onClose);
@@ -46,6 +49,10 @@ export function PickForm({ q, trains = true, onClose, onAnswered, reload }: Form
     // once, when "Change" opens it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    onPicked?.(canUse(q, picked) ? { choices: choices.filter((c) => picked.includes(c.value)).map((c) => c.value) } : undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked]);
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (canUse(q, picked)) answer(choices.filter((c) => picked.includes(c.value)).map((c) => c.value));

@@ -7,6 +7,8 @@ import { useState, type FormEvent } from "react";
 import { api, type Task, type TaskComment } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
+import { useWriteField } from "./writeto.tsx";
+import { afterAll, writeLine } from "../writeto.ts";
 import { choiceText } from "../questionmenus.ts";
 
 /**
@@ -20,6 +22,7 @@ export function NoteBox({ t, q, name, onPosted }: { t: Pick<Task, "id">; q: Task
   const a = q.answer!;
   const taken = q.choices?.find((c) => c.value === a.choice);
   const label = taken ? choiceText(taken) : a.choice;
+  const f = useWriteField();
   const by = a.by.type === "user" && a.by.id === me.id ? "You" : a.by.name || "Someone";
   const send = (e: FormEvent) => {
     e.preventDefault();
@@ -35,6 +38,18 @@ export function NoteBox({ t, q, name, onPosted }: { t: Pick<Task, "id">; q: Task
       .catch(fail)
       .finally(() => setBusy(false));
   };
+  // in a chat, in the message field at the bottom
+  if (f)
+    return (
+      <div className="bt-answer" data-note-for={q.id}>
+        <span className="bt-h">
+          {by} picked "{label}". Tell {name} more
+        </span>
+        <button type="button" className="btn sm" data-write="note" onClick={() => f.start({ key: `${me.id}:note:${q.id}`, line: writeLine(q, {}), q: { id: q.id, taskId: q.taskId }, handle: q.author.handle, send: (body) => api.post<{ comment: TaskComment }>(`/api/tasks/${t.id}/comments`, { body }).then((r) => onPosted(r.comment)) })}>
+          Write it
+        </button>
+      </div>
+    );
   return (
     <form className="bt-answer" onSubmit={send} data-note-for={q.id}>
       <label className="bt-h" htmlFor={`note-${t.id}`}>
@@ -64,7 +79,8 @@ export function NoteBox({ t, q, name, onPosted }: { t: Pick<Task, "id">; q: Task
 
 /** A task that needs its person: the answer goes to its chat, to the agent, and the agent moves the task. */
 export function AnswerBox({ t, handle, name }: { t: Pick<Task, "id" | "chatId">; handle: string; name: string }) {
-  const { fail } = useStore();
+  const { fail, me } = useStore();
+  const f = useWriteField();
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -82,6 +98,16 @@ export function AnswerBox({ t, handle, name }: { t: Pick<Task, "id" | "chatId">;
       .catch(fail)
       .finally(() => setBusy(false));
   };
+  // in a chat, in the message field at the bottom
+  if (f)
+    return (
+      <div className="bt-answer">
+        <span className="bt-h">{name} needs input</span>
+        <button type="button" className="btn sm" data-write="open" onClick={() => f.start({ key: `${me.id}:open:${t.id}`, line: `Answering: ${name}`, send: (body) => api.post(`/api/chats/${t.chatId}/messages`, { body: afterAll({ handle }, body) }) })}>
+          Answer
+        </button>
+      </div>
+    );
   return (
     <form className="bt-answer" onSubmit={send}>
       <label className="bt-h" htmlFor={`answer-${t.id}`}>

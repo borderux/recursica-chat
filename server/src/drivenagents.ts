@@ -61,6 +61,7 @@ import { attachTaskText, deleteTaskFile, fileJson, fileDownload, FileRefusal, zi
 import { ArchiveRefusal, setArchived, TASK_STATUSES } from "./archive.ts";
 import { driverOf, drivenAgents, serviceById, serviceForToken, serviceRequest, serviceTables, type ServiceAccount } from "./serviceaccounts.ts";
 import { parseProgress } from "./taskprogress.ts";
+import { aboutField } from "./aboutline.ts";
 import { answersSomething } from "./answerbubble.ts";
 import { heldStatus } from "./taskwaiting.ts";
 import { markWork } from "./questioncards.ts";
@@ -74,6 +75,7 @@ import { registerServiceAlive, WorkClocks, worksNow } from "./workclock.ts";
 import { registerServiceBring } from "./bringagent.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
 import { registerServiceTaskResults } from "./taskresults.ts";
+import { registerServiceTaskNumbers } from "./tasknumbers.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
 import { registerServiceGroupVersions } from "./groupversions.ts";
@@ -82,6 +84,7 @@ import { registerServiceRemoveFile } from "./serviceremovefile.ts";
 import { forService } from "./verifieddomain.ts";
 import { personWorkRoles, registerServiceWorkRoles, rolesForService, senderRoles } from "./workroles.ts";
 import { QuestionsInChat } from "./questionsinchat.ts";
+import { TakesAgain } from "./takesagain.ts";
 
 export const NOTE_AFTER_MS = 2 * 60_000;
 const STATES = ["pending", "taken", "done", "declined"] as const;
@@ -137,6 +140,8 @@ export class DrivenAgents {
   private wss = new WebSocketServer({ noServer: true });
   /** Each agent's question on a task, in the task's chat too (questionsinchat.ts). */
   readonly questions: QuestionsInChat;
+  /** A question's countdown starts again when nobody went on (takesagain.ts). */
+  private takesAgain: TakesAgain;
   /** How long its agents have worked, and whether they still give signs of life (workclock.ts). */
   readonly clocks: WorkClocks;
 
@@ -144,6 +149,7 @@ export class DrivenAgents {
     this.app = app;
     requestTables(app);
     this.questions = new QuestionsInChat(app);
+    this.takesAgain = new TakesAgain(app);
     this.clocks = new WorkClocks(app, (mid, o) => syncStatus(app, mid, o), (mid, what) => freeWork(app, mid, what));
     this.requests.setMaxListeners(0);
     app.svc.divert = (d) => this.take(d);
@@ -157,12 +163,14 @@ export class DrivenAgents {
     this.timer = setInterval(() => this.noteWaiting(), 30_000);
     this.timer.unref?.();
     this.questions.start();
+    this.takesAgain.start();
     this.clocks.start();
   }
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.questions.stop();
+    this.takesAgain.stop();
     this.clocks.stop();
     for (const ws of this.wss.clients) ws.terminate();
   }
@@ -193,10 +201,11 @@ export class DrivenAgents {
       ...agentRef(this.app.db, r.agent_id),
       chatId: r.chat_id,
       chatKind: chat?.kind ?? "",
-      // a person's work roles, for services only (workroles.ts)
-      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id), ...(r.from_type === "agent" ? agentRef(this.app.db, r.from_id) : {}), ...senderRoles(this.app.db, r.from_type, r.from_id) },
+      // a person's work roles, for services only (workroles.ts), and their id, as a comment's author has it
+      from: { type: r.from_type, ...(r.from_type === "user" ? { id: r.from_id } : {}), handle: this.handleOf(r.from_type, r.from_id), ...(r.from_type === "agent" ? agentRef(this.app.db, r.from_id) : {}), ...senderRoles(this.app.db, r.from_type, r.from_id) },
       text: r.text,
       messageId: r.message_id,
+      ...(r.message_id ? aboutField(this.app.svc.message(r.message_id)?.meta?.about) : {}),
       // the files a person attached to the message (uploads.ts), with whether each one's text is ready
       files: r.message_id
         ? (
@@ -508,6 +517,8 @@ export class DrivenAgents {
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
     // what a task made, as links with plain names (taskresults.ts)
     registerServiceTaskResults(api, this.app, (sid) => this.chatIds(sid));
+    // a number people may change while the agent works (tasknumbers.ts)
+    registerServiceTaskNumbers(api, this.app, (sid) => this.chatIds(sid));
     // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
     registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
     // a goal's versions, and a press on "Save version" (groupversions.ts)

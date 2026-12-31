@@ -384,7 +384,8 @@ test("a request to a driven agent carries the person's roles on from, on the soc
     }, "two requests");
     const fromA = reqs.find((r: any) => r.text === "@designer approve the draft");
     const fromB = reqs.find((r: any) => r.text === "@designer a request from someone with none");
-    assert.deepEqual(fromA.from, { type: "user", handle: fromA.from.handle, workRoles: ["Role A", "Reviewer"] }, "on from, in the list's order");
+    assert.ok(fromA.from.id, "who wrote it");
+    assert.deepEqual(fromA.from, { type: "user", id: fromA.from.id, handle: fromA.from.handle, workRoles: ["Role A", "Reviewer"] }, "on from, in the list's order");
     assert.ok(fromA.from.handle, "the handle is still there");
     assert.equal("workRoles" in fromB.from, false, "absent with none");
 

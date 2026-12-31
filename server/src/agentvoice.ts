@@ -43,7 +43,7 @@
 //   per piece of work that changes in place, with the helpers working on it listed under it.
 //     line: 1 to 200 characters. helpers: 0 to 60 of { id, name, line, state, taskId?, url?, number?, paused? }: id 1 to 64
 //     of [A-Za-z0-9_.-], unique in the message; name 1 to 60 characters; line 0 to 120; state running,
-//     waiting, done, failed or stopped; taskId a task in that chat; url an https address of at most 2000
+//     waiting, done, failed or stopped; taskId a task in that chat; url an https address (of this server's list, else left out: resultaddresses.ts) of at most 2000
 //     characters, what the helper produced (the web app links the row to it). planId: a plan with tasks
 //     in that chat. Whitespace runs become one space and ends are trimmed; anything else is 400, nothing
 //     is cut. Other fields on a helper are dropped. waiting: true while the agent waits for a person, which
@@ -97,6 +97,7 @@
 // The server reads requests and nothing more: what a stop or a background means for the helper is the
 // service's to do. Storage: two tables of its own, agent_status (who posted each status message) and
 // agent_status_requests (the people's requests, by message and helper id).
+import { addressRefusal, resultAddresses } from "./resultaddresses.ts";
 import { parseSteps, type RowStep, sentSteps, withStepClocks } from "./rowsteps.ts";
 import type { Hono } from "hono";
 import type { App } from "./app.ts";
@@ -148,6 +149,8 @@ export interface Helper {
   line: string;
   state: HelperState;
   taskId?: string;
+  /** The task whose results belong here, for a row without a task of its own: its clock and its name's link stay the row's. */
+  resultsOf?: string;
   url?: string;
   /** The helper it's a line under, one of the same message. */
   under?: string;
@@ -214,9 +217,16 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
       if (typeof h.taskId !== "string" || !h.taskId) return { error: `${at}'s taskId is a task's id` };
       helper.taskId = h.taskId;
     }
+    if (h.resultsOf !== undefined && h.resultsOf !== null) {
+      if (typeof h.resultsOf !== "string" || !h.resultsOf || helper.taskId) return { error: `${at}'s resultsOf is a task's id, for one without taskId` };
+      helper.resultsOf = h.resultsOf;
+    }
     if (h.url !== undefined && h.url !== null) {
       if (!httpsUrl(h.url)) return { error: `${at}'s url is an https address` };
-      helper.url = h.url;
+      // the rest of the message still says how the work goes, so only the address is left out
+      const why = addressRefusal(h.url);
+      if (why) console.error(`status message: a step's "Open" is left out: ${why}`);
+      else helper.url = h.url;
     }
     if (h.under !== undefined && h.under !== null) helper.under = h.under;
     if (h.number !== undefined && h.number !== null) {
@@ -306,15 +316,8 @@ function requestsOf(db: DB, mid: string): Map<string, HelperRequest> {
 /** The status body routes answer with, from the message as stored. */
 function statusBody(app: App, mid: string): { messageId: string; line: string; done: boolean; helpers: Helper[]; stop?: object } {
   const m = app.svc.message(mid)!;
-  const helpers: Helper[] = (m.meta.helpers ?? []).map((h: Helper) => {
-    const out: Helper = { id: h.id, name: h.name, line: h.line, state: h.state };
-    if (h.taskId) out.taskId = h.taskId;
-    if (h.url) out.url = h.url;
-    if (h.under) out.under = h.under;
-    if (h.steps) out.steps = sentSteps(h.steps);
-    if (h.request) out.request = h.request;
-    return out;
-  });
+  // every field as it was sent, so that none can be forgotten here; only the clocks are the server's own
+  const helpers = ((m.meta.helpers ?? []) as (Helper & { clock?: unknown })[]).map(({ clock: _c, steps, ...h }): Helper => ({ ...h, ...(steps ? { steps: sentSteps(steps) as RowStep[] } : {}) }));
   return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers, ...(m.meta.stop || m.meta.stopUnread ? { stop: m.meta.stop ?? m.meta.stopUnread } : {}) };
 }
 
@@ -537,7 +540,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: agentVoice(), neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, takesAgain: true, takesAgainSame: true, tookAtOnce: true, groupNumbers: true, questionDecided: true, questionAbout: true, rowResults: true, resultNewestFile: true, taskNumbers: true, resultLinks: resultAddresses() !== null, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: agentVoice(), neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -550,6 +553,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   const checkTasks = (chatId: string, helpers: Helper[]) => {
     for (const h of helpers) {
       if (h.taskId && svc.task(h.taskId)?.chatId !== chatId) throw new Refusal(400, `helper ${h.id}'s taskId isn't a task in this chat`);
+      if (h.resultsOf && svc.task(h.resultsOf)?.chatId !== chatId) throw new Refusal(400, `helper ${h.id}'s resultsOf isn't a task in this chat`);
     }
   };
   const ownStatus = (c: any) => {

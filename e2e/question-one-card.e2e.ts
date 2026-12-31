@@ -28,7 +28,8 @@ const shot = async (name: string) => {
 };
 const say = (chat: string, body: string, question?: unknown) => h.app.svc.insertMessage({ chatId: chat, authorType: "agent", authorId: designer, kind: "text", body, meta: question ? { question } : {} });
 /** What the person's own message with their answer says. */
-const mine = (q: string) => inner(`.m.me [data-answers="${q}"]`).catch(() => "");
+/** The person's own message, without the small line above it. */
+const mine = (q: string) => page.$eval(`.m.me [data-answers="${q}"]`, (e) => { const c = e.cloneNode(true) as HTMLElement; c.querySelector(".answers-what")?.remove(); return c.textContent ?? ""; }).then(flat).catch(() => "");
 const gone = async (card: string) => (await page.$(card)) === null || (await page.$$(`${card} button[data-choice], ${card} textarea`)).length === 0;
 /** What no question's window or card may say. */
 const NOT_A_TASK = /Task list|Progress|Model use|Cancel task|Choose this|Assignee|Show the task|\bTask\b|Open the card|Open tasks|Archive/;
@@ -49,19 +50,24 @@ const YES_NO = [
   { value: "yes", label: "Yes, start" },
   { value: "no", label: "No" },
 ];
+/** Words for a card in a chat are written in its message field (web/src/ui/writeto.tsx). */
+const write = async (button: string, line: string, words: string) => {
+  await page.click(button);
+  await waitFor(async () => (await inner(".write-to-what")) === line, line, 5_000, 50);
+  await page.type('.composer textarea', words);
+  await page.click('.composer [aria-label="Send"]');
+};
 const click = (value: string) => (card: string) => page.click(`${card} button[data-choice="${value}"]`);
 const KINDS: Kind[] = [
   { name: "a no", title: "Should I start a new design?", ask: { choices: YES_NO }, answer: click("no"), line: "No", short: new RegExp(`^No\\. ${WHO}$`), closes: "cancelled" },
   {
     name: "an approval with a change",
     title: "Is the brief of Week plan right?",
-    ask: { body: "It has five screens.", choices: [{ value: "approve", label: "Approve the brief" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, link: { label: "Look at the brief", url: "https://example.com/acme/brief" } },
+    ask: { about: "the brief", body: "It has five screens.", choices: [{ value: "approve", label: "Approve the brief" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, link: { label: "Look at the brief", url: "https://example.com/acme/brief" } },
     answer: async (card) => {
-      assert.deepEqual(await page.$$eval(`${card} button[data-choice]`, (l) => l.map((b) => (b as HTMLElement).innerText.trim())), ["Approve the brief"], "the change has its field, no button");
-      assert.equal(await page.$$(`${card} textarea`).then((l) => l.length), 1, "one text field");
-      assert.equal(await inner(`${card} form label`), "Ask for a change");
-      await page.type(`${card} textarea`, "Make the headline shorter.");
-      await page.click(`${card} form button`);
+      assert.deepEqual(await page.$$eval(`${card} button[data-choice]`, (l) => l.map((b) => (b as HTMLElement).innerText.trim())), ["Approve the brief"], "the change is none of them");
+      assert.equal(await page.$$(`${card} textarea`).then((l) => l.length), 0, "no text field on the card");
+      await write(`${card} [data-write="change"]`, "Changing: the brief", "Make the headline shorter.");
     },
     line: "Make the headline shorter.",
     short: new RegExp(`^Ask for a change\\. ${WHO} "Make the headline shorter\\."$`),
@@ -110,11 +116,10 @@ const KINDS: Kind[] = [
   {
     name: "own words",
     title: "When should the plan change?",
-    ask: { choices: YES_NO, ownAnswer: true },
+    ask: { about: "the time of the change", choices: YES_NO, ownAnswer: true },
     answer: async (card) => {
-      assert.equal(await inner(`${card} form label`), "Or say it in your own words");
-      await page.type(`${card} textarea`, "Only on Mondays.");
-      await page.click(`${card} form button`);
+      assert.equal(await inner(`${card} [data-write="own"]`), "Or say it in your own words");
+      await write(`${card} [data-write="own"]`, "Answering: the time of the change", "Only on Mondays.");
     },
     line: "Only on Mondays.",
     short: /^Person A answered in their own words: "Only on Mondays\.", today at \d{1,2}:\d\d(\s[AP]M)?\.$/,
@@ -339,21 +344,20 @@ test("a choice that waits for words: a second click gives the field back; chosen
   say(chat, `A question for you: ${title}`, { taskId: task, commentId: q, title });
   await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
   const card = `[data-open-question="${q}"]`;
-  const label = () => inner(`${card} form label`);
-  await page.waitForSelector(`${card} form`, { timeout: 15_000 });
-  assert.equal(await label(), "Or say it in your own words");
+  const line = () => inner(".write-to-what");
+  await page.waitForSelector(`${card} [data-write="own"]`, { timeout: 15_000 });
+  await page.click(`${card} [data-write="own"]`);
+  await waitFor(async () => /^Answering: /.test(await line()), "the message field answers in own words", 5_000, 50);
   await page.click(`${card} button[data-choice="new"]`);
-  await waitFor(async () => (await label()) === "Start a new one", "the field is the choice's", 5_000, 50);
-  assert.equal(await page.$eval(`${card} button[data-choice="new"]`, (b) => b.getAttribute("aria-pressed")), "true");
-  await page.click(`${card} button[data-choice="new"]`);
-  await waitFor(async () => (await label()) === "Or say it in your own words", "the field is the person's own again", 5_000, 50);
-  assert.equal(await page.$eval(`${card} button[data-choice="new"]`, (b) => b.getAttribute("aria-pressed")), "false");
+  await waitFor(async () => /^Changing: /.test(await line()), "the message field is the choice's", 5_000, 50);
+  await page.click(".write-to button");
 
   // answered elsewhere with the choice alone: it waits for the words
   assert.equal((await owner.post(`/api/tasks/${task}/comments/${q}/answer`, { choice: "new" })).status, 201);
-  await page.waitForSelector(`[data-note-for="${q}"] textarea`, { timeout: 10_000 });
-  await page.type(`[data-note-for="${q}"] textarea`, "Week plan");
-  await page.click(`[data-note-for="${q}"] button`);
+  await page.waitForSelector(`[data-note-for="${q}"] [data-write]`, { timeout: 10_000 });
+  await page.click(`[data-note-for="${q}"] [data-write]`);
+  await page.type(".composer textarea", "Week plan");
+  await page.click('.composer [aria-label="Send"]');
   await waitFor(async () => (await page.$$eval(".m.me [data-answers]", (l) => l.map((e) => (e as HTMLElement).innerText.trim()).join("|"))) === "Start a new one|Week plan", "the choice, then the words", 10_000, 100);
 });
 

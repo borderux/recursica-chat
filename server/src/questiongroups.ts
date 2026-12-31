@@ -14,15 +14,18 @@
 // - `groupsButton`, 1 to MAX_GROUPS_BUTTON characters, such as "Edit layout": the groups are in a window behind that
 //   button, and the question keeps its own choices beside it, 1 to 6. `recommended` is then what's in use now.
 //   The window's answer has the choice "groups", a value no choice of such a question may use.
-// - The answer: { choice, groups: { <id>: { values, text?, files? } } }. A group left out is one with nothing
+// - The answer: { choice, groups: { <id>: { values, text?, files?, number? } } }. A group left out is one with nothing
 //   chosen. Stored and given with every group, the values in the order they were sent, and `said`: the answer in
 //   one line. From a window, the line names only what changed.
-// - GET /api/service/features: questionGroups, groupsWindow and neededGroups, always true.
+// - A group with `number`, { min, max, start, after? }, asks for a whole number, 0 to MAX_NUMBER: `start` stands in its
+//   field, `after` is small behind it ("minutes"). It has no choices, many or own. Its answer: { values: [], number }.
+//   Without `need`, an empty field says "Enter a number from 0 to 60".
+// - GET /api/service/features: questionGroups, groupsWindow, neededGroups and groupNumbers, always true.
 import { answerFileIds } from "./designfiles.ts";
 import type { DB } from "./db.ts";
 import { CommentRefusal, type Choice } from "./taskcomments.ts";
 
-export const MAX_GROUPS = 4;
+export const MAX_GROUPS = 5;
 export const MAX_GROUP_CHOICES = 12;
 export const MAX_GROUP_LABEL = 80;
 export const MAX_GROUPS_BUTTON = 40;
@@ -38,15 +41,26 @@ export interface GroupChoice {
   file?: true;
   note?: true;
 }
+/** A whole number, from the smallest to the largest, with what stands in the field at the start and small words behind it. */
+export interface GroupNumber {
+  min: number;
+  max: number;
+  start: number;
+  after?: string;
+}
+export const MAX_NUMBER = 1_000_000;
+export const MAX_NUMBER_AFTER = 120;
 export interface QuestionGroup {
   id: string;
   label: string;
+  /** Not in a group with a number. */
   choices: GroupChoice[];
+  number?: GroupNumber;
   many?: true;
   own?: true;
   need?: string;
 }
-export type GroupAnswers = Record<string, { values: string[]; text?: string; files?: string[] }>;
+export type GroupAnswers = Record<string, { values: string[]; text?: string; files?: string[]; number?: number }>;
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const refuse = (why: string): never => {
@@ -69,10 +83,33 @@ function only(v: unknown, what: string, keys: readonly string[]): Record<string,
   return v as Record<string, unknown>;
 }
 
+const whole = (v: unknown, what: string, min = 0, max = MAX_NUMBER): number => {
+  if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) refuse(`${what} must be a whole number from ${min} to ${max}`);
+  return v as number;
+};
+/** A number's limits, and its words behind the field, from a request. Throws a 400. */
+export function numberLimits(v: { min?: unknown; max?: unknown; after?: unknown }, what: string): { min: number; max: number; after?: string } {
+  const min = whole(v.min, `${what}'s min`);
+  return { min, max: whole(v.max, `${what}'s max`, min), ...(absent(v.after) ? {} : { after: oneLine(v.after, `${what}'s after`, MAX_NUMBER_AFTER) }) };
+}
+export const numberIn = (v: unknown, l: { min: number; max: number }, what: string): number => whole(v, what, l.min, l.max);
+/** A number with its unit, the words behind the field up to the first full stop when they're short: "3 minutes". */
+export const numberSaid = (n: number, after?: string): string => {
+  const unit = (after ?? "").split(/[.,;:(]/)[0].trim();
+  return unit && unit.length <= 20 ? `${n} ${unit}` : String(n);
+};
+
 function parseGroup(raw: unknown, n: number): QuestionGroup {
   const what = `group ${n}`;
-  const g = only(raw, what, ["id", "label", "choices", "many", "own", "need"]);
+  const g = only(raw, what, ["id", "label", "choices", "many", "own", "need", "number"]);
   if (typeof g.id !== "string" || !NAME.test(g.id)) refuse(`${what}'s id must be 1 to 40 of a-z, 0-9 and "-", starting with a letter or digit`);
+  if (!absent(g.number)) {
+    if (!absent(g.choices) || !absent(g.many) || !absent(g.own)) refuse(`${what} asks for a number, so it has no choices, many or own`);
+    const v = only(g.number, `${what}'s number`, ["min", "max", "start", "after"]);
+    const { min, max, after } = numberLimits(v, `${what}'s number`);
+    const number = { min, max, start: numberIn(v.start, { min, max }, `${what}'s number's start`), ...(after ? { after } : {}) };
+    return { id: g.id as string, label: oneLine(g.label, `${what}'s label`, MAX_GROUP_LABEL), choices: [], number, ...(absent(g.need) ? {} : { need: oneLine(g.need, `${what}'s need`, MAX_GROUP_LABEL) }) };
+  }
   const many = flag(g.many, `${what}'s many`);
   const own = flag(g.own, `${what}'s own`);
   const list = absent(g.choices) ? [] : g.choices;
@@ -134,7 +171,13 @@ export function groupAnswers(db: DB, taskId: string, userId: string, groups: rea
   const all = only(raw ?? {}, "groups", groups.map((g) => g.id));
   return Object.fromEntries(
     groups.map((g) => {
-      const a = only(all[g.id] ?? {}, `"${g.label}"`, ["values", "text", "files"]);
+      const a = only(all[g.id] ?? {}, `"${g.label}"`, ["values", "text", "files", "number"]);
+      if (g.number) {
+        if ((Array.isArray(a.values) ? a.values.length : !absent(a.values)) || !absent(a.text) || !absent(a.files)) refuse(`"${g.label}" takes a number only`);
+        if (!Number.isInteger(a.number) || (a.number as number) < g.number.min || (a.number as number) > g.number.max) refuse(g.need ?? `Enter a number from ${g.number.min} to ${g.number.max}`);
+        return [g.id, { values: [], number: a.number as number }];
+      }
+      if (!absent(a.number)) refuse(`"${g.label}" takes no number`);
       const sent = absent(a.values) ? [] : a.values;
       if (!Array.isArray(sent) || !sent.every((v) => g.choices.some((c) => c.value === v)) || new Set(sent).size !== sent.length) refuse(`"${g.label}": values must be a list of its choices, each once`);
       const chosen = g.choices.filter((c) => (sent as unknown[]).includes(c.value));
@@ -156,7 +199,7 @@ export function groupAnswers(db: DB, taskId: string, userId: string, groups: rea
 }
 
 const start = (g: QuestionGroup) => g.choices.filter((c) => c.recommended).map((c) => c.value);
-const changed = (g: QuestionGroup, a: { values: string[]; text?: string }) => !!a.text || a.values.join("\n") !== start(g).join("\n");
+const changed = (g: QuestionGroup, a: { values: string[]; text?: string; number?: number }) => (g.number && a.number !== g.number.start) || !!a.text || a.values.join("\n") !== start(g).join("\n");
 
 /** Whether a window's answer is other than what's in use now. */
 export const changesSomething = (groups: readonly QuestionGroup[], all: GroupAnswers): boolean => groups.some((g) => changed(g, all[g.id]));
@@ -169,6 +212,7 @@ export function groupsSaid(groups: readonly QuestionGroup[], all: GroupAnswers, 
       const a = all[g.id];
       const note = g.choices.find((c) => c.note && a.values.includes(c.value));
       const words = a.values.map((v) => g.choices.find((c) => c.value === v)!.label + (note?.value === v ? ` (${a.text})` : ""));
+      if (g.number) words.push(numberSaid(a.number!, g.number.after));
       if (a.text && !note) words.push(a.text);
       // a group for the person's own words that they left empty says nothing
       return words.length || g.choices.length ? [`${g.label.replace(/[?:.\s]+$/, "")}: ${words.join(", ") || "none"}`] : [];

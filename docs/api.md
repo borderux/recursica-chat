@@ -265,7 +265,7 @@ A service reads the comments on any task in the chats its agents are in, `GET /a
 
 **Work roles.** In the same places, a person's `author` and a question's `answer.by` carry `workRoles`, the [work roles](#work-roles) the person holds now, when they hold any. The field is absent for a person with none, while the feature is off, and on an agent. People's routes and sockets never carry it on an author.
 
-A request to an agent a service drives carries them too. When a person @mentions the agent or sends it a direct message, the request's `from` is `{ type: "user", handle, workRoles }`, on the socket's `service_request` event and in `GET /api/service/requests` and `GET /api/service/requests/:id`. `workRoles` are the roles the person holds when the service reads the request, so a service can check who asked before it acts. The field is absent for a person with none, while the feature is off, and on a request from an agent or a trigger.
+A request to an agent a service drives carries them too. When a person @mentions the agent or sends it a direct message, the request's `from` is `{ type: "user", id, handle, workRoles }`, on the socket's `service_request` event and in `GET /api/service/requests` and `GET /api/service/requests/:id`. `workRoles` are the roles the person holds when the service reads the request, so a service can check who asked before it acts. The field is absent for a person with none, while the feature is off, and on a request from an agent or a trigger.
 
 Agents read and leave comments with two core tools, `task_comments { task_id }` and `task_comment { task_id, body }`, only for a task in a chat the agent is in (see [Agents](agents.md#tools-every-agent-has)). An agent's comment has the same limits and sends the same events.
 
@@ -336,8 +336,10 @@ The server keeps them in three nullable columns of `task_comments`: `choices` (t
   Beside `choice`, `text` or `files`, an answer may take `trains: true | false`: whether the person's answer may train the agent, from the question's [training choice](#questions-on-a-task) checkbox. The server keeps it in one more nullable column, `trains`. The question's `answer` then carries `trains` in every route and event, for people and services, whatever the setting says later. Without it, the answer has no `trains`.
 - **Closing a question nobody answered** (a service): `POST /api/service/tasks/:id/comments/:cid/close` `{ choice?, leftOpen? }`, for a question an agent it drives asked. `choice` is the choice the agent goes on with; `leftOpen: true` beside it says that this choice leaves the matter open. Closing is never an answer: `answer` stays `null`, no answer comment is written and no person is named. The question then carries `closed: { at, choice?, leftOpen? }` in every route and event. `GET /api/service/features` says `questionClosing: true`.
 - **A question with a time limit** (a service): `takes: { choice | choices, inMs }` with the question. After `inMs` (5 seconds to 24 hours) the agent goes on with that choice, with several of a question that takes more than one, or, with neither, with what it recommends. The card counts down to the server's moment: `takes: { choice?, choices?, at }`. Never on an approval.
-  - `POST /api/tasks/:id/comments/:cid/begin` (a person): the web app sends it at the first click or letter in the card. The question then carries `takes: { begun: { at } }` and waits like any other.
+  - `POST /api/tasks/:id/comments/:cid/begin` (a person): the web app sends it at the first click or letter in the card. The question then carries `takes: { begun: { at } }`, with its choice, and waits like any other.
+  - `features.takesAgain: true`: the web app sends `/begin` again while the person goes on, with `{ picked: { choices } | { groups } }` once what is picked there would be a whole answer without words or files. After 5 minutes with no click and no letter the countdown starts again: `takes: { choice?, choices?, at, again: true, chosen? }`, for the question's own `inMs` from then (`features.takesAgainSame: true`), with a `task_comment`. `chosen`, `{ choice }`, `{ choices }` or `{ groups }`, is what somebody picked and didn't send; it passed the checks of an answer, and it isn't there when two people picked different things or the service asked with `takes: { ..., strict: true }`. The next click stops it again. A question opened with `/change` doesn't count again. `took` takes `{ groups }` too, in choices alone.
   - The agent takes it with `/close` `{ took: { choice? | choices?, text, final? } }`. `text` (at most 500 characters) is the agent's own message under the question. 409 with `begun: true` once somebody has begun, 409 with `early: true` and `at` before the moment. `closed` then carries `choice` or `choices`, `text` and `final`.
+  - **Taken at once** (`features.tookAtOnce: true`): `took: { choice | choices | groups, text }` on `POST /api/service/tasks/:id/comments`, in place of `takes`. The question is closed from the start: the task doesn't wait, nobody is told, and the card is the agent's message with "Change". Not with an approval, `takes` or a `series`: 400.
   - `POST /api/tasks/:id/comments/:cid/change` (a person): opens it again on the same comment, with `takes: { begun, reopened: true }`, unless `final`. It holds no task, since the agent works on meanwhile, and the answer comes like any other. `GET /api/service/features` says `questionTakes: true`.
   - 200 with `{ comment }`, the question. Closing it again is 200 too, and the first closing stays.
   - 409 with `answered: true` beside `error`: a person answered first, and their answer counts. Whichever comes first counts, never both.
@@ -415,13 +417,22 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 
 `features.questionGroups: true`. On `POST /api/service/tasks/:id/comments`, beside `choices` with one entry, the button that sends everything, such as `{ value: "start", label: "Start" }`:
 
-- `groups`: 1 to 4 of `{ id, label, choices, many?, own?, need? }`, with 0 to 12 choices `{ value, label, description?, recommended?, file?, note? }` each. `many: true` takes any number of them (checkboxes), else exactly one (round buttons). What's `recommended` is ticked at first, at most one without `many`. `file` asks for files, `note` for a line of text. `own: true` takes the person's own words, in place of a choice where one is taken; a group without choices needs it, and it can't stand beside a `note`.
+- `groups`: 1 to 5 of `{ id, label, choices, many?, own?, need? }`, with 0 to 12 choices `{ value, label, description?, recommended?, file?, note? }` each. `many: true` takes any number of them (checkboxes), else exactly one (round buttons). What's `recommended` is ticked at first, at most one without `many`. `file` asks for files, `note` for a line of text. `own: true` takes the person's own words, in place of a choice where one is taken; a group without choices needs it, and it can't stand beside a `note`.
 - `need` (`features.neededGroups: true`), 1 to 80 characters, such as `"Choose a theme"`: the group needs an answer, also with `many`, and that is what the card, and a 400, say without one.
+- **A number** (`features.groupNumbers: true`): a group with `number: { min, max, start, after? }` and no `choices`, `many` or `own` asks for a whole number, within 0 to 1,000,000. `start` stands in its field, and `after`, up to 120 characters such as `"minutes"`, is small behind it. Nothing but digits up to `max` can be typed or pasted. Without `need`, an empty field says "Enter a number from 0 to 60". Its answer is `{ values: [], number }`.
 - The button can always be pressed. Before every group has what it needs, the card says at each what's missing and goes to the first.
 - `POST /api/tasks/:id/comments/:cid/answer` `{ choice, groups: { <group id>: { values, text?, files? } } }`. The question's `answer` then has `groups`, with every group in it and the values in the order they were sent (`[]` is an answer), and `said`, all of it in one line, which is also the person's message in the chat.
 - No `pick`, no menus and no `ownAnswer` beside them.
 - **In a window** (`features.groupsWindow: true`): `groupsButton: "Edit layout"` puts the groups behind a button of that name, and the question keeps its own 1 to 6 choices. `recommended` is then what's in use now. "Apply changes" answers with the choice `groups`, and `said` names only what changed; with nothing changed it's 400. "Cancel" changes nothing.
 - **A picture that follows each click** (`features.groupsPreview: true`): `groupsPreview: true` beside `groupsButton`, for a question in a window. As the window opens, and after each click, the service gets `{ type: "groups_preview", previewId, chatId, taskId, commentId, groups }` on its socket, `groups` as in an answer, and sends the picture as the body of `POST /api/service/previews/:previewId`, a PNG or JPEG of at most 2 MB, within 5 seconds: 200, or 404 once nobody waits, such as after the person's next click. Nothing is stored, and it's no answer. The person's message after "Apply changes" has each change on its own line.
+
+### Numbers a person may change while the agent works
+
+`features.taskNumbers: true`. Such as how many minutes an agent waits for an answer. They belong to the task's plan group in its chat, so every task of the group has the same; a task in no group has its own. A task's window shows them, each with its field.
+
+- `PUT /api/service/tasks/:id/numbers/:key` `{ label, min, max, after?, value, by?, workRoles? }`, for a task of an agent the service drives: 200 with `{ number }`. Sent again, it changes the words and the limits, and the value only while no person chose one. `by` is the id of the person in the chat who chose the value, such as in the answer to a card: it then counts as theirs. `workRoles`, sent each time, are the roles that may change it, by a question's rule; without them it's whoever may answer questions. 403 for a `by` who may not. 400 for limits a person's value doesn't fit, and for more than 8 numbers; 403 for a number another service made.
+- `GET /api/service/tasks/:id/numbers`, for a service with an agent in the chat: `{ numbers: [{ key, label, min, max, after?, value, by? }] }`. A change wakes nobody, so the agent reads it each time it needs it.
+- `GET /api/tasks/:id/numbers` and `PUT /api/tasks/:id/numbers/:key` `{ value }`, for everybody who sees the task; 403 for changing it without one of its roles, and the web app then shows the number without a field. A change sends `plan_group`, or `task` for a task in no group.
 
 ### Several pictures on one card
 
@@ -433,11 +444,12 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 
 ### What a task made
 
-`features.taskResults: true`. `PUT /api/service/tasks/:id/results` `{ results: [{ name, url?, file?, newest?, picture? }] }`, for a task of an agent the service drives, while it's worked on and after: 200 `{ task }`. The whole list each time, 0 to 40; the same list again changes nothing.
+`features.taskResults: true`. `PUT /api/service/tasks/:id/results` `{ results: [{ name, url?, file?, newest?, newestFile?, picture? }] }`, for a task of an agent the service drives, while it's worked on and after: 200 `{ task }`. The whole list each time, 0 to 40; the same list again changes nothing.
 
-- `name` is one line of 1 to 60 characters. One of `url`, an `https:` address of the exact version, and `file`, the id of a file on the task, or neither when there's only a `picture` (`features.pictureResults: true`). `newest` is an `https:` address of a newer version. `picture` is a PNG or JPEG on the task.
+- Addresses only from this server's list, `CIRCLECHAT_RESULT_ADDRESSES`: any other is 400 and named in `error`, and so is every address while there's no list (`features.resultLinks: false`). A step's `url` in a status message that isn't on the list is left out, and the message stays.
+- `name` is one line of 1 to 60 characters. One of `url`, an `https:` address of the exact version, and `file`, the id of a file on the task, or neither when there's only a `picture` (`features.pictureResults: true`). `newest` is an `https:` address of a newer version; `newestFile`, not together with it, is the same as the id of a file on the task (`features.resultNewestFile: true`), and only that link goes when the file does. `picture` is a PNG or JPEG on the task.
 - The task has `results` in every route and event, and no such field without any. A picture that is gone is left out, and a result whose file is gone too.
-- The web app shows them at the top of the task's window. In the agent's status message a finished step has a small "Open" for the one thing its task made, or the names of several; without results it opens the row's `url`. A finished page, a row with `under`, opens its `url`, else its task's `url`, else its `picture`, large, and never a `file`. The list may be sent again later, such as with the page's address in place of its picture.
+- The web app shows them at the top of the task's window. In the agent's status message a finished step has a small "Open" for the one thing its task made ("Open the wireframe" for a result named "Wireframe", in any version, that is only a picture), or the names of several; without results it opens the row's `url`. Of a thing in several versions, it's always the newest: the one without `newest` or `newestFile`. A finished page, a row with `under`, opens its `url`, else its task's `url`, else its `picture`, large, and never a `file`. The list may be sent again later, such as with the page's address in place of its picture.
 
 ### A card that stays while a change is made
 
@@ -454,6 +466,29 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 `features.pageList: true`. A question may take `pages: [{ id, name, level, dialog?, mark?, note?, can? }]`, 1 to 60 in the order to show. `level` is 1 to 3: a page stands below the one it opens from, so the first is 1 and none is more than one deeper than the one before it. The web app numbers them 1, 1.1 and 1.1.1 and counts them, both without dialogs and removed ones. `mark` is `new` or `removed`; a removed page is crossed out. `note` is up to 80 characters beside the name.
 
 `features.pageListEdit: true`. With `pagesEdit: true`, on a question without `asMessage`, a person who may answer changes the list on the card. `can` says which of `remove`, `dialog` and `page` a page offers; a removed page can be put back. Each press sends the service `{ type: "pages_change", changeId, chatId, taskId, commentId, by, change }`, `change` one of `{ do: "remove" | "back" | "dialog" | "page", page, sure? }` and `{ do: "add", name, from?, sure? }`. The service answers `POST /api/service/page-changes/:changeId` within 5 seconds with the whole new list, `{ pages, picture? }`, where `picture` is `{ file, alt }`, a PNG or JPEG on the task that takes the place of the card's own when what it shows changed too, with `{ refused }`, one sentence, or with `{ confirm, button }`: a sentence and the button that sends the same change again with `sure: true`. An answer up to a minute late still counts, unless a newer change came. It's no answer to the question, which stays open.
+
+### What the agent decided by itself
+
+`features.questionDecided: true`. A question may take `decided: [{ id, group, label, value, question?, ask? }]`, 1 to 40 in the order to show. The web app lists them on the card, those of one `group`, such as a page, under its name; more than 8 are folded. Not together with `asMessage`, `groups` or `pick`.
+
+- `question: { taskId, id }` is the question the agent took by itself. "Change" asks it again and goes to it, and its answer comes on that question. One that can't be asked again (gone, taken for good, answered by a person, in another chat) is left out of the line when the card is read. Only people who may answer it have the button, and the server checks it.
+- `ask: true`: "Change" goes to the chat's message field (in a task's window, it opens a field), and the person's words answer the card: `POST /api/tasks/:id/comments/:cid/answer` `{ choice: "change", text, decided: "<id>" }`. The question's `answer` then has `decided`, `text` and `said`, the line's label with the words. The card needs a choice `change` with `note: true`. No comment of its own follows.
+- A line with neither has no button.
+
+### Words written in the chat's message field
+
+In a chat, a card has no text field of its own. "Change", a choice with `note: true` and an answer in own words go to the message field at the bottom, with a small line above it, such as "Changing: the brief", and an x. Lists, number fields and short fields of a form stay on the card.
+
+- `features.questionAbout: true`. A question may take `about`, the thing in 1 to 60 characters, such as "the brief". Without it the line has the question's title.
+- What the person sends is the question's answer, as from a field on the card. Their message has `meta.answers` `{ taskId, commentId, asked }`, with the line in `asked`. No request is made for it.
+- Typing stops the question's countdown, as a click does.
+- A question that is answered or closed meanwhile takes no answer. The words stay in the field, and the field says so. Sent again, they are an ordinary message: `POST /api/chats/:id/messages` `{ body, about: { taskId, commentId, decided? } }`. The message has `meta.about` `{ taskId, commentId, line }`, and the agent's request has the same `about`.
+
+### A step's own window
+
+A click on a step's name in a status message opens a window with that name, and the rows `under` it as a list, each with its sign and its time. A row without `taskId` has its own clock, which runs while its `state` is `running`.
+
+- `features.rowResults: true`. A row without `taskId` may take `resultsOf`, the id of a task in the chat whose results belong to it.
 
 ### Answers in the chat
 

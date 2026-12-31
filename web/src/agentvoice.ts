@@ -27,6 +27,8 @@ export interface StatusHelper {
   line: string;
   state: HelperState;
   taskId?: string;
+  /** The task whose results belong here, for a row without a taskId. */
+  resultsOf?: string;
   url?: string;
   /** The row it's a line under. */
   under?: string;

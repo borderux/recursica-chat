@@ -264,7 +264,7 @@ test("drafts: an old one is dropped, and no storage (private mode, full) never b
 
 test("the composer and the starter dialog keep drafts; a failed send keeps the text, a good one clears it once", () => {
   const chats = src("screens/Chats.tsx");
-  assert.match(chats, /const \[text, setText\] = useDraft\(draftKey\(me\.id, chat\.id\), ""\)/);
+  assert.match(chats, /const \[text, setText\] = useDraft\(to \? `[^`]*:to:\$\{to\.key\}` : draftKey\(me\.id, chat\.id\), ""\)/);
   assert.match(chats, /useDraft<Record<string, string>>\(draftKey\(me\.id, chatId, `starter:\$\{starter\}`\), \{\}\)/);
   assert.match(chats, /useDraft\(draftKey\(me\.id, chatId, "starter"\), ""\)/);
   // the composer clears only after the post succeeded; a failure lands in catch and keeps the text
@@ -272,5 +272,5 @@ test("the composer and the starter dialog keep drafts; a failed send keeps the t
   const body = send.slice(0, send.indexOf("  const onKey"));
   assert.ok(body.indexOf('setText("")') > body.indexOf("await api.post"), "cleared after the post");
   assert.ok(body.indexOf('setText("")') < body.indexOf("catch (e)"), "not cleared on a failure");
-  assert.match(body, /if \(\(!body && !files\.length\) \|\| sending\) return;/, "one send at a time");
+  assert.match(body, /if \(\(!body && \(to \|\| !files\.length\)\) \|\| sending\) return;/, "one send at a time");
 });

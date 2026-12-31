@@ -42,6 +42,7 @@ import { registerUndoBring, tookOut } from "./bringagent.ts";
 import { openStatuses } from "./workclock.ts";
 import { registerTaskStatusBy } from "./taskstatusby.ts";
 import { registerTaskComments } from "./taskcomments.ts";
+import { registerTaskNumbers } from "./tasknumbers.ts";
 import { personWorkRoles, registerWorkRoles } from "./workroles.ts";
 import { registerArchiveOnly } from "./archiveonly.ts";
 import { agentVoice, registerAgentVoicePeople } from "./agentvoice.ts";
@@ -51,6 +52,7 @@ import { registerChatStory } from "./chatstory.ts";
 import { appLinksField, registerAppTickets, RATE } from "./apptickets.ts";
 import { personWho, registerAudit } from "./auditlog.ts";
 import { registerModelMetrics } from "./modelmetrics.ts";
+import { messageAbout } from "./aboutline.ts";
 import { deliverWaiting, notInChatMeta } from "./notinchat.ts";
 import { fieldsOff, routeOff } from "./off.ts";
 import type { AgentStatus } from "./bus.ts";
@@ -1554,6 +1556,7 @@ export function buildApi(app: App): Hono<Env> {
   registerUploads(api, app.uploads, { isAdmin, seesChat, inChat });
   registerTaskStatusBy(api, app); // before the PATCH /api/tasks/:id route: records who set a status
   registerTaskComments(api, app, { isAdmin }); // a task's comments (taskcomments.ts)
+  registerTaskNumbers(api, app); // the numbers of a task or its plan group (tasknumbers.ts)
   registerAgentVoicePeople(api, app, { seesChat }); // stop or background a helper on a status message (agentvoice.ts)
   registerUndoBring(api, app, { seesChat }); // take out again an agent that another one brought (bringagent.ts)
   registerMessageButtonPress(api, app, { seesChat }); // press a button under an agent's message (messagebuttons.ts)
@@ -2859,7 +2862,8 @@ export function buildApi(app: App): Hono<Env> {
     const b = await c.req.json();
     const body = String(need(b.body, "message")).slice(0, 20000);
     // who it names that isn't in the chat, for the sender to see and add (notinchat.ts)
-    const m = svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body, meta: notInChatMeta(db, svc, chat, body) });
+    const about = messageAbout(db, chat.id, b.about); // words for a question that was closed meanwhile (aboutline.ts)
+    const m = svc.post({ chatId: chat.id, authorType: "user", authorId: u.id, body, meta: { ...notInChatMeta(db, svc, chat, body), ...(about ? { about } : {}) } });
     svc.markRead(chat.id, u.id);
     return c.json({ message: m });
   });

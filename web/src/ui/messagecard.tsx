@@ -8,6 +8,7 @@ import { useStore } from "../store.tsx";
 import { answerField, turn } from "../answerfield.ts";
 import { choiceText } from "../questionmenus.ts";
 import { mayAnswer } from "../workroles.ts";
+import { useWords } from "./writeto.tsx";
 import { AnswerFieldForm } from "./answerfield.tsx";
 import { AskedBubble } from "./answersinchat.tsx";
 import { useMyRoles } from "./workroles.tsx";
@@ -18,6 +19,8 @@ export function MessageCard({ q, said, onAnswered, reload }: { q: TaskComment; s
   const mine = useMyRoles();
   const [turned, setTurned] = useState("");
   const [busy, setBusy] = useState(false);
+  // its words are written in the chat's message field (writeto.ts)
+  const write = useWords(q, onAnswered, reload);
   const row = useRef<HTMLDivElement>(null);
   const live = !q.answer && !q.closed && mayAnswer(q, mine);
   const field = live && turned ? answerField({ choices: q.choices }, turned) : null;
@@ -42,7 +45,7 @@ export function MessageCard({ q, said, onAnswered, reload }: { q: TaskComment; s
       {live && (
         <div ref={row} className="mb-row" data-message-card={q.id}>
           {q.choices!.map((c) => (
-            <button key={c.value} type="button" className="btn sm" data-choice={c.value} disabled={busy} aria-expanded={c.note ? turned === c.value : undefined} onClick={() => (c.note ? setTurned((now) => turn(now, c.value)) : send(c.value))}>
+            <button key={c.value} type="button" className="btn sm" data-choice={c.value} disabled={busy} aria-expanded={c.note && !write ? turned === c.value : undefined} onClick={() => (c.note && write ? write({ choice: c.value }) : c.note ? setTurned((now) => turn(now, c.value)) : send(c.value))}>
               {choiceText(c)}
             </button>
           ))}
@@ -58,7 +61,7 @@ export function MessageCard({ q, said, onAnswered, reload }: { q: TaskComment; s
             row.current?.querySelector<HTMLElement>(`[data-choice="${turned}"]`)?.focus();
           }}
         >
-          <AnswerFieldForm field={field} turned busy={busy} onSend={(t) => send(field.value, t)} />
+          <AnswerFieldForm question={q.id} field={field} turned busy={busy} onSend={(t) => send(field.value, t)} />
         </div>
       )}
     </>

@@ -6,10 +6,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
-import { canSend, choose, firstMissing, GROUPS, groupsBody, needs, startOf, typed, type Group, type GroupNow, type GroupsNow } from "../questiongroups.ts";
+import { canSend, choicesAlone, choose, firstMissing, GROUPS, groupsBody, needs, startOf, typed, type Group, type GroupNow, type GroupsNow } from "../questiongroups.ts";
 import { DESIGN_ACCEPT } from "./files.tsx";
 import { GroupsPreview } from "./groupspreview.tsx";
+import { NumberField } from "./numberfield.tsx";
 import { Icon, Modal } from "./ui.tsx";
+import type { Picked } from "./questiontakes.tsx";
 import "../questionpick.css";
 import "../questiongroups.css";
 
@@ -22,6 +24,8 @@ interface Props {
   busy: boolean;
   /** Sends the answer; true once the server took it. */
   onSend: (a: GroupsAnswer, files: AnswerFile[]) => Promise<boolean>;
+  /** What is picked and not sent yet, when choices alone answer all of it (questiontakes.tsx). */
+  onPicked?: (p: Picked) => void;
 }
 
 /** A field as tall as its words. */
@@ -44,6 +48,7 @@ function OneGroup({ g, now, files, disabled, missing, onChange, onFiles }: { /**
           {missing}
         </p>
       )}
+      {g.number && <NumberField limits={g.number} text={now.text} label={g.label} invalid={!!missing} onText={(text) => onChange({ ...now, text })} />}
       {g.choices.length > 0 && (
         <div className="q-group-list">
           {g.choices.map((c) => {
@@ -152,7 +157,11 @@ function useGroups({ q, busy, onSend }: Props, choice: string, inWindow: boolean
 /** The groups on the card, and their one button. */
 export function QuestionGroups(p: Props) {
   const c = p.q.choices![0];
-  const { form, send, off } = useGroups(p, c.value, false);
+  const { form, now, send, off } = useGroups(p, c.value, false);
+  useEffect(() => {
+    p.onPicked?.(choicesAlone(p.q.groups!, now) ? { groups: groupsBody(p.q.groups!, now, {}) } : undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now]);
   return (
     <>
       {form}

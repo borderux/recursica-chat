@@ -406,3 +406,103 @@ test("a dropdown: picked by the keyboard, a choice that can't be picked says why
   await page.tap(`${rec} .q-pick .btn.primary`);
   await waitFor(async () => /Example study one, 85% reviewed and Example study two, 92% reviewed\. Person B chose this/.test(await record(q)), "changed on a phone", 10_000, 100);
 });
+
+// one place to type in a chat (web/src/ui/writeto.tsx), what the agent decided by itself (ui/decidedlist.tsx) and a step's own window (ui/agentvoice.tsx)
+test("in the chat: Change writes in the message field, for exactly one thing, and nothing written is lost", async () => {
+  const svc = h.app.svc, { designer } = ids;
+  await page.setViewport({ width: 1440, height: 960 });
+  const chat = (await owner.post("/api/chats", { name: "acme words", users: [ids.b], agents: [designer] })).json.chat.id;
+  const task = (title: string, status: string) => {
+    const id = svc.createTask({ chatId: chat, title, assigneeType: "agent", assigneeId: designer, createdBy: designer }).id;
+    svc.updateTask(id, { status: status as any });
+    return id as string;
+  };
+  const flows = task("Map user flows", "working"), done = task("Design the pages", "working");
+  const say = (text: string, taskId: string, commentId: string) => svc.insertMessage({ chatId: chat, authorType: "agent", authorId: designer, kind: "text", body: text, meta: { question: { taskId, commentId } } });
+  const put = (tid: string, body: string, card: object, choices: object[]) => addComment(h.app, tid, { type: "agent", id: designer }, body, Date.now(), choices, undefined, { title: body, ...card }).id;
+  const header = put(flows, "Which header should the app have?", { took: { choice: "logo", text: 'I took "Logo".' } }, [{ value: "logo", label: "Logo" }, { value: "name", label: "Name of the app" }]);
+  say("Which header should the app have?", flows, header);
+  const clock = { worked: 65_000, since: null };
+  svc.insertMessage({
+    chatId: chat, authorType: "agent", authorId: designer, kind: "status" as any, body: "Designing the app",
+    meta: { line: "Designing the app", done: false, clock: { worked: 95_000, since: Date.now() }, helpers: [
+      { id: "plan", name: "Plan the app", line: "", state: "running", taskId: flows, clock },
+      { id: "read", name: "Read the request", line: "", state: "done", under: "plan", clock: { worked: 5_000, since: null } },
+      { id: "flows", name: "Map user flows", line: "", state: "running", under: "plan", taskId: flows, clock },
+      { id: "check", name: "Check against the request", line: "", state: "waiting", under: "plan" },
+      { id: "pages", name: "Design pages", line: "", state: "waiting" },
+    ] },
+  });
+  const q = put(done, "Is this design ready?", { about: "the design", decided: [
+    { id: "header", group: "The whole app", label: "Header", value: "Logo", question: { taskId: flows, id: header } },
+    { id: "font", group: "The whole app", label: "Font of the buttons", value: "Lato", ask: true },
+    { id: "sort", group: "Bookings", label: "Order of the list", value: "Newest first", ask: true },
+  ] }, [{ value: "approve", label: "Approve" }, { value: "change", label: "Ask for a change", note: true }]);
+  say("Is this design ready?", done, q);
+  await page.goto(`${h.url}/chats/${chat}`, { waitUntil: "networkidle0" });
+  const card = `[data-open-question="${q}"]`, field = ".composer textarea";
+  const line = () => page.$eval(".write-to-what", (e) => (e as HTMLElement).innerText).catch(() => "");
+  const typed = () => page.$eval(field, (e) => (e as HTMLTextAreaElement).value);
+  const press = (label: string) => page.click(`${card} button[aria-label="Change: ${label}"]`);
+  await page.waitForSelector(`${card} [data-decided]`, { timeout: 15_000 });
+  await shot("chat-1-list");
+  assert.equal(await page.$$(`${card} textarea`).then((l) => l.length), 0, "no text field on the card");
+  await page.click(field);
+  await page.type(field, "Half a thought");
+  await press("Font of the buttons");
+  await waitFor(async () => (await line()) === "Changing: Font of the buttons", "says what", 5_000, 50);
+  assert.deepEqual([await typed(), await page.evaluate((f) => document.activeElement === document.querySelector(f), field)], ["", true], "a text of its own, and the cursor in it");
+  await page.type(field, "Use a serif");
+  await shot("chat-2-writing");
+  await press("Order of the list");
+  await waitFor(async () => (await line()) === "Changing: Order of the list", "the other line", 5_000, 50);
+  assert.equal(await typed(), "");
+  await page.click(".write-to button");
+  await waitFor(async () => (await line()) === "" && (await typed()) === "Half a thought", "the message is as it was", 5_000, 50);
+  await press("Font of the buttons");
+  await waitFor(async () => (await typed()) === "Use a serif", "and so are the words for the line", 5_000, 50);
+
+  // answered by somebody else meanwhile: said at once, the words stay, and go out as a message with what they were for
+  assert.equal((await owner.post(`/api/tasks/${done}/comments/${q}/answer`, { choice: "change", note: "Make it blue." })).status, 201);
+  await waitFor(async () => /This question is closed/.test(await page.$eval(".write-to", (e) => (e as HTMLElement).innerText)), "said", 10_000, 50);
+  assert.equal(await typed(), "Use a serif");
+  await shot("chat-3-closed");
+  await page.click('.composer [aria-label="Send"]');
+  await waitFor(async () => (await typed()) === "Half a thought", "sent", 10_000, 50);
+  const last = svc.messages(chat).findLast((m: any) => m.meta?.about) as any;
+  assert.deepEqual([last.body, last.meta.about], ["@designer Use a serif", { taskId: done, commentId: q, line: "Changing: Font of the buttons" }]);
+
+  // a new card: a line's words are its answer, in a bubble that says what they were for
+  const again = put(done, "Is this design ready now?", { decided: [{ id: "font", group: "The whole app", label: "Font of the buttons", value: "Lato", ask: true }, { id: "header", group: "The whole app", label: "Header", value: "Logo", question: { taskId: flows, id: header } }] }, [{ value: "approve", label: "Approve" }, { value: "change", label: "Ask for a change", note: true }]);
+  say("Is this design ready now?", done, again);
+  const next = `[data-open-question="${again}"]`;
+  await page.waitForSelector(next, { timeout: 10_000 });
+  // a question it took by itself is asked again, and the reader is taken to it
+  await page.click(`${next} button[aria-label="Change: Header"]`);
+  await page.waitForSelector(`[data-open-question="${header}"].ask-flash`, { timeout: 10_000 });
+  await shot("chat-4-asked-again");
+  await page.click(`${next} button[aria-label="Change: Font of the buttons"]`);
+  await page.type(field, "A serif, please");
+  await page.keyboard.press("Enter");
+  await waitFor(async () => (await page.$$eval(`[data-answers="${again}"]`, (l) => l.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()).join("|"))) === "Changing: Font of the buttons A serif, please", "the bubble", 10_000, 50);
+
+  // a step's window: its own name, whatever runs
+  if (!(await page.$('[data-step-name="plan"]'))) await page.click(".voice-status .voice-fold"); // work that waits is one line
+  await page.waitForSelector('[data-step-name="plan"]', { timeout: 5_000 });
+  await page.click('[data-step-name="plan"]');
+  await waitOpen("the step's window");
+  assert.equal(await page.$eval(`${DIALOG} .modal-h b`, (e) => (e as HTMLElement).innerText), "Plan the app");
+  assert.deepEqual(await page.$$eval(`${DIALOG} [data-step-part]`, (l) => l.map((e) => (e as HTMLElement).dataset.stepPart)), ["read", "flows", "check"]);
+  await shot("chat-5-step");
+  await page.keyboard.press("Escape");
+  await waitClosed("closed");
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  // the page loads anew as a phone's
+  await page.waitForSelector(".voice-status", { timeout: 15_000 });
+  if (!(await page.$('[data-step-name="pages"]'))) await page.click(".voice-status .voice-fold");
+  await page.waitForSelector('[data-step-name="pages"]', { timeout: 5_000 });
+  await page.$eval('[data-step-name="pages"]', (e) => (e.scrollIntoView({ block: "center" }), (e as HTMLElement).click()));
+  await waitOpen("a step without parts has the same window");
+  assert.equal(await page.$eval(`${DIALOG} .modal-h b`, (e) => (e as HTMLElement).innerText), "Design pages");
+  await shot("chat-6-phone");
+});
