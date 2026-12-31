@@ -47,6 +47,8 @@ export interface Kept extends Stays {
   groupsButton?: string;
   /** Its window's picture follows each click (groupspreview.ts). */
   groupsPreview?: true;
+  /** It shows as an ordinary message (questionmessage.ts). */
+  asMessage?: true;
   /** Several pictures (questionpictures.ts). */
   pictures?: LabelledPicture[];
 }

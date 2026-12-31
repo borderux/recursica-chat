@@ -53,6 +53,11 @@ const openCard = async (id: string) => {
   await waitOpen("the task opens");
   await waitFor(async () => taskInUrl() === id, "the task in the address", 5000, 50);
 };
+/** Opens what is folded under Details in the task's window. */
+const openDetails = async () => {
+  await page.waitForSelector(`${DIALOG} [data-task-details]`);
+  await page.$eval(`${DIALOG} [data-task-details]`, (e) => ((e as HTMLDetailsElement).open = true));
+};
 
 before(async () => {
   h = await startApp();
@@ -153,15 +158,17 @@ test("clicking a card opens its task over the board, with the task's fields and 
   await page.click('a[aria-label="Board"]');
   await page.waitForSelector(`[data-task="${ids.draft}"]`);
   await openCard(ids.draft);
+  assert.doesNotMatch(await dialogText(), /Task list|Updated|Speed|Results|No files yet/, "folded under Details, and nothing it doesn't have");
+  await openDetails();
   assert.ok(page.url().includes("/board?task="), "still the board");
   assert.ok(await page.$(`[data-task="${ids.draft}"]`), "the board stays behind it");
   const label = await page.$eval(DIALOG, (e) => document.getElementById(e.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
   assert.equal(label, "Draft the landing page", "labelled by the task's title");
   await waitText(page, /brief\.md/, "the task's file");
   const t = await dialogText();
-  for (const want of [/Step 3 of 8/, /Assignee\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Task list\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
+  for (const want of [/Step 3 of 8/, /\bAgent\s*Designer/, /Chat\s*(PB\s*)?acme launch/, /Task list\s*Launch plan/, /Updated\s*\d+ min ago, today at \d{1,2}:\d\d(\s[AP]M)?/, /Speed\s*Fast/, /Review\s*Quick/, /Cloud since today at \d{1,2}:\d\d(\s[AP]M)?/, /Files/, /Attach/, /Open in chat/])
     assert.match(t, want);
-  assert.doesNotMatch(t, /\bAgent\s*Designer/, "the agent's name stands there once");
+  assert.equal(t.split("Designer").length, 2, "the agent's name stands there once");
   assert.equal(await page.$$eval(".overlay button", (l) => l.filter((b) => /^close$/i.test((b.getAttribute("aria-label") ?? b.textContent ?? "").trim())).length), 1, "one way to close it: the X");
   assert.match(t, /Comments\s*No comments yet\./, "the comments (e2e/task-comments.e2e.ts)");
   assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"]`).then((l) => l.length), 0, "an agent's task: no status menu");
@@ -220,6 +227,7 @@ test("Escape, a click outside and the close button close it, as a step back", as
   await page.keyboard.press(" ");
   await waitOpen("Space on a card");
   // Escape in the settings history closes that alone
+  await openDetails();
   await page.click(`${DIALOG} button[aria-label^="Settings history"]`);
   await page.waitForSelector(".ts-history");
   await page.keyboard.press("Escape");
@@ -314,6 +322,7 @@ test("a task an agent runs: Cancel task only, an Answer box when it needs you, w
   assert.equal(h.app.svc.task(ids.hero).status, "needs_you", "not yet");
   await page.click(`.overlay [role="group"][aria-label="Cancel this task?"] button.danger`);
   await waitFor(() => h.app.svc.task(ids.hero).status === "cancelled", "cancelled", 10_000, 100);
+  await openDetails();
   await waitFor(async () => /Canceled\s*Canceled by Person A, today at /.test(await dialogText()), "who cancelled it", 10_000, 100);
   assert.doesNotMatch(await dialogText(), /Assignee/, "no assignee once finished");
   assert.equal(await page.$$(`.overlay [data-cancel-task]`).then((l) => l.length), 0, "nothing more to cancel");
@@ -491,6 +500,7 @@ test("phone: the task is a full-screen sheet, with no sideways page scroll", asy
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.goto(`${h.url}/board?task=${ids.draft}`, { waitUntil: "networkidle0" });
   await waitOpen("open on a phone");
+  await openDetails();
   await waitFor(async () => /brief\.md/.test(await dialogText()), "loaded", 10_000, 100);
   await new Promise((r) => setTimeout(r, 200));
   const m = await page.evaluate((sel) => {

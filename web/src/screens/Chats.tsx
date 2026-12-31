@@ -676,7 +676,22 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
               {detail}
             </span>
             {d?.kind === "working" && <WorkClock c={d.clock} />}
-            {v === "working" && !small && <span className="go">Watch</span>}
+            {/* other work of the same agent waits for an answer, and this one goes on */}
+            {d?.kind === "working" && waiting.has(a.id) && (
+              <button
+                type="button"
+                className="linkbtn needs-answer"
+                data-now-asks={a.id}
+                onKeyDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toQuestion({ id: waiting.get(a.id)!.taskId, chatId });
+                }}
+              >
+                {waiting.get(a.id)!.says}
+              </button>
+            )}
+            {v === "working" && !small && !waiting.has(a.id) && <span className="go">Watch</span>}
           </span>
         );
       })}

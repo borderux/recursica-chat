@@ -33,8 +33,23 @@ const chosen = (g: Group, now: GroupNow, what: "note" | "file") => g.choices.fin
 export function complete(g: Group, now: GroupNow): boolean {
   if (chosen(g, now, "note") && !now.text.trim()) return false;
   if (chosen(g, now, "file") && !now.files) return false;
+  if (g.need && !now.values.length && !(g.own && now.text.trim())) return false;
   return !!g.many || !g.choices.length || now.values.length === 1 || (!!g.own && !!now.text.trim());
 }
+/** What a group still needs, in one sentence, or "" when it has all of it. */
+export function needs(g: Group, now: GroupNow): string {
+  if (complete(g, now)) return "";
+  const note = chosen(g, now, "note");
+  if (note && !now.text.trim()) return `"${note.label}" needs a line of text`;
+  if (chosen(g, now, "file")) return "Choose the files";
+  if (g.need) return g.need;
+  const name = g.label.trim();
+  return /\?$/.test(name) ? `Answer this one: ${name}` : `${name.replace(/[:.\s]+$/, "")}: ${g.choices.length ? "choose one" : "fill this in"}`;
+}
+
+/** The first group that still needs something. */
+export const firstMissing = (groups: readonly Group[], now: GroupsNow): Group | undefined => groups.find((g) => !complete(g, now[g.id]));
+
 const differs = (g: Group, now: GroupNow) => now.values.join("\n") !== suggested(g).join("\n") || (!!now.text.trim() && (!!g.own || !!chosen(g, now, "note")));
 
 /** Whether it can be sent; from a window, only with something changed. */

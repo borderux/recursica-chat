@@ -360,7 +360,7 @@ function Card(props: { t: Task; part: ReturnType<typeof cardPlan>; showChat: boo
         <span className="todo board-box">
           <TaskBox t={t} />
         </span>
-        <b className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>{title}</b>
+        <b>{title}</b>
       </div>
       {(t.status === "checking" || canceled || (a && showsWorking(t)) || need || t.retrying?.waiting) && (
         <div className="board-marks">

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A question its agent closed because nobody answered it in time (the server: server/src/questionclosed.ts;
 // the card: ui/questionclosed.tsx). It names no person: nobody answered. Pure, so the tests can run it.
-import type { TaskComment } from "./api.ts";
+import type { Message, TaskComment } from "./api.ts";
+import { questionOf } from "./chatquestion.ts";
 import { decidedSentence, ended, questionLine } from "./answersentence.ts";
 import { choiceText } from "./questionmenus.ts";
 
@@ -31,6 +32,18 @@ export function closedLead(q: Closing): string {
 
 /** The whole of it as one line, for the chat. */
 export const closedLine = (q: Closing): string => q.closed?.text ?? `${closedLead(q)}.${takenOf(q) && !q.closed?.leftOpen ? " To change it, write it in the chat." : ""}`;
+
+/** In the chat, under the question that stands there whole: why nobody can answer it any more. */
+export function closedInChat(q: Closing, newer: boolean): string {
+  const c = takenOf(q);
+  if (c && !q.closed?.leftOpen) return `Nobody answered in time, so "${choiceText(c)}" was taken. To change it, write it in the chat.`;
+  if (q.closed?.leftOpen) return closedWords(q);
+  return newer ? "A newer one is below." : "This question is closed. Nobody answered it.";
+}
+
+/** Whether its agent asked another question on the task after this one, and the chat shows it. */
+export const newerBelow = (q: Pick<TaskComment, "id" | "createdAt" | "author">, list: TaskComment[] | null, msgs: Pick<Message, "meta">[]): boolean =>
+  !!list?.some((c) => c.id !== q.id && !!c.choices && !c.deleted && c.author.id === q.author.id && c.createdAt > q.createdAt && msgs.some((m) => questionOf(m.meta)?.commentId === c.id));
 
 /** The most choices the closed card shows as rows; with more, only the one taken, and the rest folded away. */
 export const CLOSED_ROWS = 6;

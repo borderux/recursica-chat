@@ -560,6 +560,14 @@ export interface Approval {
   expiresAt: number;
 }
 export type TaskPriority = "" | "low" | "medium" | "high" | "urgent";
+/** One thing a task made: `url` or `file`, a newer version of it, and a picture on the task. */
+export interface TaskResult {
+  name: string;
+  url?: string;
+  file?: string;
+  newest?: string;
+  picture?: string;
+}
 export interface Task {
   id: string;
   chatId: string;
@@ -574,6 +582,8 @@ export interface Task {
   updatedAt: number;
   /** When it was archived, or null: an archived task leaves the lists, under the Archived filter. */
   archivedAt?: number | null;
+  /** What it made, as links; none without any (server/src/taskresults.ts). */
+  results?: TaskResult[];
   /** A short line set while the task runs, such as "Step 17 of 43" (server/src/taskprogress.ts). */
   progress?: string;
   /** How long its agent has worked on it (server/src/workclock.ts). */
@@ -650,10 +660,12 @@ export interface TaskComment {
   stays?: true;
   /** On a question nobody has to answer: it stands where it was said, and doesn't wait. */
   optional?: true;
+  /** It shows as an ordinary message of its agent (server/src/questionmessage.ts). */
+  asMessage?: true;
   replaces?: string;
   notice?: string;
   /** Several questions on one card, and the button of their window (server/src/questiongroups.ts). The answer then has `groups`, and `said`, all of it in one line. */
-  groups?: { id: string; label: string; choices: { value: string; label: string; description?: string; recommended?: true; file?: true; note?: true }[]; many?: true; own?: true }[];
+  groups?: { id: string; label: string; choices: { value: string; label: string; description?: string; recommended?: true; file?: true; note?: true }[]; many?: true; own?: true; need?: string }[];
   groupsButton?: string;
   /** Its window's picture follows each click (server/src/groupspreview.ts). */
   groupsPreview?: true;

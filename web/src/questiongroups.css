@@ -11,6 +11,8 @@
 .q-group-note { width: calc(100% - 52px); }
 .q-group-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; overflow-wrap: anywhere; }
 .q-group textarea.input { width: 100%; }
+.q-group textarea.q-group-else { min-height: 0; padding: 9px 12px; overflow: hidden; resize: none; border-radius: 10px; }
+.q-group-need { margin: 0; }
 .q-groups .wr-refused { margin: 0; }
 .q-groups-send { justify-self: start; }
 .q-groups-open { justify-self: start; }

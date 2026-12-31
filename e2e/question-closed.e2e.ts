@@ -53,14 +53,14 @@ after(async () => {
   await h?.close();
 });
 
-test("closed under an open page: one line in the chat, and nothing left to answer with", async () => {
+test("closed under an open page: the question stays, one line says why it is closed, and nothing left to answer with", async () => {
   assert.equal(await page.$$eval("[data-open-question] [data-choice]", (l) => l.length), 2, "open at first");
   await shot("before");
   await service(`/api/service/tasks/${task}/comments/${asked}/close`, { choice: "toast" });
   await page.waitForSelector("p[data-closed-question]");
   assert.equal(await page.$$eval("[data-open-question] :is([data-choice], textarea, input, form)", (l) => l.length), 0, "no button and no text box");
-  const text = await card();
-  assert.equal(text.trim(), "How should saving an order show? Show a toast. Nobody answered in time, so this was taken. To change it, write it in the chat.");
+  const text = await page.$eval("[data-asked]", (e) => `${(e as HTMLElement).innerText} ${(document.querySelector("p[data-closed-question]") as HTMLElement).innerText}`);
+  assert.match(text, /^How should saving an order show\?[\s\S]* Nobody answered in time, so "Show a toast" was taken\. To change it, write it in the chat\.$/);
   assert.doesNotMatch(text, /Person A|Chosen by|needs (you|input)/);
   await shot("after");
 });

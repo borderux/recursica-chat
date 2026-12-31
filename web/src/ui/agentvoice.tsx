@@ -18,6 +18,7 @@ import type { WorkClock as Clock } from "../workclock.ts";
 import { nameLine } from "../agentname.ts";
 import { folds, lineShows, opensItself, rowName } from "../rowsteps.ts";
 import { Steps, useOpenRows } from "./rowsteps.tsx";
+import { StepResults } from "./taskresults.tsx";
 import "../agentvoice.css";
 
 /** A status line, a helper's row or a note: each web address a link, and each time marker in the reader's zone. */
@@ -148,6 +149,7 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
               <VoiceText text={h.line} />
             </span>
           )}
+          {h.state === "done" && h.taskId && !h.under && <StepResults t={tasks.find((t) => t.id === h.taskId)} />}
           {!!h.steps?.length && isOpen(h) && <Steps steps={h.steps} still={still} />}
         </li>
       ))}

@@ -7,6 +7,7 @@ import { id } from "./crypto.ts";
 import type { Bus } from "./bus.ts";
 import { AGENTS_START_AGENTS } from "./off.ts";
 import { progressOf, writeProgress } from "./taskprogress.ts";
+import { resultsField } from "./taskresults.ts";
 import { workClockOf } from "./workclock.ts";
 import { taskExtras } from "./tasksettings.ts";
 import { statusByOf } from "./taskstatusby.ts";
@@ -1403,6 +1404,7 @@ export class Services {
         archivedAt: r.archived_at ?? null,
         archivedBy: r.archived_by ?? "",
         progress: progressOf(this.db, r.id),
+        ...resultsField(this.db, r.id), // what it made, as links (taskresults.ts)
         ...(work ? { work } : {}), // how long its agent has worked on it (workclock.ts)
         ...taskExtras(this.db, r), // settings and cloud (tasksettings.ts)
         statusBy: statusByOf(this.db, r), // the person who set its status, while it stands (taskstatusby.ts)

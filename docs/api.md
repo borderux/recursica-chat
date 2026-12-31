@@ -415,8 +415,9 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 
 `features.questionGroups: true`. On `POST /api/service/tasks/:id/comments`, beside `choices` with one entry, the button that sends everything, such as `{ value: "start", label: "Start" }`:
 
-- `groups`: 1 to 4 of `{ id, label, choices, many?, own? }`, with 0 to 12 choices `{ value, label, description?, recommended?, file?, note? }` each. `many: true` takes any number of them (checkboxes), else exactly one (round buttons). What's `recommended` is ticked at first, at most one without `many`. `file` asks for files, `note` for a line of text. `own: true` takes the person's own words, in place of a choice where one is taken; a group without choices needs it, and it can't stand beside a `note`.
-- The button stays gray until every group has what it needs.
+- `groups`: 1 to 4 of `{ id, label, choices, many?, own?, need? }`, with 0 to 12 choices `{ value, label, description?, recommended?, file?, note? }` each. `many: true` takes any number of them (checkboxes), else exactly one (round buttons). What's `recommended` is ticked at first, at most one without `many`. `file` asks for files, `note` for a line of text. `own: true` takes the person's own words, in place of a choice where one is taken; a group without choices needs it, and it can't stand beside a `note`.
+- `need` (`features.neededGroups: true`), 1 to 80 characters, such as `"Choose a theme"`: the group needs an answer, also with `many`, and that is what the card, and a 400, say without one.
+- The button can always be pressed. Before every group has what it needs, the card says at each what's missing and goes to the first.
 - `POST /api/tasks/:id/comments/:cid/answer` `{ choice, groups: { <group id>: { values, text?, files? } } }`. The question's `answer` then has `groups`, with every group in it and the values in the order they were sent (`[]` is an answer), and `said`, all of it in one line, which is also the person's message in the chat.
 - No `pick`, no menus and no `ownAnswer` beside them.
 - **In a window** (`features.groupsWindow: true`): `groupsButton: "Edit layout"` puts the groups behind a button of that name, and the question keeps its own 1 to 6 choices. `recommended` is then what's in use now. "Apply changes" answers with the choice `groups`, and `said` names only what changed; with nothing changed it's 400. "Cancel" changes nothing.
@@ -425,6 +426,18 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 ### Several pictures on one card
 
 `features.questionGallery: true`: `pictures: [{ file, label }]`, 1 to 12 PNG or JPEG files on the task, not together with `picture`. Each shows with its name and opens big. On a question with `approve` and one choice that takes a note, each has "Ask for a change", which begins the card's text field with the picture's name.
+
+### A question that shows as a message
+
+`features.messageCards: true`. On `POST /api/service/tasks/:id/comments`: `asMessage: true`, only together with `optional: true`. The web app shows the whole text in the agent's bubble, with its `link` and its `picture` or `pictures`, and its 1 to 3 choices as small buttons under it. One with `note: true`, such as "Change", opens a field for the person's words; any other answers at once. It waits for nobody. Not together with `groups`, `pick`, `takes`, `stays`, `series`, `ownAnswer`, `training` or an approval (400). After an answer or a closing only the buttons go. A message whose text is the question's own shows it once.
+
+### What a task made
+
+`features.taskResults: true`. `PUT /api/service/tasks/:id/results` `{ results: [{ name, url?, file?, newest?, picture? }] }`, for a task of an agent the service drives, while it's worked on and after: 200 `{ task }`. The whole list each time, 0 to 40; the same list again changes nothing.
+
+- `name` is one line of 1 to 60 characters. Exactly one of `url`, an `https:` address of the exact version, and `file`, the id of a file on the task. `newest` is an `https:` address of a newer version. `picture` is a PNG or JPEG on the task.
+- The task has `results` in every route and event, and no such field without any. A picture that is gone is left out, and a result whose file is gone too.
+- The web app shows them at the top of the task's window, and as small links behind the task's step in the agent's status message once the step is done.
 
 ### A card that stays while a change is made
 

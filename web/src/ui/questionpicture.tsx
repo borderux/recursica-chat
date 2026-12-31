@@ -7,7 +7,8 @@ import { spotBox } from "../questionseries.ts";
 import type { TaskComment } from "../api.ts";
 import { Lightbox } from "./Lightbox.tsx";
 
-export function QuestionPicture({ picture }: { picture: NonNullable<TaskComment["picture"]> }) {
+/** `quiet`: one that is gone shows nothing. */
+export function QuestionPicture({ picture, quiet }: { quiet?: boolean; picture: NonNullable<TaskComment["picture"]> }) {
   const frame = useRef<HTMLDivElement>(null);
   const link = useRef<HTMLAnchorElement>(null);
   const [big, setBig] = useState(false);
@@ -40,6 +41,7 @@ export function QuestionPicture({ picture }: { picture: NonNullable<TaskComment[
     e.stopPropagation();
     setBig(true);
   };
+  if (gone && quiet) return null;
   if (gone)
     return (
       <p className="small muted" role="status" data-picture-gone>

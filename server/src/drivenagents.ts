@@ -72,6 +72,7 @@ import { freeWork, heardFrom, parseQuiet, registerServiceAgentVoice, syncStatus 
 import { registerServiceAlive, WorkClocks, worksNow } from "./workclock.ts";
 import { registerServiceBring } from "./bringagent.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
+import { registerServiceTaskResults } from "./taskresults.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
 import { registerServiceGroupVersions } from "./groupversions.ts";
@@ -503,6 +504,8 @@ export class DrivenAgents {
     registerServiceAgentVoice(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled, chatIds: (sid) => this.chatIds(sid) });
     // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
+    // what a task made, as links with plain names (taskresults.ts)
+    registerServiceTaskResults(api, this.app, (sid) => this.chatIds(sid));
     // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
     registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
     // a goal's versions, and a press on "Save version" (groupversions.ts)

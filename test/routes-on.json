@@ -129,6 +129,7 @@
   "PATCH /api/service/tasks/:id/comments/:cid",
   "POST /api/service/tasks/:id/comments/:cid/close",
   "POST /api/service/tasks/:id/files",
+  "PUT /api/service/tasks/:id/results",
   "PUT /api/service/tasks/:id/stopped",
   "GET /api/service/work-roles",
   "GET /api/settings",

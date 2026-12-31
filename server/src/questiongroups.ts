@@ -7,7 +7,8 @@
 //   With `many: true` people tick any number of them, none included; without it, exactly one, and at most one is
 //   recommended. What's recommended is ticked from the start. `file: true`: the choice takes files, `note: true`:
 //   it takes a line of text. `own: true`: the group takes the person's own words; a group without choices
-//   needs it. A group with `own` has no choice with `note`: it would be two lines of text.
+//   needs it. `need`, 1 to MAX_GROUP_LABEL characters, such as "Choose a theme": the group needs an answer, and that is
+//   what people are told without one. A group with `own` has no choice with `note`: it would be two lines of text.
 // - Beside `groups` a question has one choice, the button that sends them all, such as "Start". It takes no
 //   `pick`, no menus and no `ownAnswer`.
 // - `groupsButton`, 1 to MAX_GROUPS_BUTTON characters, such as "Edit layout": the groups are in a window behind that
@@ -16,7 +17,7 @@
 // - The answer: { choice, groups: { <id>: { values, text?, files? } } }. A group left out is one with nothing
 //   chosen. Stored and given with every group, the values in the order they were sent, and `said`: the answer in
 //   one line. From a window, the line names only what changed.
-// - GET /api/service/features: questionGroups and groupsWindow, always true.
+// - GET /api/service/features: questionGroups, groupsWindow and neededGroups, always true.
 import { answerFileIds } from "./designfiles.ts";
 import type { DB } from "./db.ts";
 import { CommentRefusal, type Choice } from "./taskcomments.ts";
@@ -43,6 +44,7 @@ export interface QuestionGroup {
   choices: GroupChoice[];
   many?: true;
   own?: true;
+  need?: string;
 }
 export type GroupAnswers = Record<string, { values: string[]; text?: string; files?: string[] }>;
 
@@ -69,7 +71,7 @@ function only(v: unknown, what: string, keys: readonly string[]): Record<string,
 
 function parseGroup(raw: unknown, n: number): QuestionGroup {
   const what = `group ${n}`;
-  const g = only(raw, what, ["id", "label", "choices", "many", "own"]);
+  const g = only(raw, what, ["id", "label", "choices", "many", "own", "need"]);
   if (typeof g.id !== "string" || !NAME.test(g.id)) refuse(`${what}'s id must be 1 to 40 of a-z, 0-9 and "-", starting with a letter or digit`);
   const many = flag(g.many, `${what}'s many`);
   const own = flag(g.own, `${what}'s own`);
@@ -95,7 +97,7 @@ function parseGroup(raw: unknown, n: number): QuestionGroup {
   if (own && choices.some((c) => c.note)) refuse(`${what} takes the person's own words, so none of its choices takes a note`);
   if (choices.filter((c) => c.note).length > 1 || choices.filter((c) => c.file).length > 1) refuse(`${what} has at most one choice with a note and one with files`);
   if (!many && choices.filter((c) => c.recommended).length > 1) refuse(`${what} takes one choice, so at most one is recommended`);
-  return { id: g.id as string, label: oneLine(g.label, `${what}'s label`, MAX_GROUP_LABEL), choices, ...(many ? { many: true as const } : {}), ...(own ? { own: true as const } : {}) };
+  return { id: g.id as string, label: oneLine(g.label, `${what}'s label`, MAX_GROUP_LABEL), choices, ...(many ? { many: true as const } : {}), ...(own ? { own: true as const } : {}), ...(absent(g.need) ? {} : { need: oneLine(g.need, `${what}'s need`, MAX_GROUP_LABEL) }) };
 }
 
 /** A question's groups and the button of their window, from a request: empty when there are none. Throws a 400. */
@@ -142,7 +144,8 @@ export function groupAnswers(db: DB, taskId: string, userId: string, groups: rea
       const note = chosen.find((c) => c.note);
       if (text && !g.own && !note) refuse(`"${g.label}" takes no text`);
       if (note && !text) refuse(`"${g.label}": "${note.label}" needs a line of text`);
-      if (!g.many && g.choices.length && chosen.length + (g.own && text ? 1 : 0) !== 1) refuse(`"${g.label}": choose one`);
+      if (!g.many && g.choices.length && chosen.length + (g.own && text ? 1 : 0) !== 1) refuse((!chosen.length && !text && g.need) || `"${g.label}": choose one`);
+      if (g.need && !chosen.length && !text) refuse(g.need);
       const file = chosen.find((c) => c.file);
       if (!file && !absent(a.files)) refuse(`"${g.label}" takes no files`);
       const files = file ? answerFileIds(db, taskId, userId, a.files) : undefined;

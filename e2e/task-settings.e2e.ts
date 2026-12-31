@@ -32,7 +32,9 @@ const DIALOG = '.overlay [role="dialog"]';
 /** Opens a task's window from its Board card: its settings show there. */
 const openTask = async (p: Page, id: string) => {
   await p.click(`${card(id)} .board-card-t b`);
-  await p.waitForSelector(`${DIALOG} .ts-row`);
+  await p.waitForSelector(`${DIALOG} [data-task-details]`);
+  await p.click(`${DIALOG} [data-task-details] > summary`);
+  await p.waitForSelector(`${DIALOG} .ts-row`, { visible: true });
 };
 const closeTask = async (p: Page) => {
   if (await p.$(DIALOG)) await p.keyboard.press("Escape");

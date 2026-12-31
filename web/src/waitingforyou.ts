@@ -4,11 +4,10 @@
 import type { Task } from "./api.ts";
 import { inNeedsYou } from "./needsyoucount.ts";
 import { mayAnswer } from "./workroles.ts";
-import { NEEDS_ANSWER } from "./questionlink.ts";
 
 export interface Waits {
   taskId: string;
-  /** "Needs your answer", or "Waiting for an answer" where only others may answer. */
+  /** "Waiting for you", or "Waiting for an answer" where only others may answer. */
   says: string;
 }
 
@@ -23,4 +22,4 @@ export function agentsWaiting(tasks: Pick<Task, "id" | "status" | "archivedAt" |
   }
   return out;
 }
-const YOU = NEEDS_ANSWER;
+const YOU = "Waiting for you";

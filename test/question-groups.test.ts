@@ -9,7 +9,7 @@ import { askPreview } from "../server/src/groupspreview.ts";
 import { groupsSaid } from "../server/src/questiongroups.ts";
 import { answeredLine } from "../server/src/answersentence.ts";
 import { answerParts, chosenLine } from "../web/src/answersentence.ts";
-import { canSend, choose, groupsBody, startOf, typed } from "../web/src/questiongroups.ts";
+import { canSend, choose, firstMissing, groupsBody, needs, startOf, typed } from "../web/src/questiongroups.ts";
 import { groupAbove } from "../web/src/groupabove.ts";
 
 const GROUPS = [
@@ -225,4 +225,31 @@ test("each change from a window has its own line in the person's message", () =>
   const groups = [GROUPS[0], { id: "menu", label: "Menu", choices: [{ value: "left", label: "Down the left side" }, { value: "top", label: "Across the top", recommended: true as const }] }];
   const now = { header: { values: ["logo", "search"] }, menu: { values: ["left"] } };
   assert.equal(groupsSaid(groups, now, true, "\n"), "Header: Logo, Search\nMenu: Down the left side");
+});
+
+test("a group that needs an answer says so in its own words, on the server and on the card", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const theme = { id: "theme", label: "Theme", choices: [{ value: "standard", label: "Standard theme" }], need: "Choose a theme" };
+    const studies = { id: "studies", label: "Which studies?", many: true, choices: [{ value: "one", label: "Example study" }, { value: "none", label: "None" }], need: "Choose the studies, or None" };
+    const asked = await s.ask({ groups: [theme, studies] });
+    assert.deepEqual(asked.json.comment.groups, [theme, studies]);
+    const id = asked.json.comment.id;
+    assert.equal((await s.answer(id, { choice: "start", groups: {} })).json.error, "Choose a theme");
+    assert.equal((await s.answer(id, { choice: "start", groups: { theme: { values: ["standard"] } } })).json.error, "Choose the studies, or None");
+    assert.equal((await s.ask({ groups: [{ ...theme, need: "" }] })).status, 400);
+    const g = asked.json.comment.groups;
+    let now = startOf(g);
+    assert.deepEqual([firstMissing(g, now)?.id, needs(g[0], now.theme)], ["theme", "Choose a theme"]);
+    now = { ...now, theme: choose(g[0], now.theme, "standard") };
+    assert.deepEqual([firstMissing(g, now)?.id, needs(g[0], now.theme)], ["studies", ""], "what is ticked already stays");
+    now = { ...now, studies: choose(g[1], now.studies, "none") };
+    assert.equal(firstMissing(g, now), undefined);
+    const bare = (x: object) => ({ id: "a", label: "Theme", choices: [{ value: "x", label: "X" }], ...x }) as any;
+    const none = { values: [], text: "", files: 0 };
+    assert.deepEqual([needs(bare({}), none), needs(bare({ label: "Which theme?" }), none), needs(bare({ choices: [{ value: "x", label: "From a repo", note: true }] }), { ...none, values: ["x"] })], ["Theme: choose one", "Answer this one: Which theme?", '"From a repo" needs a line of text']);
+  } finally {
+    await h.close();
+  }
 });

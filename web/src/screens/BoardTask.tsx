@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A task opened from the Board (screens/Board.tsx), in upstream's Modal over the board: its title,
-// status, people, chat, plan, progress, last update, files and settings, built from the same parts as
-// a task's row on the Tasks screen. The task's id lives in the board's address (?task=…), so Back
+// status, what it made (ui/taskresults.tsx), the time worked, its agent and plan group, and folded under "Details" the chat,
+// plan, progress, last update, files and settings, built from the same parts as a task's row on the Tasks screen. The task's id lives in the board's address (?task=…), so Back
 // closes it and a link opens it. Changing the status here is the board's own move. Its comments, live,
 // are ui/taskcomments.tsx.
 //
@@ -29,6 +29,7 @@ import { TaskSettings } from "../ui/tasksettings.tsx";
 import { TaskComments, isComment, mergeComment, useTaskComments } from "../ui/taskcomments.tsx";
 import { QuestionCard, QuestionRecord } from "../ui/questioncard.tsx";
 import { FinishedBy } from "../ui/finishedby.tsx";
+import { TaskResults } from "../ui/taskresults.tsx";
 import { RetryingBox, StoppedBox } from "../ui/stoppedbox.tsx";
 import { isClosed, needsYouBox, noteOf, openQuestion, questionWindow } from "../needsyou.ts";
 import { questionHeading } from "../questionsaid.ts";
@@ -296,7 +297,7 @@ export function TaskModal(props: TaskModalProps) {
   return (
     <Modal
       title={
-        <span id={labelId} className={finished && !question ? "bt-done" : ""}>
+        <span id={labelId}>
           {heading}
         </span>
       }
@@ -372,7 +373,7 @@ export function TaskModal(props: TaskModalProps) {
         ) : (
           <OpenQuestionBox t={t} name={a?.name ?? "The agent"} comments={comments} shown={[heading, t.title]} />
         )}
-        <TaskSettings t={t} />
+        <TaskResults t={t} />
         {!!t.description && (
           <section className="bt-desc" aria-label="Description">
             <div className="bt-h">Description</div>
@@ -386,14 +387,6 @@ export function TaskModal(props: TaskModalProps) {
               <dd>{t.title}</dd>
             </>
           )}
-          {line && (
-            <>
-              <dt>Progress</dt>
-              <dd className="board-progress">
-                <WithTimes text={line} />
-              </dd>
-            </>
-          )}
           {t.work && (t.work.since || t.work.worked > 0) && (
             <>
               <dt>Time worked</dt>
@@ -402,41 +395,21 @@ export function TaskModal(props: TaskModalProps) {
               </dd>
             </>
           )}
-          {finished && t.finished ? (
+          {a ? (
             <>
-              <dt>{t.status === "done" ? "Finished" : "Canceled"}</dt>
+              <dt>Agent</dt>
               <dd>
-                <FinishedBy t={t} />
+                <Who av={<AgentAv a={a} size={22} dot={false} />} name={a.name} />
               </dd>
             </>
           ) : (
             <>
               <dt>Assignee</dt>
-              <dd>{waiting ? <WhoAnswers roles={waiting.roles} /> : <Assignee t={t} size={22} />}</dd>
+              <dd>
+                <Assignee t={t} size={22} />
+              </dd>
             </>
           )}
-          {/* the agent, unless a line above names it already */}
-          {!(a && !finished && !waiting && t.assigneeType === "agent" && t.assigneeId === aid) && (
-            <>
-              <dt>Agent</dt>
-              <dd>{a ? <Who av={<AgentAv a={a} size={22} dot={false} />} name={a.name} /> : <span className="muted">None</span>}</dd>
-            </>
-          )}
-          <dt>Chat</dt>
-          <dd>
-            <span className="board-chat">
-              {c && <ChatAvatar c={c} size={22} />}
-              <span>{c ? chatTitle(c, agent) : "A chat"}</span>
-            </span>
-          </dd>
-          <dt>{PLAN_WORD}</dt>
-          <dd>
-            {plan ? (
-              <Renamable name={plan} text={RENAME_TEXT.plan} save={(title) => api.patch(`/api/plans/${t.planId}`, { title })} />
-            ) : (
-              <span className="muted">None</span>
-            )}
-          </dd>
           {props.planGroup && (
             <>
               <dt>{PLAN_GROUP_WORD}</dt>
@@ -445,21 +418,70 @@ export function TaskModal(props: TaskModalProps) {
               </dd>
             </>
           )}
-          <dt>Updated</dt>
-          <dd>
-            {Date.now() - t.updatedAt < 60_000 ? "just now" : ago(t.updatedAt)}
-            <span className="muted">, {dayLabel(t.updatedAt)}</span>
-          </dd>
         </dl>
+        <details className="bt-more" data-task-details>
+          <summary>Details</summary>
+          <dl className="bt-facts">
+            {line && (
+              <>
+                <dt>Progress</dt>
+                <dd className="board-progress">
+                  <WithTimes text={line} />
+                </dd>
+              </>
+            )}
+            {finished && t.finished && (
+              <>
+                <dt>{t.status === "done" ? "Finished" : "Canceled"}</dt>
+                <dd>
+                  <FinishedBy t={t} />
+                </dd>
+              </>
+            )}
+            {waiting && !finished && (
+              <>
+                <dt>Assignee</dt>
+                <dd>
+                  <WhoAnswers roles={waiting.roles} />
+                </dd>
+              </>
+            )}
+            <dt>Chat</dt>
+            <dd>
+              <span className="board-chat">
+                {c && <ChatAvatar c={c} size={22} />}
+                <span>{c ? chatTitle(c, agent) : "A chat"}</span>
+              </span>
+            </dd>
+            <dt>{PLAN_WORD}</dt>
+            <dd>
+              {plan ? (
+                <Renamable name={plan} text={RENAME_TEXT.plan} save={(title) => api.patch(`/api/plans/${t.planId}`, { title })} />
+              ) : (
+                <span className="muted">None</span>
+              )}
+            </dd>
+            <dt>Updated</dt>
+            <dd>
+              {Date.now() - t.updatedAt < 60_000 ? "just now" : ago(t.updatedAt)}
+              <span className="muted">, {dayLabel(t.updatedAt)}</span>
+            </dd>
+          </dl>
+          <TaskSettings t={t} />
+          <section className="bt-files" aria-label="Files">
+            {!!files[t.id]?.length && (
+              <>
+                <div className="bt-h">Files</div>
+                <FileChips files={files[t.id]} />
+              </>
+            )}
+            <div>
+              <TaskAttach taskId={t.id} />
+            </div>
+          </section>
+        </details>
         <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} closed={finished} />
         <VersionList chatId={t.chatId} groupId={props.planGroup?.id} />
-        <section className="bt-files" aria-label="Files">
-          <div className="bt-h">Files</div>
-          {files[t.id]?.length ? <FileChips files={files[t.id]} /> : <div className="small muted">No files yet.</div>}
-          <div>
-            <TaskAttach taskId={t.id} />
-          </div>
-        </section>
         <TaskComments t={t} comments={comments} asking={!!waiting || !!openQuestion(comments.list)} />
         </>
         )}
