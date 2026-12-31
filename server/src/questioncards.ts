@@ -45,6 +45,8 @@ export interface Kept extends Stays {
   /** Several questions on the card, and the button of their window (questiongroups.ts). */
   groups?: QuestionGroup[];
   groupsButton?: string;
+  /** Its window's picture follows each click (groupspreview.ts). */
+  groupsPreview?: true;
   /** Several pictures (questionpictures.ts). */
   pictures?: LabelledPicture[];
 }

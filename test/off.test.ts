@@ -33,6 +33,7 @@ test("every route is on the list of those that are on, or it is off", async () =
       "GET /api/files",
       "GET /api/files/x1",
       "POST /api/chats/x1/files",
+      "POST /api/service/previews/x1", // its size limit, then its own
       "POST /api/service/tasks/x1/files", // ours alone: its limit on the body's size counts as a handler
       "POST /api/tasks/x1/comments",
     ]);

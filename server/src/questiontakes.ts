@@ -102,7 +102,7 @@ export function mayTake(stored: unknown, at: number): void {
 }
 
 /** The question a person may answer, by the same rules as an answer (taskcomments.ts answerQuestion). */
-function mine(db: DB, taskId: string, questionId: string, userId: string): any {
+export function answerable(db: DB, taskId: string, questionId: string, userId: string): any {
   table(db);
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ? AND deleted_at IS NULL").get(questionId, taskId) as any;
   if (!q || !storedChoices(q.choices)) throw new CommentRefusal(404, "no such question");
@@ -115,7 +115,7 @@ const asIs = (db: DB, taskId: string, id: string): TaskComment => commentsOf(db,
 /** Somebody begins to answer: nothing is taken by itself any more. Again, or too late: the question as it is. */
 export function beginAnswer(app: App, taskId: string, questionId: string, userId: string, at = now()): TaskComment {
   const { db } = app;
-  const q = mine(db, taskId, questionId, userId);
+  const q = answerable(db, taskId, questionId, userId);
   const t = storedTakes(q.takes);
   if (!t || t.begun) return asIs(db, taskId, questionId);
   const done = db.prepare("UPDATE task_comments SET takes = ? WHERE id = ? AND closed IS NULL").run(JSON.stringify({ begun: { at } } satisfies Takes), questionId);
@@ -125,7 +125,7 @@ export function beginAnswer(app: App, taskId: string, questionId: string, userId
 /** "Change": what its agent took is asked again. */
 export function changeTaken(app: App, taskId: string, questionId: string, userId: string, at = now()): TaskComment {
   const { db } = app;
-  const q = mine(db, taskId, questionId, userId);
+  const q = answerable(db, taskId, questionId, userId);
   if (!q.closed) return asIs(db, taskId, questionId); // somebody else asked for it first
   const { closed } = closedField(q.closed);
   if (!closed?.text || closed.final) throw new CommentRefusal(409, "This can't be changed here any more. Write it in the chat.");

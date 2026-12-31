@@ -99,7 +99,9 @@ function parseGroup(raw: unknown, n: number): QuestionGroup {
 }
 
 /** A question's groups and the button of their window, from a request: empty when there are none. Throws a 400. */
-export function parseGroups(raw: { groups?: unknown; groupsButton?: unknown }, isQuestion: boolean): { groups?: QuestionGroup[]; groupsButton?: string } {
+export function parseGroups(raw: { groups?: unknown; groupsButton?: unknown; groupsPreview?: unknown }, isQuestion: boolean): { groups?: QuestionGroup[]; groupsButton?: string; groupsPreview?: true } {
+  const follows = flag(raw.groupsPreview, "groupsPreview");
+  if (follows && absent(raw.groupsButton)) refuse("groupsPreview is for groups in a window, with groupsButton");
   if (absent(raw.groups)) {
     if (!absent(raw.groupsButton)) refuse("groupsButton is for a question with groups");
     return {};
@@ -108,7 +110,7 @@ export function parseGroups(raw: { groups?: unknown; groupsButton?: unknown }, i
   if (!Array.isArray(raw.groups) || !raw.groups.length || raw.groups.length > MAX_GROUPS) refuse(`groups must be a list of 1 to ${MAX_GROUPS}`);
   const groups = (raw.groups as unknown[]).map((g, i) => parseGroup(g, i + 1));
   if (new Set(groups.map((g) => g.id)).size !== groups.length) refuse("two groups have the same id");
-  return { groups, ...(absent(raw.groupsButton) ? {} : { groupsButton: oneLine(raw.groupsButton, "groupsButton", MAX_GROUPS_BUTTON) }) };
+  return { groups, ...(absent(raw.groupsButton) ? {} : { groupsButton: oneLine(raw.groupsButton, "groupsButton", MAX_GROUPS_BUTTON) }), ...(follows ? { groupsPreview: true as const } : {}) };
 }
 
 /** The question's own choices fit beside its groups. Throws a 400. */
@@ -156,8 +158,8 @@ const changed = (g: QuestionGroup, a: { values: string[]; text?: string }) => !!
 /** Whether a window's answer is other than what's in use now. */
 export const changesSomething = (groups: readonly QuestionGroup[], all: GroupAnswers): boolean => groups.some((g) => changed(g, all[g.id]));
 
-/** The answer in one line: "Header: Logo, Search. Theme: Standard theme". From a window, only what changed. */
-export function groupsSaid(groups: readonly QuestionGroup[], all: GroupAnswers, onlyChanged: boolean): string {
+/** The answer in one line: "Header: Logo, Search. Theme: Standard theme". From a window, only what changed. `between` the groups: a line break where each has its own line. */
+export function groupsSaid(groups: readonly QuestionGroup[], all: GroupAnswers, onlyChanged: boolean, between = ". "): string {
   return groups
     .filter((g) => !onlyChanged || changed(g, all[g.id]))
     .flatMap((g) => {
@@ -168,7 +170,7 @@ export function groupsSaid(groups: readonly QuestionGroup[], all: GroupAnswers, 
       // a group for the person's own words that they left empty says nothing
       return words.length || g.choices.length ? [`${g.label.replace(/[?:.\s]+$/, "")}: ${words.join(", ") || "none"}`] : [];
     })
-    .join(". ");
+    .join(between);
 }
 
 export function storedGroupAnswers(raw: unknown): GroupAnswers | undefined {

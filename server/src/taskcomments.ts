@@ -99,6 +99,7 @@ import { sharedTaskComments } from "./sharedtables.ts";
 import { holdForQuestion } from "./taskwaiting.ts";
 import { answeredLine, personName } from "./answersentence.ts";
 import { parseTraining, parseTrains, trainingField, trainsField } from "./trainingchoice.ts";
+import { askPreview, previewResponse } from "./groupspreview.ts";
 import { beginAnswer, changeTaken, parseTakes, takesField, type Takes } from "./questiontakes.ts";
 import { CLOSED_TEXT, closeQuestion, closedField, type Closed } from "./questionclosed.ts";
 import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
@@ -203,6 +204,8 @@ export interface TaskComment {
   /** On a question with several on one card, and the button of their window (questiongroups.ts): its answer then carries `groups`, and `said`, the answer in one line. */
   groups?: QuestionGroup[];
   groupsButton?: string;
+  /** Its window's picture follows each click (groupspreview.ts). */
+  groupsPreview?: true;
   /** On a question: several pictures (questionpictures.ts). */
   pictures?: LabelledPicture[];
 }
@@ -378,6 +381,7 @@ function toJson(db: DB, r: any, answerRow?: any, asked = false): TaskComment {
     ...(kept.notice ? { notice: named(kept.notice, now) } : {}),
     ...(kept.groups ? { groups: kept.groups } : {}),
     ...(kept.groupsButton ? { groupsButton: kept.groupsButton } : {}),
+    ...(kept.groupsPreview ? { groupsPreview: true } : {}),
     ...(kept.pictures ? { pictures: kept.pictures } : {}),
   };
 }
@@ -476,7 +480,7 @@ export function announce(app: App, taskId: string, ...commentIds: string[]): Tas
  * question only they may answer (workroles.ts). The caller has checked who may. Sends the task_comment
  * and task events, and nothing else: no message, no delivery.
  */
-export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; groups?: unknown; groupsButton?: unknown; pictures?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown; takes?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
+export function addComment(app: App, taskId: string, author: { type: "user" | "agent"; id: string }, raw: unknown, at = now(), rawChoices?: unknown, rawWorkRoles?: unknown, card: { title?: unknown; groups?: unknown; groupsButton?: unknown; groupsPreview?: unknown; pictures?: unknown; ownAnswer?: unknown; details?: unknown; training?: unknown; series?: unknown; picture?: unknown; pick?: unknown; link?: unknown; alone?: unknown; stays?: unknown; replaces?: unknown; notice?: unknown; optional?: unknown; takes?: unknown; /** the chat has the words already */ told?: boolean } = {}): TaskComment {
   table(app.db);
   const body = parseCommentBody(raw);
   const pick = parsePick(card.pick, rawChoices !== undefined);
@@ -621,7 +625,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   // the answer as the person's own message in the chat, where the question is (answerbubble.ts)
   if (questionInChat(app, app.svc.task(taskId).chatId, taskId, questionId)) {
     const names = !grouped && files.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
-    const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : label;
+    const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : grouped && groupsButton ? groupsSaid(groups!, grouped, true, "\n") || label : label; // each change on its own line
     bringQuestion(app, app.svc.task(taskId).chatId, taskId, questionId);
     sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
   }
@@ -763,6 +767,18 @@ export function registerTaskComments(api: Hono<any>, app: App, can: { isAdmin: (
       return c.body(null, 204);
     }),
   );
+  // the picture of what is ticked in a question's window (groupspreview.ts)
+  api.post("/api/tasks/:id/comments/:cid/preview", async (c) => {
+    const b = await jsonBody(c);
+    try {
+      const u = c.get("user");
+      return previewResponse(await askPreview(app, visibleTask(u, c.req.param("id")).id, c.req.param("cid"), u.id, fieldOf(b, "groups")));
+    } catch (e) {
+      return answer(c, () => {
+        throw e;
+      });
+    }
+  });
   // a question with a time limit: somebody begins to answer it, or wants what was taken changed (questiontakes.ts)
   for (const [path, act] of [["begin", beginAnswer], ["change", changeTaken]] as const)
     api.post(`/api/tasks/:id/comments/:cid/${path}`, (c) =>
@@ -814,7 +830,7 @@ export function registerServiceTaskComments(api: Hono<any>, app: App, chatIds: (
       const a = (t.assigneeType === "agent" && driven.find((x) => x.id === t.assigneeId)) || driven.find((x) => x.id === t.createdBy);
       if (!a) throw new CommentRefusal(403, `${s.name} may comment only on the tasks of the agents it drives`);
       const choices = fieldOf(b, "choices");
-      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice"), optional: fieldOf(b, "optional"), takes: fieldOf(b, "takes"), groups: fieldOf(b, "groups"), groupsButton: fieldOf(b, "groupsButton"), pictures: fieldOf(b, "pictures") };
+      const card = { title: fieldOf(b, "title"), ownAnswer: fieldOf(b, "ownAnswer"), details: fieldOf(b, "details"), training: fieldOf(b, "training"), series: fieldOf(b, "series"), picture: fieldOf(b, "picture"), pick: fieldOf(b, "pick"), link: fieldOf(b, "link"), alone: fieldOf(b, "alone"), stays: fieldOf(b, "stays"), replaces: fieldOf(b, "replaces"), notice: fieldOf(b, "notice"), optional: fieldOf(b, "optional"), takes: fieldOf(b, "takes"), groups: fieldOf(b, "groups"), groupsButton: fieldOf(b, "groupsButton"), groupsPreview: fieldOf(b, "groupsPreview"), pictures: fieldOf(b, "pictures") };
       // asked again after a restart: the question that's there (questionstays.ts)
       const there = replacedBy(db, t.id, card.replaces);
       if (there) return c.json({ comment: seen(asAsked(db, commentById(db, there))) });

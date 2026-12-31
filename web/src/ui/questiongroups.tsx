@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
 import { canSend, choose, GROUPS, groupsBody, startOf, typed, type Group, type GroupNow, type GroupsNow } from "../questiongroups.ts";
 import { DESIGN_ACCEPT } from "./files.tsx";
+import { GroupsPreview } from "./groupspreview.tsx";
 import { Icon, Modal } from "./ui.tsx";
 import "../questionpick.css";
 import "../questiongroups.css";
@@ -118,7 +119,7 @@ function useGroups({ q, busy, onSend }: Props, choice: string, inWindow: boolean
       )}
     </div>
   );
-  return { form, send, off, ready: canSend(groups, now, inWindow) };
+  return { form, now, send, off, ready: canSend(groups, now, inWindow) };
 }
 
 /** The groups on the card, and their one button. */
@@ -136,7 +137,7 @@ export function QuestionGroups(p: Props) {
 }
 
 function GroupsWindow({ onClose, ...p }: Props & { onClose: () => void }) {
-  const { form, send, off, ready } = useGroups(p, GROUPS, true);
+  const { form, now, send, off, ready } = useGroups(p, GROUPS, true);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("input:checked, input, textarea")?.focus();
@@ -154,7 +155,7 @@ function GroupsWindow({ onClose, ...p }: Props & { onClose: () => void }) {
       <Modal
         title={p.q.groupsButton}
         onClose={onClose}
-        width={560}
+        width={p.q.groupsPreview ? 1040 : 560}
         footer={
           <>
             <button type="button" className="btn" onClick={onClose}>
@@ -166,7 +167,10 @@ function GroupsWindow({ onClose, ...p }: Props & { onClose: () => void }) {
           </>
         }
       >
-        <div ref={box}>{form}</div>
+        <div ref={box} className={p.q.groupsPreview ? "q-window-two" : undefined}>
+          {p.q.groupsPreview && <GroupsPreview q={p.q} now={now} />}
+          {form}
+        </div>
       </Modal>
     </div>,
     document.body,

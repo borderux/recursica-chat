@@ -5,6 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
+import { askPreview } from "../server/src/groupspreview.ts";
+import { groupsSaid } from "../server/src/questiongroups.ts";
 import { answeredLine } from "../server/src/answersentence.ts";
 import { answerParts, chosenLine } from "../web/src/answersentence.ts";
 import { canSend, choose, groupsBody, startOf, typed } from "../web/src/questiongroups.ts";
@@ -33,7 +35,9 @@ async function seed(h: Harness) {
   const ask = (extra: Record<string, unknown> = {}) => service("POST", `/api/service/tasks/${task.id}/comments`, { body: "Is this right?", title: "Is this right?", choices: START, groups: GROUPS, ...extra });
   const answer = (id: string, body: unknown) => owner.post(`/api/tasks/${task.id}/comments/${id}/answer`, body);
   const question = async (id: string) => ((await owner.get(`/api/tasks/${task.id}/comments`)).json.comments as any[]).find((c) => c.id === id);
-  return { service, chat, plan, task, ask, answer, question, status: () => h.app.svc.task(task.id).status };
+  /** the agent's picture, as its service sends it */
+  const draw = async (id: string, body: Buffer) => (await fetch(`${h.url}/api/service/previews/${id}`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: new Uint8Array(body) })).status;
+  return { owner, draw, service, chat, plan, task, ask, answer, question, status: () => h.app.svc.task(task.id).status };
 }
 
 test("several questions on one card are answered at once: every group is in the answer, and one line says all of it", async () => {
@@ -183,4 +187,42 @@ test("a message says its goal only while two goals are open", async () => {
   } finally {
     await h.close();
   }
+});
+
+test("the window's picture follows each click: the agent draws what is ticked, only the last click counts, and nothing is answered", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { app } = h, asked: any[] = [];
+    app.driven.previewAsked = (_sid: string, a: object) => void asked.push(a);
+    assert.equal((await s.service("GET", "/api/service/features")).json.groupsPreview, true);
+    const groups = GROUPS.slice(0, 1), window = { groups, groupsButton: "Edit layout", choices: [{ value: "approve", label: "Accept layout" }] };
+    assert.equal((await s.ask({ ...window, groupsButton: undefined, groupsPreview: true })).status, 400);
+    const plain = (await s.ask(window)).json.comment, q = (await s.ask({ ...window, groupsPreview: true })).json.comment;
+    assert.deepEqual([plain.groupsPreview, q.groupsPreview], [undefined, true]);
+    const owner = s.owner, ask = (values: string[], id = q.id) => fetch(h.url + `/api/tasks/${s.task.id}/comments/${id}/preview`, { method: "POST", headers: { "content-type": "application/json", origin: new URL(h.url).origin, cookie: owner.cookie }, body: JSON.stringify({ groups: { header: { values } } }) });
+    const draw = (id: string, body: Buffer) => s.draw(id, body);
+    assert.equal((await ask(["logo"], plain.id)).status, 400);
+    assert.equal((await ask(["nothing"])).status, 400);
+    const [one, two] = [ask(["logo"]), new Promise((r) => setTimeout(r, 60)).then(() => ask(["logo", "search"]))];
+    assert.equal((await one).status, 204, "a later click takes its place");
+    assert.deepEqual(asked.map((a) => a.groups.header.values), [["logo"], ["logo", "search"]]);
+    assert.equal(await draw(asked[0].previewId, PNG), 404);
+    assert.equal(await draw(asked[1].previewId, Buffer.from("<svg/>")), 400);
+    assert.equal(await draw(asked[1].previewId, PNG), 200);
+    const got = await two;
+    assert.deepEqual([got.status, got.headers.get("content-type"), Buffer.from(await got.arrayBuffer()).equals(PNG)], [200, "image/png", true]);
+    assert.equal((await s.question(q.id)).answer, null);
+    assert.equal(await askPreview(app, s.task.id, q.id, h.app.db.prepare("SELECT id FROM users LIMIT 1").get()!.id as string, { header: { values: [] } }, 20), "late");
+    await s.answer(q.id, { choice: "groups", groups: { header: { values: ["search"] } } });
+    assert.equal((await ask(["logo"])).status, 409);
+  } finally {
+    await h.close();
+  }
+});
+
+test("each change from a window has its own line in the person's message", () => {
+  const groups = [GROUPS[0], { id: "menu", label: "Menu", choices: [{ value: "left", label: "Down the left side" }, { value: "top", label: "Across the top", recommended: true as const }] }];
+  const now = { header: { values: ["logo", "search"] }, menu: { values: ["left"] } };
+  assert.equal(groupsSaid(groups, now, true, "\n"), "Header: Logo, Search\nMenu: Down the left side");
 });

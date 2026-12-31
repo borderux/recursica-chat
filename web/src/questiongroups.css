@@ -30,3 +30,16 @@
   .q-pics img { height: auto; max-height: 320px; }
   .q-pics-f .linkbtn { min-height: 44px; }
 }
+/* the window with a picture that follows each click (ui/groupspreview.tsx): beside the choices, above them on a phone */
+.q-window-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 20px; align-items: start; }
+.q-preview { position: sticky; top: 0; min-width: 0; }
+.q-preview img { display: block; width: 100%; max-height: 62vh; object-fit: contain; object-position: top; background: #fff; border: 1px solid var(--line); border-radius: 10px; transition: opacity .15s; }
+.q-preview[data-preview="draws"] img { opacity: .6; }
+.q-preview p { margin: 6px 0 0; }
+.q-preview p:empty { display: none; }
+@media (max-width: 760px) {
+  .q-window-two { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .q-preview { z-index: 1; background: var(--surface); padding-bottom: 8px; }
+  .q-preview img { max-height: 34vh; }
+}
+@media (prefers-reduced-motion: reduce) { .q-preview img { transition: none; } }

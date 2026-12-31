@@ -655,6 +655,8 @@ export interface TaskComment {
   /** Several questions on one card, and the button of their window (server/src/questiongroups.ts). The answer then has `groups`, and `said`, all of it in one line. */
   groups?: { id: string; label: string; choices: { value: string; label: string; description?: string; recommended?: true; file?: true; note?: true }[]; many?: true; own?: true }[];
   groupsButton?: string;
+  /** Its window's picture follows each click (server/src/groupspreview.ts). */
+  groupsPreview?: true;
   /** Several pictures (server/src/questionpictures.ts). */
   pictures?: { file: string; label: string }[];
 }
