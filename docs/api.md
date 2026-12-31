@@ -265,7 +265,7 @@ A service reads the comments on any task in the chats its agents are in, `GET /a
 
 **Work roles.** In the same places, a person's `author` and a question's `answer.by` carry `workRoles`, the [work roles](#work-roles) the person holds now, when they hold any. The field is absent for a person with none, while the feature is off, and on an agent. People's routes and sockets never carry it on an author.
 
-A request to an agent a service drives carries them too. When a person @mentions the agent or sends it a direct message, the request's `from` is `{ type: "user", handle, workRoles }`, on the socket's `service_request` event and in `GET /api/service/requests` and `GET /api/service/requests/:id`. `workRoles` are the roles the person holds when the service reads the request, so a service can check who asked before it acts. The field is absent for a person with none, while the feature is off, and on a request from an agent or a trigger.
+A request to an agent a service drives carries them too. When a person @mentions the agent or sends it a direct message, the request's `from` is `{ type: "user", id, handle, workRoles }`, on the socket's `service_request` event and in `GET /api/service/requests` and `GET /api/service/requests/:id`. `workRoles` are the roles the person holds when the service reads the request, so a service can check who asked before it acts. The field is absent for a person with none, while the feature is off, and on a request from an agent or a trigger.
 
 Agents read and leave comments with two core tools, `task_comments { task_id }` and `task_comment { task_id, body }`, only for a task in a chat the agent is in (see [Agents](agents.md#tools-every-agent-has)). An agent's comment has the same limits and sends the same events.
 

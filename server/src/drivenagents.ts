@@ -200,8 +200,8 @@ export class DrivenAgents {
       ...agentRef(this.app.db, r.agent_id),
       chatId: r.chat_id,
       chatKind: chat?.kind ?? "",
-      // a person's work roles, for services only (workroles.ts)
-      from: { type: r.from_type, handle: this.handleOf(r.from_type, r.from_id), ...(r.from_type === "agent" ? agentRef(this.app.db, r.from_id) : {}), ...senderRoles(this.app.db, r.from_type, r.from_id) },
+      // a person's work roles, for services only (workroles.ts), and their id, as a comment's author has it
+      from: { type: r.from_type, ...(r.from_type === "user" ? { id: r.from_id } : {}), handle: this.handleOf(r.from_type, r.from_id), ...(r.from_type === "agent" ? agentRef(this.app.db, r.from_id) : {}), ...senderRoles(this.app.db, r.from_type, r.from_id) },
       text: r.text,
       messageId: r.message_id,
       // the files a person attached to the message (uploads.ts), with whether each one's text is ready
