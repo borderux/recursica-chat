@@ -601,7 +601,6 @@ test("finished work goes on in its own message, last again, with its time, and w
     const ended = svc.message(id)!;
     await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "The preview is ready." });
     assert.equal((await patch({ line: "Again." })).status, 409, "done stays done");
-    assert.equal((await patch({ again: true, done: true })).status, 400);
     const again = await patch({ again: true, line: "Changing the list.", helpers: rows("running") });
     assert.equal(again.status, 200, JSON.stringify(again.json));
     const m = svc.message(id)!;
@@ -612,6 +611,29 @@ test("finished work goes on in its own message, last again, with its time, and w
     assert.equal(stopPlace(m.meta), "button");
     assert.equal((await patch({ again: true })).status, 200, "sent twice, it changes nothing");
     assert.equal((await patch({ done: true })).status, 200);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a stopped bubble that is ended for good says so in one event, and never looks at work in between", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    const rows = (state: string) => [{ id: "a", name: "Design pages", line: "", state }];
+    const id = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Designing.", helpers: rows("running") })).json.messageId as string;
+    const patch = (b: object) => s.service("PATCH", `/api/service/status/${id}`, b);
+    await s.owner.post(`/api/status/${id}/stop`, {});
+    await patch({ done: true, line: "Design stopped", helpers: rows("stopped") });
+    assert.equal(svc.message(id)!.meta.stopped, true);
+    await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "Go on with it?" });
+    const events: any[] = [];
+    svc.bus.onEvent((e: any) => e.type === "message_updated" && e.message.id === id && events.push(e.message.meta));
+    assert.equal((await patch({ again: true, done: true, line: "Design ended" })).status, 200);
+    assert.ok(events.length && events.every((m) => m.done && !m.clock.since && m.line === "Design ended"), JSON.stringify(events));
+    const m = svc.message(id)!;
+    assert.deepEqual([m.body, m.meta.done, m.meta.stopped, svc.messages(s.chat).at(-1)!.id], ["Design ended", true, undefined, id]);
   } finally {
     await h.close();
   }

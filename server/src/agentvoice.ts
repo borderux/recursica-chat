@@ -514,7 +514,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
   });
 
   // chatQuestions: an agent's message may carry its question on a task (chatquestions.ts), with the voice
-  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
+  api.get("/api/service/features", (c) => c.json({ agentVoice: agentVoice(), quietLines: agentVoice(), chatQuestions: agentVoice(), statusAnswers: agentVoice(), messageButtons: agentVoice(), questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: trainingChoice(), typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: agentVoice(), messagePictures: agentVoice(), questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: mayBring(db, me(c).id), ...(groupVersions() ? { groupVersions: true } : {}) }));
 
   /** The chat, and the agent in it, from a service's request. */
   const speaker = (c: any, b: any) => {
@@ -647,7 +647,7 @@ export function registerServiceAgentVoice(api: Hono<any>, app: App, scope: Servi
       const m = svc.message(r.message_id)!;
       if ((m.kind as string) !== "status") throw new Refusal(409, "this status message ended as the agent's answer");
       if (b.again !== undefined && typeof b.again !== "boolean") throw new Refusal(400, "again is true or false");
-      if (b.again === true && (b.text !== undefined || patch.done)) throw new Refusal(400, "again opens the message: it takes no text and no done");
+      if (b.again === true && b.text !== undefined) throw new Refusal(400, "again opens the message: it takes no text");
       if (b.again === true && m.meta.done === true) {
         reopen(app, m);
         patch.again = true; // said to every page, whatever else changes
