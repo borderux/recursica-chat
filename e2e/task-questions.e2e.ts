@@ -497,7 +497,10 @@ test("in the chat: Change writes in the message field, for exactly one thing, an
   await page.keyboard.press("Escape");
   await waitClosed("closed");
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  await page.waitForSelector('[data-step-name="pages"]');
+  // the page loads anew as a phone's
+  await page.waitForSelector(".voice-status", { timeout: 15_000 });
+  if (!(await page.$('[data-step-name="pages"]'))) await page.click(".voice-status .voice-fold");
+  await page.waitForSelector('[data-step-name="pages"]', { timeout: 5_000 });
   await page.$eval('[data-step-name="pages"]', (e) => (e.scrollIntoView({ block: "center" }), (e as HTMLElement).click()));
   await waitOpen("a step without parts has the same window");
   assert.equal(await page.$eval(`${DIALOG} .modal-h b`, (e) => (e as HTMLElement).innerText), "Design pages");
