@@ -566,6 +566,7 @@ export interface TaskResult {
   url?: string;
   file?: string;
   newest?: string;
+  newestFile?: string;
   picture?: string;
 }
 export interface Task {
@@ -633,7 +634,7 @@ export interface TaskComment {
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
   choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string; ends?: true; small?: true; unavailable?: string; menu?: string; now?: true; list?: ChoiceList; field?: ChoiceField; said?: string; why?: string }[] | null;
   /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
-  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; given?: { value: string; label: string }; groups?: Record<string, { values: string[]; text?: string; files?: string[]; number?: number }>; said?: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
+  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; given?: { value: string; label: string }; groups?: Record<string, { values: string[]; text?: string; files?: string[]; number?: number }>; said?: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean; decided?: string } | null;
   /** On a question: its short title, and whether people may answer in their own words. */
   title?: string;
   ownAnswer?: true;
@@ -673,7 +674,18 @@ export interface TaskComment {
   pictures?: { file: string; label: string }[];
   /** The pages it's about, and whether they can be changed on the card (server/src/pagelist.ts). */
   pages?: ListedPage[];
+  /** What its agent decided by itself; an answer about one line has its id. */
+  decided?: DecidedLine[];
   pagesEdit?: true;
+}
+/** One thing an agent decided by itself (server/src/decidedlist.ts). */
+export interface DecidedLine {
+  id: string;
+  group: string;
+  label: string;
+  value: string;
+  question?: { taskId: string; id: string; chatId?: string; workRoles?: string[] };
+  ask?: true;
 }
 export interface ListedPage {
   id: string;

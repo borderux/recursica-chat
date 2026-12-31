@@ -32,7 +32,7 @@ export function TaskResults({ t }: { t: Pick<Task, "results"> }) {
               ) : (
                 <span>{r.name}</span>
               )}
-              {r.newest && <Out className="small" href={r.newest}>Newest version</Out>}
+              {(r.newest || r.newestFile) && <Out className="small" href={r.newest ?? resultHref({ file: r.newestFile })}>Newest version</Out>}
             </div>
             {r.picture && <QuestionPicture picture={{ file: r.picture, alt: r.name }} quiet />}
           </li>

@@ -9,6 +9,7 @@ import { askedWords } from "../questionsaid.ts";
 import { MentionedAgents } from "./mention.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionPictures } from "./questionpictures.tsx";
+import { DecidedList } from "./decidedlist.tsx";
 import { PageList } from "./pagelist.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { fullTime, Icon } from "./ui.tsx";
@@ -42,6 +43,7 @@ export function AskedBubble({ q, said }: { q: TaskComment; said: ReactNode }) {
         {q.picture && <QuestionPicture picture={q.picture} quiet />}
         {q.pictures && <QuestionPictures pictures={q.pictures} quiet />}
         {q.pages && <PageList q={q} />}
+        {q.decided && <DecidedList q={q} />}
         {q.link && (
           <a className="btn sm q-look" href={q.link.url} target="_blank" rel="noopener noreferrer nofollow" data-question-link>
             {q.link.label}

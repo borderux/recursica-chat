@@ -59,6 +59,7 @@ import { trainingView, withTrains } from "../trainingchoice.ts";
 import { TrainingChoice } from "./trainingchoice.tsx";
 import { QuestionPicture } from "./questionpicture.tsx";
 import { QuestionPictures } from "./questionpictures.tsx";
+import { DecidedList } from "./decidedlist.tsx";
 import { PageList } from "./pagelist.tsx";
 import { GroupsButton, QuestionGroups, type GroupsAnswer } from "./questiongroups.tsx";
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
@@ -113,7 +114,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const [picking, setPicking] = useState("");
   // whether the answer trains the agent, where the question asks: checked by default
   const [trains, setTrains] = useState(true);
-  const answer = (body: { choice: string; files?: string[]; note?: string; value?: string } | { text: string }, files?: AnswerFile[], given?: { value: string; label: string }) => {
+  const answer = (body: { choice: string; files?: string[]; note?: string; value?: string } | { choice: string; text: string; decided: string } | { text: string }, files?: AnswerFile[], given?: { value: string; label: string }) => {
     if (busy || ans) return;
     setBusy(true);
     return api
@@ -121,7 +122,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       .then((r) => {
         onAnswered(r.comment);
         // the question's own event follows over the socket; show the answer now
-        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...(files ? { files } : {}), ...(given ? { given } : {}), ...(q.training ? { trains } : {}) } });
+        onAnswered({ ...q, answer: { by: r.comment.author, choice: "choice" in body ? body.choice : "own", at: r.comment.createdAt, ...("text" in body ? { text: body.text } : {}), ...("decided" in body ? { decided: body.decided, said: r.comment.body } : {}), ...(files ? { files } : {}), ...(given ? { given } : {}), ...(q.training ? { trains } : {}) } });
         if ("note" in body) reload(); // the words went on the task as their own comment
       })
       .catch((e) => {
@@ -207,6 +208,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {!short && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
       {!short && q.picture && <QuestionPicture picture={q.picture} />}
       {!short && q.pictures && <QuestionPictures pictures={q.pictures} onAsk={live && changeChoice(q) ? (label) => (setTurned(""), setBegin({ text: `${label}: ` })) : undefined} />}
+      {!short && q.decided && <DecidedList q={q} busy={busy} onWords={live ? (decided, text) => void answer({ choice: "change", text, decided }) : undefined} />}
       {!short && q.pages && <PageList q={q} onChanged={live && q.pagesEdit ? onAnswered : undefined} />}
       {q.link && (!short || inWindow) && (
         <a className="btn sm q-look" href={q.link.url} target="_blank" rel="noopener noreferrer nofollow" data-question-link>

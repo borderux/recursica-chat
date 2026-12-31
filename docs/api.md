@@ -430,9 +430,9 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 
 `features.taskNumbers: true`. Such as how many minutes an agent waits for an answer. They belong to the task's plan group in its chat, so every task of the group has the same; a task in no group has its own. A task's window shows them, each with its field.
 
-- `PUT /api/service/tasks/:id/numbers/:key` `{ label, min, max, after?, value, by? }`, for a task of an agent the service drives: 200 with `{ number }`. Sent again, it changes the words and the limits, and the value only while no person chose one. `by` is the id of the person in the chat who chose the value, such as in the answer to a card: it then counts as theirs. 400 for limits a person's value doesn't fit, and for more than 8 numbers; 403 for a number another service made.
+- `PUT /api/service/tasks/:id/numbers/:key` `{ label, min, max, after?, value, by?, workRoles? }`, for a task of an agent the service drives: 200 with `{ number }`. Sent again, it changes the words and the limits, and the value only while no person chose one. `by` is the id of the person in the chat who chose the value, such as in the answer to a card: it then counts as theirs. `workRoles`, sent each time, are the roles that may change it, by a question's rule; without them it's whoever may answer questions. 403 for a `by` who may not. 400 for limits a person's value doesn't fit, and for more than 8 numbers; 403 for a number another service made.
 - `GET /api/service/tasks/:id/numbers`, for a service with an agent in the chat: `{ numbers: [{ key, label, min, max, after?, value, by? }] }`. A change wakes nobody, so the agent reads it each time it needs it.
-- `GET /api/tasks/:id/numbers` and `PUT /api/tasks/:id/numbers/:key` `{ value }`, for everybody who sees the task. A change sends `plan_group`, or `task` for a task in no group.
+- `GET /api/tasks/:id/numbers` and `PUT /api/tasks/:id/numbers/:key` `{ value }`, for everybody who sees the task; 403 for changing it without one of its roles, and the web app then shows the number without a field. A change sends `plan_group`, or `task` for a task in no group.
 
 ### Several pictures on one card
 
@@ -444,10 +444,10 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 
 ### What a task made
 
-`features.taskResults: true`. `PUT /api/service/tasks/:id/results` `{ results: [{ name, url?, file?, newest?, picture? }] }`, for a task of an agent the service drives, while it's worked on and after: 200 `{ task }`. The whole list each time, 0 to 40; the same list again changes nothing.
+`features.taskResults: true`. `PUT /api/service/tasks/:id/results` `{ results: [{ name, url?, file?, newest?, newestFile?, picture? }] }`, for a task of an agent the service drives, while it's worked on and after: 200 `{ task }`. The whole list each time, 0 to 40; the same list again changes nothing.
 
 - Addresses only from this server's list, `CIRCLECHAT_RESULT_ADDRESSES`: any other is 400 and named in `error`, and so is every address while there's no list (`features.resultLinks: false`). A step's `url` in a status message that isn't on the list is left out, and the message stays.
-- `name` is one line of 1 to 60 characters. One of `url`, an `https:` address of the exact version, and `file`, the id of a file on the task, or neither when there's only a `picture` (`features.pictureResults: true`). `newest` is an `https:` address of a newer version. `picture` is a PNG or JPEG on the task.
+- `name` is one line of 1 to 60 characters. One of `url`, an `https:` address of the exact version, and `file`, the id of a file on the task, or neither when there's only a `picture` (`features.pictureResults: true`). `newest` is an `https:` address of a newer version; `newestFile`, not together with it, is the same as the id of a file on the task (`features.resultNewestFile: true`), and only that link goes when the file does. `picture` is a PNG or JPEG on the task.
 - The task has `results` in every route and event, and no such field without any. A picture that is gone is left out, and a result whose file is gone too.
 - The web app shows them at the top of the task's window. In the agent's status message a finished step has a small "Open" for the one thing its task made, or the names of several; without results it opens the row's `url`. A finished page, a row with `under`, opens its `url`, else its task's `url`, else its `picture`, large, and never a `file`. The list may be sent again later, such as with the page's address in place of its picture.
 
@@ -466,6 +466,14 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 `features.pageList: true`. A question may take `pages: [{ id, name, level, dialog?, mark?, note?, can? }]`, 1 to 60 in the order to show. `level` is 1 to 3: a page stands below the one it opens from, so the first is 1 and none is more than one deeper than the one before it. The web app numbers them 1, 1.1 and 1.1.1 and counts them, both without dialogs and removed ones. `mark` is `new` or `removed`; a removed page is crossed out. `note` is up to 80 characters beside the name.
 
 `features.pageListEdit: true`. With `pagesEdit: true`, on a question without `asMessage`, a person who may answer changes the list on the card. `can` says which of `remove`, `dialog` and `page` a page offers; a removed page can be put back. Each press sends the service `{ type: "pages_change", changeId, chatId, taskId, commentId, by, change }`, `change` one of `{ do: "remove" | "back" | "dialog" | "page", page, sure? }` and `{ do: "add", name, from?, sure? }`. The service answers `POST /api/service/page-changes/:changeId` within 5 seconds with the whole new list, `{ pages, picture? }`, where `picture` is `{ file, alt }`, a PNG or JPEG on the task that takes the place of the card's own when what it shows changed too, with `{ refused }`, one sentence, or with `{ confirm, button }`: a sentence and the button that sends the same change again with `sure: true`. An answer up to a minute late still counts, unless a newer change came. It's no answer to the question, which stays open.
+
+### What the agent decided by itself
+
+`features.questionDecided: true`. A question may take `decided: [{ id, group, label, value, question?, ask? }]`, 1 to 40 in the order to show. The web app lists them on the card, those of one `group`, such as a page, under its name; more than 8 are folded. Not together with `asMessage`, `groups` or `pick`.
+
+- `question: { taskId, id }` is the question the agent took by itself. "Change" asks it again and goes to it, and its answer comes on that question. One that can't be asked again (gone, taken for good, answered by a person, in another chat) is left out of the line when the card is read. Only people who may answer it have the button, and the server checks it.
+- `ask: true`: "Change" opens a field, and the person's words answer the card: `POST /api/tasks/:id/comments/:cid/answer` `{ choice: "change", text, decided: "<id>" }`. The question's `answer` then has `decided`, `text` and `said`, the line's label with the words. The card needs a choice `change` with `note: true`. No comment of its own follows.
+- A line with neither has no button.
 
 ### Answers in the chat
 

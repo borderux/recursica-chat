@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* What an agent decided by itself (ui/decidedlist.tsx): quiet lines, "Change" at their end. */
+.dl { width: 100%; min-width: 0; font-size: 14px; line-height: 1.4; }
+.dl summary { font-weight: 600; cursor: pointer; min-height: 24px; }
+.dl-group { margin-top: 10px; font-size: 13px; font-weight: 600; color: #5D6072; }
+.dl ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.dl-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 14px; align-items: baseline; }
+.dl-what { min-width: 0; overflow-wrap: anywhere; }
+.dl-what b { font-weight: 600; }
+.dl .linkbtn { min-height: 24px; font-size: 12.5px; }
+.dl summary:focus-visible, .dl button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.dl-form { display: grid; gap: 6px; margin: 6px 0 8px; }
+.dl-form label { font-size: 13px; font-weight: 600; }
+.dl-do { display: flex; gap: 8px; }
+@media (max-width: 600px) {
+  .dl summary { min-height: 44px; align-content: center; }
+  .dl .linkbtn, .dl-do .btn { min-height: 44px; }
+  .dl-form .input { font-size: 16px; }
+}
