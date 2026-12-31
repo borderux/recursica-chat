@@ -12,9 +12,10 @@ export function QuestionPicture({ picture, quiet }: { quiet?: boolean; picture: 
   const frame = useRef<HTMLDivElement>(null);
   const link = useRef<HTMLAnchorElement>(null);
   const [big, setBig] = useState(false);
-  const [gone, setGone] = useState(false);
   const src = `/api/files/${encodeURIComponent(picture.file)}/image`;
-  useEffect(() => setGone(false), [src]);
+  // by its address: an effect that clears it can come after the picture's own error
+  const [failed, setFailed] = useState("");
+  const gone = failed === src;
   // the spot in the middle of the frame, once the picture's height is known
   const show = () => {
     const f = frame.current;
@@ -51,7 +52,7 @@ export function QuestionPicture({ picture, quiet }: { quiet?: boolean; picture: 
   return (
     <div className={"q-pic" + (picture.spot ? "" : " q-pic-whole")} ref={frame} data-question-picture={picture.file}>
       <a ref={link} href={src} target="_blank" rel="noopener" aria-label={`Open the picture: ${picture.alt}`} onClick={open}>
-        <img src={src} alt={picture.alt} onLoad={show} onError={() => setGone(true)} />
+        <img src={src} alt={picture.alt} onLoad={show} onError={() => setFailed(src)} />
         {picture.spot && <span className="q-spot" style={spotBox(picture.spot)} aria-hidden="true" />}
       </a>
       {big &&

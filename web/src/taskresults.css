@@ -6,6 +6,7 @@
 .results-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
 .results-line a { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .results-line a.small { font-weight: 400; }
+.results .q-pic { width: fit-content; max-width: 100%; }
 .results .q-pic img { max-height: 260px; width: auto; max-width: 100%; object-fit: contain; }
 .step-results { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; font-size: 13px; }
 .step-results a { overflow-wrap: anywhere; }

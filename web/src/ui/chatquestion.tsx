@@ -5,7 +5,7 @@
 // through the task's own route, so the chat and the card hold one answer: the first one counts, both
 // show it, and the task leaves Needs you at once. A choice that waits for a note opens the note box; an
 // open question gets the Answer box while its task needs its person. What shows is chatquestion.ts's.
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Agent, type Task } from "../api.ts";
 import { useBus } from "../store.tsx";
 import { mergeComment, useTaskComments } from "./taskcomments.tsx";
@@ -20,7 +20,7 @@ import { MessageCard } from "./messagecard.tsx";
 import { closedInChat, newerBelow } from "../questionclosed.ts";
 import { Changing } from "./changing.tsx";
 import { AnswerBox, NoteBox } from "./answerboxes.tsx";
-import { staysFor, chatQuestionView, type ChatQuestionRef } from "../chatquestion.ts";
+import { staysFor, chatQuestionView, questionOf, type ChatQuestionRef } from "../chatquestion.ts";
 import { isClosed } from "../needsyou.ts";
 import { onlyAsks } from "../questionsaid.ts";
 import "../board.css";
@@ -53,10 +53,10 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows, changing }:
   const { list, setList, load } = useTaskComments(q.taskId);
   // for an open question, and for one with buttons whose task is finished: it has nothing to answer any more
   const status = useTaskStatus(q.taskId, chatId);
-  const view = chatQuestionView(q, list, status);
   const merge = (x: Parameters<typeof mergeComment>[1]) => setList((l) => mergeComment(l ?? [], x));
   const answers = useContext(AnswersInChat);
   const { msgs } = useContext(ChatWork);
+  const view = chatQuestionView(q, list, status, useMemo(() => new Set(msgs.map((m) => questionOf(m.meta)?.commentId).filter((x) => !!x) as string[]), [msgs]));
   // its agent makes the change asked for on it: the card stays, out of use (server/src/questionstays.ts)
   const held = view.kind === "question" && staysFor(view.q, list, status, changing);
   const asked = view.kind === "question" || view.kind === "note" ? view.q : undefined;

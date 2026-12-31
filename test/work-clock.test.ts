@@ -531,6 +531,49 @@ test("a card stays while its change is made, and changes in place; asked twice i
   }
 });
 
+test("after words of the person's own the old card stays above, and the new one is last, with one open card at a time", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc } = h.app;
+    setAgentVoice(true);
+    const t = s.task("Wireframe layout");
+    svc.updateTask(t, { status: "working" });
+    const choices = [{ value: "approve", label: "Accept layout" }, { value: "change", label: "Ask for a change", note: true }, { value: "left", label: "On the left" }];
+    const ask = async (title: string, more: object = {}) => (await s.service("POST", `/api/service/tasks/${t}/comments`, { body: title, title, choices, stays: true, ...more })).json.comment.id as string;
+    const cards = () => (svc.messages(s.chat) as any[]).filter((m) => m.meta.question).map((m) => m.meta.question.commentId);
+    const list = async () => (await s.owner.get(`/api/tasks/${t}/comments`)).json.comments as any[];
+    const q1 = await ask("Is this layout right?");
+    const mid = (await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "Is this layout right?", question: { taskId: t, commentId: q1 } })).json.messageId;
+    // sent twice, as by a double click: said once, at once, before its agent does anything
+    const twice = await Promise.all([1, 2].map(() => s.owner.post(`/api/tasks/${t}/comments/${q1}/answer`, { choice: "change", note: "Two pages are enough." })));
+    assert.deepEqual(twice.map((r) => r.status).sort(), [201, 409]);
+    const said = (svc.messages(s.chat) as any[]).filter((m) => m.authorType === "user");
+    assert.deepEqual(said.map((m) => [m.body, m.meta.answers.commentId]), [["Two pages are enough.", q1]]);
+    assert.equal(svc.message(mid)!.meta.changing, undefined, "no card is held for it");
+    assert.equal(staysFor((await list()).find((c) => c.id === q1), await list(), "working", true), false);
+    // the new one: a message of its own, below the person's words; the old one stands as it was
+    const q2 = await ask("Is this layout right?", { replaces: q1, notice: "2 pages instead of 7" });
+    assert.deepEqual(cards(), [q1, q2]);
+    assert.equal(await ask("Is this layout right?", { replaces: q1 }), q2, "asked again after a restart");
+    assert.deepEqual(cards(), [q1, q2]);
+    assert.equal((svc.messages(s.chat) as any[]).at(-1).meta.question.commentId, q2);
+    assert.equal((chatQuestionView({ taskId: t, commentId: q1, title: "" }, await list(), "needs_you", new Set(cards())) as any).q.id, q1);
+    assert.equal(svc.task(t).openQuestions, 1);
+    // said in the chat while the card was open: the same
+    svc.insertMessage({ chatId: s.chat, authorType: "user", authorId: s.me, kind: "text", body: "One page, please.", meta: {} });
+    const q3 = await ask("Is this layout right?", { replaces: q2 });
+    assert.deepEqual(cards(), [q1, q2, q3]);
+    assert.ok((await list()).find((c) => c.id === q2).closed);
+    // a press changes the card in its place
+    await s.owner.post(`/api/tasks/${t}/comments/${q3}/answer`, { choice: "left" });
+    const q4 = await ask("Is this layout right?", { replaces: q3 });
+    assert.deepEqual(cards(), [q1, q2, q4]);
+  } finally {
+    await h.close();
+  }
+});
+
 test("the browser's clock: seconds, minutes and hours, by the server's time", () => {
   assert.deepEqual([0, 7_900, 75_000, 1_214_000, 3_760_000].map(clockText), ["0s", "7s", "1m 15s", "20m 14s", "1h 2m 40s"]);
   assert.equal(clockText(-5), "0s");
@@ -581,8 +624,8 @@ test("between two steps the chat says what comes next, and a change has one time
   assert.equal(nextStep(m({}).meta, false), "Design pages");
   for (const more of [{ waiting: true }, { done: true }, { held: { taskId: "t" } }, { answered: true }, { helpers: [rows[0]] }, { helpers: [rows[1]] }, { clock: { worked: 1, since: 5 } }]) assert.equal(nextStep(m(more).meta, false), "", JSON.stringify(more));
   assert.equal(nextStep(m({}).meta, true), "", "its card waits for an answer");
-  assert.deepEqual(changeNow(100, { worked: 80, since: 40 }, m({ line: "Changing the layout." })), { kind: "working", on: "Changing the layout", says: true, clock: { worked: 0, since: 100 } });
-  assert.equal(changeNow(100, { worked: 80, since: 40 }, m({ line: "The layout is ready for you", waiting: true })).on, "Changing this");
+  assert.deepEqual(changeNow(100, { title: "Wireframe layout", work: { worked: 80, since: 40 } }, m({ line: "Changing the layout." })), { kind: "working", on: "Changing the layout", says: true, clock: { worked: 0, since: 100 } });
+  assert.equal(changeNow(100, { title: "Wireframe layout", work: { worked: 80, since: 40 } }, m({ line: "The layout is ready for you", waiting: true })).on, "Wireframe layout");
 });
 
 test("finished work goes on in its own message, last again, with its time, and what was asked of it before is over", async () => {

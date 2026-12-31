@@ -28,8 +28,6 @@ export function AskedBubble({ q, said }: { q: TaskComment; said: ReactNode }) {
   const { heading, text } = q.asMessage ? { heading: "", text: q.body } : askedWords(q);
   // its agent couldn't do it: what came out instead, and why (choiceinputs.ts)
   const { label, why } = answerParts(q) ?? {};
-  // one of a series: each answer names its question itself, so only what its message says stays
-  if (q.series) return <>{said}</>;
   return (
     <>
       {said}

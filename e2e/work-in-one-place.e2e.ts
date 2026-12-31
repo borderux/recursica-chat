@@ -202,29 +202,33 @@ test("a question is last, in its agent's color, and the clock stands while it wa
 });
 const count = (text: string, what: string) => text.split(what).length - 1;
 
-test("a change: the card stays last, out of use, with the clock and Stop, and then changes in place", async () => {
+test("a change in the person's own words: the question stays whole above them, the work runs below, and the new card is last", async () => {
   const card = () => `[data-open-question="${layoutQ}"]`;
   const holder = await page.$eval(card(), (e) => (e.closest("[data-msg-id]") as HTMLElement).dataset.msgId);
   await page.type(`${card()} textarea`, "Please put the filters above the plants.");
   await page.click(`${card()} form button`);
-  await page.waitForSelector(`[data-changing="${layoutQ}"] [data-work-clock="runs"]`, { timeout: 10_000 });
-  await patch({ line: "I'm moving the filters.", waiting: false });
-  await waitFor(async () => (await page.$(`[data-mid="${work}"]`)) === null, "the card is the work's only place", 10_000, 100);
+  const old = `[data-asked="${layoutQ}"]`;
+  await page.waitForSelector(old, { timeout: 10_000 });
+  await patch({ line: "Changing the layout", waiting: false });
+  await waitFor(async () => (await last()) === work && /Changing the layout/.test(await inner(`[data-mid="${work}"]`)), "the work is last", 10_000, 100);
+  assert.match(await inner(old), /three columns/, "whole");
+  assert.ok(await page.$(`${old} [data-question-picture]`), "with its picture");
+  assert.equal((await page.$$(`${old} :is(button, textarea, input)`)).length, 0, "nothing to press");
+  assert.equal(await page.$(card()), null);
+  assert.match(await inner(`.m.me [data-answers="${layoutQ}"]`), /Please put the filters above the plants\./);
+  assert.equal(count(await inner(".thread"), "Please put the filters above the plants."), 1, "their words once");
   assert.equal((await page.$$('.thread [data-work-clock="runs"]')).length, 1);
   assert.equal((await page.$$(".thread [data-stop-work]")).length, 1);
-  assert.equal(await page.$$eval(`${card()} button, ${card()} textarea`, (l) => l.every((e) => e.matches(":disabled"))), true, "out of use");
-  assert.match(await inner(`.m.me [data-answers="${layoutQ}"]`), /Please put the filters above the plants\./);
-  assert.match(await inner(`[data-changing="${layoutQ}"]`), /Please put the filters above the plants\./, "what they asked for stands with the change");
-  const id = say("The rest looks good.");
-  await waitFor(async () => (await order()).slice(-2).join() === [id, holder].join(), "a new message goes above the card", 10_000, 100);
   await shot("4-a-change-the-card-stays");
   const title = "Is this layout right for both pages?";
   layoutQ = (await service("POST", `/api/service/tasks/${tasks[LAYOUT]}/comments`, { title, body: "The filters are above the plants now, and the plants in four columns.", choices: [{ value: "approve", label: "Go ahead" }, { value: "change", label: "Ask for a change", note: true }], ownAnswer: true, stays: true, replaces: layoutQ, picture: await picture(true) })).comment.id;
   await patch({ line: "The layout is ready for you.", waiting: true });
   await page.waitForSelector(`${card()} button:not(:disabled)`, { timeout: 10_000 });
-  assert.equal(await page.$eval(card(), (e) => (e.closest("[data-msg-id]") as HTMLElement).dataset.msgId), holder, "the same place");
+  const now = await page.$eval(card(), (e) => (e.closest("[data-msg-id]") as HTMLElement).dataset.msgId);
+  assert.notEqual(now, holder, "a card of its own");
+  assert.ok(await page.$(old), "the old one still stands");
   assert.match(await inner(card()), /four columns/);
-  assert.equal(await last(), holder);
+  assert.equal(await last(), now);
 });
 
 test("the answer is the person's own message, on the right, and the work goes on at the end", async () => {

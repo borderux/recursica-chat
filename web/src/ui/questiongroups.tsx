@@ -3,7 +3,7 @@
 // several can be true and round buttons where one can, what the agent suggests ticked already, and one button that
 // sends all of it. Pressed too early, it says at the first group without an answer what it needs, and goes there. With `groupsButton`, the groups are in a
 // window behind a button with a pencil: "Apply changes" sends them, "Cancel" changes nothing.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, type AnswerFile, type TaskComment } from "../api.ts";
 import { canSend, choose, firstMissing, GROUPS, groupsBody, needs, startOf, typed, type Group, type GroupNow, type GroupsNow } from "../questiongroups.ts";
@@ -34,6 +34,8 @@ const grows = (el: HTMLTextAreaElement | null) => {
 function OneGroup({ g, now, files, disabled, missing, onChange, onFiles }: { /** what it still needs, said at it */ missing: string; g: Group; now: GroupNow; files: File[]; disabled: boolean; onChange: (n: GroupNow) => void; onFiles: (f: File[]) => void }) {
   const id = useId();
   const picker = useRef<HTMLInputElement>(null);
+  const own = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => grows(own.current), [now.text]);
   return (
     <fieldset className="q-group" data-group={g.id} disabled={disabled} aria-describedby={missing ? `${id}-need` : undefined}>
       <legend className="q-group-name">{g.label}</legend>
@@ -74,7 +76,7 @@ function OneGroup({ g, now, files, disabled, missing, onChange, onFiles }: { /**
           })}
         </div>
       )}
-      {g.own && <textarea ref={grows} className={"input" + (g.choices.length ? " q-group-else" : "")} rows={g.choices.length ? 1 : 2} aria-label={g.choices.length ? `${g.label}: something else` : g.label} placeholder={g.choices.length ? "Something else" : undefined} value={now.text} maxLength={1000} onChange={(e) => onChange(typed(g, now, e.target.value))} />}
+      {g.own && <textarea ref={own} className={"input" + (g.choices.length ? " q-group-else" : "")} rows={g.choices.length ? 1 : 2} aria-label={g.choices.length ? `${g.label}: something else` : g.label} placeholder={g.choices.length ? "Something else" : undefined} value={now.text} maxLength={1000} onChange={(e) => onChange(typed(g, now, e.target.value))} />}
     </fieldset>
   );
 }

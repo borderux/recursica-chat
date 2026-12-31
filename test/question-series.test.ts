@@ -97,7 +97,7 @@ test("a choice that ends the series moves the task on at once", async () => {
   }
 });
 
-test("in the chat one message carries the series: the next question gets no message, and shows in the first one's place", async () => {
+test("in the chat each question of a series has a message of its own, below the answer before it; one from before that shows in the first one's place", async () => {
   const h = await startApp();
   const was = process.env.CIRCLECHAT_AGENT_VOICE;
   process.env.CIRCLECHAT_AGENT_VOICE = "on";
@@ -112,8 +112,10 @@ test("in the chat one message carries the series: the next question gets no mess
     assert.equal(view.q.id, one.id);
     assert.equal(nextWords(view.q), "Your answer is kept. Question 2 of 3 comes here next.");
     const two = (await s.ask(2)).json.comment;
-    assert.equal(h.app.driven.questions.look(two.createdAt + 3 * QUESTION_GRACE_MS), 0, "carried by the first one's message");
-    assert.deepEqual(asked(), [one.id]);
+    assert.equal(h.app.driven.questions.look(two.createdAt + 3 * QUESTION_GRACE_MS), 0, "it has its message already");
+    assert.deepEqual(asked(), [one.id, two.id]);
+    assert.equal((h.app.svc.messages(s.chat.id) as any[]).at(-1).meta.question.commentId, two.id, "last in the chat, at once");
+    assert.equal((chatQuestionView(ref, await s.comments(), "needs_you", new Set(asked())) as any).q.id, one.id, "the first one stays with its answer");
     view = chatQuestionView(ref, await s.comments(), "needs_you");
     assert.equal(view.q.id, two.id, "the next question, in the same place");
     assert.equal(seriesWords(view.q), "2 of 3");

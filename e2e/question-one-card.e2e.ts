@@ -72,7 +72,7 @@ const KINDS: Kind[] = [
     title: "Should dates read Jan 5, 2030?",
     ask: { choices: [{ value: "fix", label: "Fix it" }, { value: "fine", label: "It's fine" }], series: { id: "week", at: 1, of: 1 } },
     answer: click("fine"),
-    line: "Should dates read Jan 5, 2030? It's fine",
+    line: "It's fine",
     short: new RegExp(`^It's fine\\. ${WHO}$`),
     closes: "done",
   },

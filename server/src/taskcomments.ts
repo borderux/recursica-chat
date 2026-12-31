@@ -108,7 +108,7 @@ import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./ques
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
 import { GROUPS, changesSomething, checkGroups, groupAnswers, groupsSaid, parseGroups, storedGroupAnswers, type GroupAnswers, type QuestionGroup } from "./questiongroups.ts";
 import { parsePictures, type LabelledPicture } from "./questionpictures.ts";
-import { changing, parseStays, replacedBy, takePlace } from "./questionstays.ts";
+import { changing, nextOfSeries, parseStays, replacedBy, takePlace } from "./questionstays.ts";
 import { bareChoices, keptOf, named, namedChoices, namesAtStart, parseAlone, parseLink, withKept, workBefore, type QuestionLink } from "./questioncards.ts";
 import { choiceRefusal, forPerson, rolesToAnswer, valuesFor, withChoiceRoles } from "./choiceroles.ts";
 import { MAX_PICK_CHOICES, checkPick, checkPickChoice, joined, parsePick, parseUnavailable, pickedChoices, questionOf, setAside, storedPick, storedPicks, type Pick as QuestionPick } from "./questionpick.ts";
@@ -523,6 +523,7 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
   if (choices && (stays.optional || !holdForQuestion(app, taskId)) && task.planId) app.svc.refreshPlanCard(task.planId);
   if (choices) takePlace(app, task, cid, stays.replaces, at);
+  if (series) nextOfSeries(app, task, cid, series.id);
   // the comment a note choice waited for: the task goes on (taskanswered.ts)
   const noteFor = author.type === "user" && !choices ? waitedNote(app.db, taskId, cid) : undefined;
   if (noteFor) {
@@ -633,7 +634,7 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
     const names = !grouped && files.length ? (files as string[]).map((f) => (db.prepare("SELECT name FROM files WHERE id = ?").get(f) as any)?.name).filter(Boolean).join(", ") : "";
     const said = given ? `${taken!.label}: ${given.label}` : names ? `${label}: ${names}` : grouped && groupsButton ? groupsSaid(groups!, grouped, true, "\n") || label : label; // each change on its own line
     bringQuestion(app, app.svc.task(taskId).chatId, taskId, questionId);
-    sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId, ...(q.series && q.title ? { asked: q.title } : {}) });
+    sayAnswer(app, app.svc.task(taskId).chatId, userId, note ?? said, { taskId, commentId: questionId });
   }
   // its card stays while the change is made (questionstays.ts)
   changing(app, app.svc.task(taskId).chatId, questionId, q.choices, "ends" in picked && picked.ends ? { value: picked.value, ends: true } : { value: picked.value }, at);
