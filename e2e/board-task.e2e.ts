@@ -334,6 +334,7 @@ test("a task an agent runs: Cancel task only, an Answer box when it needs you, w
   assert.equal(await page.$$(`${DIALOG} select[aria-label="Status"], ${DIALOG} button[aria-label^="Reopen"], .overlay [data-cancel-task]`).then((l) => l.length), 0, "no status control at all");
   assert.equal(await page.$$(`[data-task="${ids.email}"] select, [data-task="${ids.email}"] button`).then((l) => l.length), 0, "none on the card either");
   // it finished three hours ago: yesterday, for a run shortly after midnight
+  await openDetails();
   assert.match(await dialogText(), /Finished\s*Done by Writer, (?:today|yesterday) at \d{1,2}:\d\d(\s[AP]M)?/);
   assert.match(await page.$eval(`[data-task="${ids.email}"] .board-finished`, (e) => (e as HTMLElement).innerText), /^Done by Writer, (?:today|yesterday) at /, "the card says it too");
   await page.keyboard.press("Escape");
@@ -342,6 +343,7 @@ test("a task an agent runs: Cancel task only, an Answer box when it needs you, w
 
 test("live: a change on the server reaches the open task, and an archived one says not found", async () => {
   await openCard(ids.publish);
+  await openDetails();
   h.app.svc.setTaskProgress(ids.publish, "Step 1 of 4");
   await waitFor(async () => /Step 1 of 4/.test(await dialogText()), "the progress line, live", 10_000, 100);
   h.app.svc.updateTask(ids.publish, { status: "needs_you" });

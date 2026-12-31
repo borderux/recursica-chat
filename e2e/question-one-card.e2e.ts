@@ -229,6 +229,7 @@ test("work keeps its task list; while its question waits, the question has its w
   assert.match(await inner(OVERLAY), /Draft the page/, "the work, with its way to end it");
   await page.click(`${OVERLAY} button[data-choice="dark"]`);
   await waitFor(async () => /In progress/.test(await inner(OVERLAY)), "the work goes on", 10_000, 100);
+  await page.$eval(`${OVERLAY} [data-task-details]`, (e) => ((e as HTMLDetailsElement).open = true));
   all = await inner(OVERLAY);
   assert.match(all, /Task list Week plan/, "in the task's window");
 });
@@ -373,7 +374,11 @@ test("a question nobody answered on a finished task: closed, with nothing to ans
     assert.equal(await inner(`${at}${card} [data-question-closed]`), "This question is closed. Nobody answered it.");
     assert.equal(await page.$$(`${at}${card} button, ${at}${card} textarea`).then((l) => l.length), 0, "nothing to answer");
   };
-  await over(""); // live, with no reload
+  // live, with no reload: the question whole, with why nobody can answer it any more
+  await page.waitForSelector(`[data-closed-question="${second}"]`, { timeout: 10_000 });
+  assert.equal(await inner(`[data-closed-question="${second}"]`), "This question is closed. Nobody answered it.");
+  assert.match(await inner(`.asked[data-asked="${second}"]`), /In blue or in green\?/);
+  assert.equal(await page.$(card), null, "nothing to answer");
 
   await page.goto(`${h.url}/board?chat=${chat}&task=${task}`, { waitUntil: "networkidle0" });
   await over(`${OVERLAY} `);
