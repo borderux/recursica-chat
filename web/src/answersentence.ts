@@ -58,10 +58,12 @@ export function chosenLine(p: AnswerParts, name: string): string {
 }
 
 /** A question's parts for its answered line; null while it has no answer. */
-export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string; said?: string; why?: string }[] | null; answer?: { choice: string; choices?: string[]; given?: { label: string }; text?: string } | null }): AnswerParts | null {
+export function answerParts(q: { title?: string; body: string; choices?: { value: string; label: string; menu?: string; decided?: string; said?: string; why?: string }[] | null; answer?: { choice: string; said?: string; choices?: string[]; given?: { label: string }; text?: string } | null }): AnswerParts | null {
   const a = q.answer;
   if (!a) return null;
   if (a.choice === "own") return { question: questionLine(q), label: "", own: true, text: a.text };
+  // several questions on one card: the answer's own line (questiongroups.ts)
+  if (a.said) return { question: questionLine(q), label: a.said };
   // picked from a dropdown, one or more: every label (questionpick.ts)
   if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);

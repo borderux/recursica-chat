@@ -49,6 +49,12 @@ export function questionHeading(q: Pick<TaskComment, "title" | "body">): string 
   return first.includes("\n") || first.length > MAX_HEADING ? "" : first;
 }
 
+/** An answered question in the chat: its one line, and the text that opens from it. No heading: its text is all there is. */
+export function askedWords(q: Pick<TaskComment, "title" | "body">): { heading: string; text: string } {
+  const heading = questionHeading(q);
+  return { heading, text: heading ? textUnderTitle(heading, q.body) : "" };
+}
+
 /**
  * The task lists the chat doesn't draw: each of their tasks is only a question, and a message in the
  * chat shows that question. A list with any work in it, or with a question no message shows, is drawn.

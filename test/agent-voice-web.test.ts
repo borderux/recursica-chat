@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { agentVoiceOn, answered, answerRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, shownLine, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
+import { agentVoiceOn, answered, answerRows, inRows, helperCard, helperControls, helperHref, helperStateLabel, linkParts, plansShownAsStatus, quietLine, setAgentVoice, shownLine, statusView, voiceOf, WAITING_LINE } from "../web/src/agentvoice.ts";
 
 const msg = (kind: string, meta: Record<string, any> = {}, body = "") => ({ kind, meta, body });
 
@@ -122,6 +122,14 @@ test("a helper's links: its url on its name, and each http(s) address in its lin
   assert.deepEqual(linkParts("Reading section 3"), [{ text: "Reading section 3" }], "no address");
   assert.deepEqual(linkParts(""), []);
   assert.deepEqual(linkParts("javascript:alert(1) and <b>x</b>"), [{ text: "javascript:alert(1) and <b>x</b>" }], "javascript: isn't linked; the rest stays text");
+});
+
+test("a row's lines stand right under it, and a row with a task hides the list of that task's plan", () => {
+  const row = (id: string, more = {}) => ({ id, name: id, line: "", state: "running" as const, ...more });
+  assert.deepEqual(inRows([row("pages"), row("preview"), row("list", { under: "pages" }), row("lost", { under: "gone" }), row("form", { under: "pages" })]).map((r) => r.id), ["pages", "list", "form", "preview", "lost"]);
+  const plan = { kind: "plan", meta: { planId: "p2", steps: [{ id: "t1" }, { id: "t2" }] } };
+  const other = { kind: "plan", meta: { planId: "p3", steps: [{ id: "t9" }] } };
+  assert.deepEqual([...plansShownAsStatus([plan, other, { kind: "status", meta: { planId: "p1", helpers: [row("list", { under: "pages", taskId: "t2" })] } }], true)].sort(), ["p1", "p2"]);
 });
 
 const WEB = new URL("../web/", import.meta.url).pathname;

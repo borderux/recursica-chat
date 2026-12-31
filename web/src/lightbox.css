@@ -15,4 +15,8 @@
 /* on a phone it opens as high as the screen lets it, to move along with a finger; a tap shows all of it */
 .lightbox-stage.zoomed { display: block; overflow: auto; }
 .lightbox-stage.zoomed > .lightbox-img { width: auto; height: auto; max-width: none; max-height: none; min-width: 230vw; border-radius: 8px; }
+/* the arrows stay in reach of a thumb while the picture moves */
+.lightbox-stage.zoomed > .lightbox-nav { position: fixed; z-index: 1; bottom: calc(52px + env(safe-area-inset-bottom)); background: rgba(22, 24, 30, .82); }
+.lightbox-stage.zoomed > .prev { left: 16px; }
+.lightbox-stage.zoomed > .next { right: 16px; }
 .lightbox-hint { flex: none; padding: 8px 16px calc(10px + env(safe-area-inset-bottom)); text-align: center; font-size: 13px; opacity: .8; }

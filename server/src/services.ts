@@ -424,8 +424,8 @@ export class Services {
       const mem = this.db.prepare("SELECT ts AS last_read_ts, marked_unread FROM chat_reads WHERE chat_id = ? AND user_id = ?").get(c.id, uid) as any;
       const realUnread = (
         this.db
-          .prepare(`SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND ts > ? AND NOT (author_type = 'user' AND author_id = ?) AND ${NOT_QUIET}`)
-          .get(c.id, mem?.last_read_ts ?? 0, uid) as any
+          .prepare(`SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND ts > ? AND COALESCE(CASE WHEN json_valid(meta) THEN json_extract(meta, '$.askedAt') END, ts) > ? AND NOT (author_type = 'user' AND author_id = ?) AND ${NOT_QUIET}`)
+          .get(c.id, mem?.last_read_ts ?? 0, mem?.last_read_ts ?? 0, uid) as any
       ).n;
       const markedUnread = !!mem?.marked_unread;
       const unread = markedUnread ? Math.max(1, realUnread) : realUnread;

@@ -623,7 +623,7 @@ export interface TaskComment {
   /** A question's choices, its answer once there is one; on an answer, what it answers and the value chosen. */
   choices?: { value: string; label: string; note?: true; file?: true; description?: string; recommended?: true; reason?: string; decided?: string; ends?: true; small?: true; unavailable?: string; menu?: string; now?: true; list?: ChoiceList; field?: ChoiceField; said?: string; why?: string }[] | null;
   /** On an answer in the person's own words, `choice` is "own" and `text` holds it. A file choice's answer holds its `files`. */
-  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; given?: { value: string; label: string }; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
+  answer?: { by: { type: "user" | "agent"; id: string; name: string; handle?: string }; choice: string; choices?: string[]; given?: { value: string; label: string }; groups?: Record<string, { values: string[]; text?: string; files?: string[] }>; said?: string; at: number; text?: string; files?: AnswerFile[]; trains?: boolean } | null;
   /** On a question: its short title, and whether people may answer in their own words. */
   title?: string;
   ownAnswer?: true;
@@ -646,8 +646,15 @@ export interface TaskComment {
   link?: { label: string; url: string };
   /** On a question: its card stays while its change is made; the question it took the place of; and a line above its buttons (server/src/questionstays.ts). */
   stays?: true;
+  /** On a question nobody has to answer: it stands where it was said, and doesn't wait. */
+  optional?: true;
   replaces?: string;
   notice?: string;
+  /** Several questions on one card, and the button of their window (server/src/questiongroups.ts). The answer then has `groups`, and `said`, all of it in one line. */
+  groups?: { id: string; label: string; choices: { value: string; label: string; description?: string; recommended?: true; file?: true; note?: true }[]; many?: true; own?: true }[];
+  groupsButton?: string;
+  /** Several pictures (server/src/questionpictures.ts). */
+  pictures?: { file: string; label: string }[];
 }
 export interface Memory {
   id: string;
@@ -900,7 +907,7 @@ export type BusEvent =
   | { type: "browser_status"; agentId: string; chatId?: string; status: BrowserStatus }
   | { type: "browser_action"; agentId: string; chatId?: string; action: BrowserActionEvent }
   | { type: "browser_image"; image: BrowserImageStatus }
-  | { type: "typing"; chatId: string; agentId: string; on: boolean; stop?: true; doing?: Doing }
+  | { type: "typing"; chatId: string; agentId: string; on: boolean; doing?: Doing }
   | { type: "approval"; approval: Approval }
   | { type: "task"; chatId: string; task: Task }
   | { type: "task_deleted"; chatId: string; taskId: string }

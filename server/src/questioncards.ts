@@ -24,6 +24,8 @@ import { CommentRefusal, announce, table, type Choice } from "./taskcomments.ts"
 import { holdsName, swapWords } from "./plangrouptitles.ts";
 import { afterTitle, sameQuestion } from "./samequestion.ts";
 import type { Stays } from "./questionstays.ts";
+import type { QuestionGroup } from "./questiongroups.ts";
+import type { LabelledPicture } from "./questionpictures.ts";
 
 export const MAX_LINK_LABEL = 40;
 export const MAX_LINK_URL = 2000;
@@ -40,6 +42,11 @@ export interface Kept extends Stays {
   work?: true;
   /** Names that changed since it was asked, oldest first: [before, after]. */
   names?: [string, string][];
+  /** Several questions on the card, and the button of their window (questiongroups.ts). */
+  groups?: QuestionGroup[];
+  groupsButton?: string;
+  /** Several pictures (questionpictures.ts). */
+  pictures?: LabelledPicture[];
 }
 
 const refuse = (why: string): never => {

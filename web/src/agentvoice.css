@@ -8,6 +8,10 @@
 /* the states, the names and the times each in a column of their own */
 .voice-helpers { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: minmax(66px, max-content) minmax(0, 1fr) max-content; gap: 6px 8px; font-size: 13.5px; }
 .voice-helpers li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; row-gap: 2px; }
+/* a line under a step, such as each page under "Design pages" */
+.voice-under .voice-name { padding-left: 14px; }
+.voice-under .voice-name b { font-weight: 500; }
+.voice-group { font-size: 12.5px; color: var(--ink-3); margin: 0 0 2px 12px; overflow-wrap: anywhere; }
 .voice-name { min-width: 0; overflow-wrap: anywhere; }
 .voice-helpers b { font-weight: 600; }
 .voice-out { color: var(--ink-3); text-decoration: none; font-size: 12.5px; }

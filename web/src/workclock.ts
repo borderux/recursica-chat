@@ -9,6 +9,8 @@ export interface WorkClock {
   since: number | null;
   /** It stopped by itself then: nothing was heard from the agent any more. */
   silent?: number;
+  /** Its agent is there and doesn't work on it right now. */
+  turn?: true;
 }
 
 let ahead = 0;
@@ -33,3 +35,6 @@ export function clockText(ms: number): string {
 
 /** A line without the minutes an agent counted itself, "Writing the summary, 3 minutes so far": the clock says them. */
 export const withoutMinutes = (line: string): string => line.replace(/[,;]?\s*\b\d+ (?:minutes?|min|hours?|h)(?: \d+ min(?:utes?)?)? so far\.?$/i, "").trimEnd();
+
+/** Said of work that stands at "working" while its agent, which is there, doesn't work on it. */
+export const TURN = "Waiting for its turn";

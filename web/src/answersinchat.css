@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* An answered question in the chat, and a person's answer to one of a series (ui/answersinchat.tsx). */
-.bub.asked { cursor: pointer; }
+.asked-q { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.asked-q > svg { flex: none; margin-left: auto; opacity: .6; }
+.asked-q[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.bub.asked > .q-look { margin-top: 8px; }
+.asked-card { margin-left: 12px; }
+.asked-more { display: grid; gap: 4px; justify-items: start; min-width: 0; max-width: 100%; }
+@media (pointer: coarse) { .asked-q, .asked-card { min-height: 44px; } }
 .asked-why { margin-left: 12px; color: var(--ink-2); }
 .answers-what { display: block; font-size: 12.5px; opacity: .75; margin-bottom: 2px; }
 /* a question's card has its agent's color, like its other bubbles */

@@ -51,6 +51,8 @@ export function answerParts(q: Pick<TaskComment, "title" | "body" | "choices" | 
   const a = q.answer;
   if (!a) return null;
   if (a.choice === "own") return { question: questionLine(q), label: "", own: true, text: a.text };
+  // several questions on one card: the answer's own line (questiongroups.ts)
+  if (a.said) return { question: questionLine(q), label: a.said };
   // picked from a dropdown, one or more: every label (questionpick.ts)
   if (a.choices) return { question: questionLine(q), label: joined(a.choices.map((v) => q.choices?.find((x) => x.value === v)?.label ?? v)) };
   const c = q.choices?.find((x) => x.value === a.choice);

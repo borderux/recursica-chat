@@ -13,7 +13,7 @@ export type BusEvent =
   | { type: "browser_status"; agentId: string; chatId?: string; status: BrowserStatus }
   | { type: "browser_action"; agentId: string; chatId?: string; action: BrowserActionEvent }
   | { type: "browser_image"; image: BrowserImageStatus }
-  | { type: "typing"; chatId: string; agentId: string; on: boolean; stop?: true; doing?: Doing }
+  | { type: "typing"; chatId: string; agentId: string; on: boolean; doing?: Doing }
   | { type: "approval"; approval: unknown }
   | { type: "task"; chatId: string; task: unknown }
   | { type: "memory"; memory: unknown }

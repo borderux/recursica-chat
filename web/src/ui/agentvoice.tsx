@@ -7,9 +7,9 @@ import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
 import { goesOn } from "../worklast.ts";
-import { ChatWork } from "./chatwork.ts";
+import { ChatWork, GroupAbove } from "./chatwork.tsx";
 import { MoreMenu } from "./moremenu.tsx";
-import { answered, answerRows, helperCard, helperHref, helperStateLabel, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, STOPPING, stopping, voiceOf } from "../agentvoice.ts";
+import { answered, answerRows, helperCard, helperHref, helperStateLabel, inRows, linkParts, nextStep, pausedRow, plansShownAsStatus, shownLine, stopPlace, type StatusHelper, statusView, STOPPING, stopping, stoppedWords, voiceOf } from "../agentvoice.ts";
 import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
@@ -95,17 +95,21 @@ function HelperName({ h }: { h: StatusHelper }) {
   );
 }
 
+/** Its agent is there and doesn't work on it right now (server/src/workclock.ts). */
+const turnRow = (h: StatusHelper) => h.state === "running" && !!h.clock?.turn;
+
 /** The steps of a piece of work: each with its state, its name, its line and how long it took. */
 function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
   return (
     <ul className={"voice-helpers" + className}>
-      {rows.map((h) => (
-        <li key={h.id}>
-          <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : helperStateLabel(h)}</span>
+      {inRows(rows).map((h) => (
+        <li key={h.id} className={h.under ? "voice-under" : undefined}>
+          <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) || turnRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : turnRow(h) ? "waiting" : helperStateLabel(h)}</span>
           <span className="voice-name">
             <HelperName h={h} />
           </span>
-          {!still && h.state !== "waiting" && <WorkClock c={h.clock} />}
+          {/* one clock at a time: the line's that runs, not its step's too */}
+          {!still && h.state !== "waiting" && !(h.clock?.since && rows.some((x) => x.under === h.id && x.clock?.since)) && <WorkClock c={h.clock} />}
           {h.line && (
             <span className="voice-hline">
               <VoiceText text={h.line} />
@@ -151,10 +155,11 @@ function Folded({ text, clock, rows, more, className = "" }: { text: string; clo
 /** The steps an answer keeps from its status message, under its text in the thread, folded to one line. */
 export function AnswerRows({ m }: { m: Message }) {
   const rows = answerRows(m);
+  const steps = rows.filter((r) => !r.under);
   if (!rows.length) return null;
   return (
     <div className="voice-answer">
-      <Folded text={rows.length === 1 ? rows[0].name : `${rows.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
+      <Folded text={steps.length === 1 ? steps[0].name : `${steps.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
     </div>
   );
 }
@@ -222,14 +227,15 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
   // stopped, but its service still works on it: that shows, and "Stopped" only after it
   const winds = m.meta?.stopped === true && winding?.has(m.authorId) && !msgs.some((x) => x.authorId === m.authorId && (x.kind as string) === "status" && x.ts > m.ts);
   const still = winds || stopping(m.meta);
+  const ended = m.meta?.stopped === true ? stoppedWords(shown.text, !!winds) : undefined;
   const stopper = (
     <>
-      {m.meta?.stopped === true && <span className="small muted voice-stop" data-stopped={winds ? undefined : true}>{winds ? STOPPING : "Stopped"}</span>}
+      {ended?.mark && <span className="small muted voice-stop" data-stopped={winds ? undefined : true}>{ended.mark}</span>}
       <StopWork m={m} />
     </>
   );
   const next = nextStep(m.meta ?? {}, tasks.some((t) => t.assigneeId === m.authorId && t.status === "needs_you"));
-  const said = next ? `Next: ${next}` : shown.text;
+  const said = next ? `Next: ${next}` : (ended?.line ?? shown.text);
   const line = <WithTimes text={said} />;
   const runs = !!clock?.since;
   const silent = clock?.silent && !runs ? clock.silent : 0;
@@ -242,6 +248,7 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
       {last ? <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} /> : <span className="spacer" />}
       <div className="stackm">
         {first && <span className="name">{nameLine(a)}</span>}
+        <GroupAbove m={m} />
         <div className="bub agent">
           {whole ? (
             <>

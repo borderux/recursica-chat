@@ -317,8 +317,11 @@ for (const [what, file] of Object.entries(FILES))
     const to = process.env.QUESTION_CARD_PNG;
     if (to && !cut) await savePicture(to, [["Before the answer", open], ["After the answer", answered]], width);
 
-    // the question opens the details, over the chat
-    await page.click(`.asked[data-asked="${q}"]`);
+    // the question opens what it was about, in its place, and from there the details, over the chat
+    await page.click(`.asked[data-asked="${q}"] .asked-q`);
+    await page.waitForSelector("[data-asked-more]", { timeout: 10_000 });
+    assert.match(await inner("[data-asked-more]"), /There are none yet\./);
+    await page.click("[data-asked-more] [data-open-card]");
     await page.waitForSelector(`${OVERLAY} [data-answered-by]`, { timeout: 10_000 });
     const all = await inner(OVERLAY);
     assert.equal(count(all, `How should I use ${file}?`), 1, all);

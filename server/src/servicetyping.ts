@@ -13,8 +13,9 @@
 // - The web app already takes the bubble down when the agent's message comes, and any agent message,
 //   such as the service's own agent message or status message, does that.
 //
-// - `stop: true` on the event: the agent takes a stop (agentstop.ts), so the bubble has the button too.
-// - It goes when the agent writes a message or its work ends (a status message that is done). A service whose
+// - The bubble is dots and nothing else: Stop stands in the agent's work bubble (agentvoice.ts).
+// - It goes when the agent writes a message, asks a question somebody has to answer, also one in the place of an
+//   earlier one, or its work ends (a status message that is done). A service whose
 //   agent works on says true again, and it is back: it never hides that an agent works.
 //
 // It works with agent voice on or off: it shows only that the agent is working, never any text.
@@ -23,7 +24,6 @@ import type { Hono } from "hono";
 import type { App } from "./app.ts";
 import type { ServiceAccount } from "./serviceaccounts.ts";
 import type { ServiceScope } from "./serviceplans.ts";
-import { noStop } from "./agentstop.ts";
 
 export const TYPING_MS = 45_000;
 
@@ -33,13 +33,13 @@ const shown = new WeakMap<App, Map<string, unknown>>();
 /** Whether an agent's bubble is on in any chat. */
 export const typesNow = (app: App, agentId: string): boolean => [...(shown.get(app)?.keys() ?? [])].some((k) => k.endsWith(`\n${agentId}`));
 
-/** GET /api/chats/:id/typing → { typing: [{ agentId, stop? }] }: the bubbles that are on, for a page opened later. */
+/** GET /api/chats/:id/typing → { typing: [{ agentId }] }: the bubbles that are on, for a page opened later. */
 export function registerTypingPeople(api: Hono<any>, app: App, can: { seesChat: (u: any, chatId: string) => boolean }): void {
   api.get("/api/chats/:id/typing", (c) => {
     const id = c.req.param("id");
     if (!can.seesChat(c.get("user"), id)) return c.json({ error: "no such chat" }, 404);
     const agents = [...(shown.get(app)?.keys() ?? [])].map((k) => k.split("\n")).filter(([chat]) => chat === id).map(([, a]) => a);
-    return c.json({ typing: agents.map((agentId) => ({ agentId, ...(noStop(app.db, agentId) ? {} : { stop: true }) })) });
+    return c.json({ typing: agents.map((agentId) => ({ agentId })) });
   });
 }
 
@@ -60,15 +60,16 @@ export function registerServiceTyping(api: Hono<any>, app: App, scope: ServiceSc
     const key = `${chatId}\n${agentId}`;
     const t = timers.get(key);
     if (t) clearTimeout(t);
-    else bus.emitEvent({ type: "typing", chatId, agentId, on: true, ...(noStop(app.db, agentId) ? {} : { stop: true }) });
+    else bus.emitEvent({ type: "typing", chatId, agentId, on: true });
     const next = setTimeout(() => off(chatId, agentId), ms);
     next.unref?.();
     timers.set(key, next);
   };
 
-  // it said something, or its work ended: the bubble goes, as on the page, until the service says true again
+  // it said something, asked something, or its work ended: the bubble goes, as on the page, until the service says true again
   bus.onEvent((e: any) => {
     if (e.type === "message" && e.message?.authorType === "agent") off(e.chatId, e.message.authorId);
+    if (e.type === "task_comment" && e.comment?.author?.type === "agent" && e.comment.choices && !e.comment.answer && !e.comment.closed && !e.comment.deleted && !e.comment.optional) off(e.chatId, e.comment.author.id);
     if (e.type === "message_updated" && e.message?.kind === "status" && e.message.meta?.done === true) off(e.chatId, e.message.authorId);
   });
 
