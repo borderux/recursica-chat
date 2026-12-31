@@ -10,6 +10,8 @@
 .new-question .btn { position: absolute; bottom: 10px; box-shadow: 0 4px 16px rgba(23, 24, 31, .18); }
 /* the number on the board's icon looks as it did inside the link, with more room for a finger */
 .rail-numbered { position: relative; }
-.rail-numbered > .badge { position: absolute; top: 4px; right: 3px; min-width: 18px; height: 18px; border: 0; border-radius: 99px; background: var(--waiting); color: #fff; font: inherit; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; cursor: pointer; }
-.rail-numbered > .badge::after { content: ""; position: absolute; inset: -6px; }
-.rail-numbered > .badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the button starts right of the icon's middle, which stays the board's, and has its room outward */
+.rail-number { position: absolute; top: -4px; left: calc(50% + 2px); min-width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.rail-number .badge { min-width: 18px; height: 18px; border-radius: 99px; background: var(--waiting); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
+.rail-number:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 99px; }
+@media (max-width: 1023px) { .rail-number { top: 0; min-width: 32px; height: 100%; align-items: start; padding-top: 3px; } }

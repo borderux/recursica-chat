@@ -20,7 +20,7 @@ const ICON = '.rail a[aria-label="Board"]';
 const text = (p: Page) => p.evaluate(() => document.body.innerText);
 const waitText = (p: Page, re: RegExp, what: string, ms = 20_000) => waitFor(async () => re.test(await text(p)), what, ms, 150);
 /** The number on the icon, or 0 when it shows none. */
-const badge = () => page.evaluate((s) => Number(document.querySelector(`${s} .badge`)?.textContent ?? 0), ICON);
+const badge = () => page.evaluate(() => Number(document.querySelector(".rail-numbered .badge")?.textContent ?? 0));
 const waitBadge = (n: number, what: string) => waitFor(async () => (await badge()) === n || null, `${what} (badge ${n})`, 10_000, 100);
 const columns = () => page.evaluate(() => [...document.querySelectorAll("[data-col]")].map((c) => c.getAttribute("data-col")));
 const cards = (col: string) => page.evaluate((col) => [...document.querySelectorAll(`[data-col="${col}"] [data-task]`)].map((c) => c.getAttribute("data-task")), col);

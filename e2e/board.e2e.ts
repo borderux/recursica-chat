@@ -99,12 +99,12 @@ after(async () => {
   await h?.close();
 });
 
-const badge = () => page.evaluate(() => document.querySelector('.rail a[aria-label="Board"] .badge')?.textContent ?? "");
+const badge = () => page.evaluate(() => document.querySelector(".rail-numbered .badge")?.textContent ?? "");
 
 test("the rail: the Board icon carries the number of cards in Needs input, live; Needs input and Tasks have no icon", async () => {
   await waitFor(async () => (await badge()) === "2" || null, "two cards wait", 10_000, 100);
   assert.equal(await page.$('.rail a[aria-label="Needs input"], .rail a[aria-label="Tasks"]'), null);
-  assert.match((await page.$eval('.rail a[aria-label="Board"]', (a) => a.getAttribute("title"))) ?? "", /^Board: 2 waiting under Needs input$/);
+  assert.equal(await page.$eval(".rail-number", (b) => b.getAttribute("title")), "Go to the oldest question: 2 waiting");
   h.app.svc.updateTask(ids.budget, { status: "working" });
   await waitFor(async () => (await badge()) === "1" || null, "one left the column", 10_000, 100);
   h.app.svc.updateTask(ids.budget, { status: "needs_you" });

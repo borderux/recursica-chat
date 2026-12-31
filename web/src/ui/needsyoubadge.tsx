@@ -59,8 +59,8 @@ export function NeedsYouNumber({ n }: { n: number }) {
   };
   const says = `Go to the oldest question: ${n} waiting`;
   return (
-    <button type="button" className="badge" title={says} aria-label={says} onClick={open}>
-      {n > 99 ? "99+" : n}
+    <button type="button" className="rail-number" title={says} aria-label={says} onClick={open}>
+      <span className="badge">{n > 99 ? "99+" : n}</span>
     </button>
   );
 }
