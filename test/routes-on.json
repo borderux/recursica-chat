@@ -145,6 +145,8 @@
   "POST /api/tasks/:id/comments",
   "DELETE /api/tasks/:id/comments/:cid",
   "POST /api/tasks/:id/comments/:cid/answer",
+  "POST /api/tasks/:id/comments/:cid/begin",
+  "POST /api/tasks/:id/comments/:cid/change",
   "POST /api/tasks/:id/files",
   "POST /api/tasks/:id/reopen",
   "POST /api/tasks/:id/retry",

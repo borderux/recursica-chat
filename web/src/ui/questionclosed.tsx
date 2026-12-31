@@ -15,19 +15,19 @@ export function ClosedQuestion({ q, short = false }: { q: TaskComment; short?: b
       </p>
     );
   const all = q.choices ?? [];
-  const taken = q.closed?.choice;
+  const taken = q.closed?.choices ?? (q.closed?.choice ? [q.closed.choice] : []);
   const long = all.length > CLOSED_ROWS;
-  const rows = long ? all.filter((c) => c.value === taken) : all;
+  const rows = long ? all.filter((c) => taken.includes(c.value)) : all;
   return (
     <>
       {rows.length > 0 && (
         <table className="q-options" data-closed-question={q.id}>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.value} data-option={c.value} className={c.value === taken ? "q-chosen" : "q-not"}>
+              <tr key={c.value} data-option={c.value} className={taken.includes(c.value) ? "q-chosen" : "q-not"}>
                 <th scope="row">
                   <div className="q-name">{choiceText(c)}</div>
-                  {c.value === taken && <span className="small q-by" data-taken>Taken</span>}
+                  {taken.includes(c.value) && <span className="small q-by" data-taken>Taken</span>}
                 </th>
                 <td>{c.description ?? ""}</td>
               </tr>

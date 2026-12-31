@@ -10,6 +10,8 @@ import { useBus, useStore } from "../store.tsx";
 import { Icon } from "./ui.tsx";
 import { mergeComment, useTaskComments } from "./taskcomments.tsx";
 import { QuestionCard } from "./questioncard.tsx";
+import { TookBubble } from "./questiontakes.tsx";
+import { tookText } from "../questiontakes.ts";
 import { ChangePick } from "./questionpick.tsx";
 import { AnswersInChat, AskedBubble } from "./answersinchat.tsx";
 import { Changing } from "./changing.tsx";
@@ -69,6 +71,15 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows, changing }:
         )}
       </>
     );
+  // nobody answered in time: the question alone stays, and under it what the agent took (questiontakes.ts)
+  if (view.kind === "question" && tookText(view.q))
+    return (
+      <>
+        {rows}
+        <AskedBubble q={view.q} said={onlyAsks(said, view.q) ? null : bubble} />
+        <TookBubble q={view.q} onChanged={merge} reload={() => void load()} />
+      </>
+    );
   return (
     <>
     {!(asked && onlyAsks(said, asked)) && bubble}
@@ -89,7 +100,7 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows, changing }:
       )}
       {view.kind === "question" && (
         <fieldset className="q-hold" disabled={held}>
-          <QuestionCard key={view.q.id} q={held ? { ...view.q, answer: null } : view.q} name={agent.name} onAnswered={merge} reload={() => void load()} closed={isClosed(status) && !view.q.optional} />
+          <QuestionCard key={view.q.id} q={held ? { ...view.q, answer: null } : view.q} name={agent.name} onAnswered={merge} reload={() => void load()} closed={isClosed(status) && !view.q.optional && !view.q.takes?.reopened} />
         </fieldset>
       )}
       {held && <Changing q={view.q} agentId={agent.id} />}

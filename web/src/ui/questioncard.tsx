@@ -28,6 +28,7 @@
 // - several questions answered with one button, or in a window (ui/questiongroups.tsx).
 // - a question nobody answered in time (server/src/questionclosed.ts): one line in the chat says so and what the
 //   agent took; the window keeps the choices, without a button (ui/questionclosed.tsx).
+// - a question with a time limit (server/src/questiontakes.ts): what its agent will take, counting down on it.
 // A click answers at once, through the task's own route, so the chat and the card hold one answer: the
 // first one counts, and both show it. Once answered, the whole card in the chat is one short line that
 // opens the window: "Use the light one, chosen by Person A". The window says what was chosen, who chose it
@@ -62,6 +63,8 @@ import { GroupsButton, QuestionGroups, type GroupsAnswer } from "./questiongroup
 import { QuestionButtons, quickAnswers } from "./questionbuttons.tsx";
 import { QuestionMenus } from "./questionmenus.tsx";
 import { hasMenus } from "../questionmenus.ts";
+import { ChangeTaken, Taking, useBegin } from "./questiontakes.tsx";
+import { canChange } from "../questiontakes.ts";
 import { ClosedQuestion } from "./questionclosed.tsx";
 import { closedLead } from "../questionclosed.ts";
 import { ChangePick, PickForm } from "./questionpick.tsx";
@@ -154,6 +157,9 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const lapsed = !ans && !!q.closed;
   const live = !ans && can && !closed && !lapsed;
   const over = !ans && closed && !lapsed;
+  // the first click or letter in the card, and nothing is taken by itself any more
+  const begins = useBegin(q, live, onAnswered);
+  const onRow = live && !!q.takes?.choice && !q.pick && !q.groups && !hasMenus(q) && !quickAnswers(q);
   const who = whoMayAnswer(q.workRoles);
   const inWindow = shown.length > 0;
   // one line in the chat: answered, or closed by its agent
@@ -194,7 +200,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
   const step = seriesWords(q);
   const next = nextWords(q);
   return (
-    <section ref={card} className={ans || over || lapsed ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans || lapsed ? `${name} asked` : `${name} needs input`)} data-open-question={q.id}>
+    <section ref={card} className={ans || over || lapsed ? "q-card q-answered" : "bt-answer q-card"} aria-label={wholeTitle(q) || (ans || lapsed ? `${name} asked` : `${name} needs input`)} data-open-question={q.id} onClickCapture={begins} onInputCapture={begins}>
       {!short && step && <div className="q-step" data-question-step={step}>{step}</div>}
       {!short && !said && <div className="q-title">{wholeTitle(q) || (lapsed ? `${name} asked` : `${name} needs input`)}</div>}
       {!short && text && <div className="q-body">{q.author.type === "agent" ? <MentionedAgents.Provider value={q.mentioned}><Markdown text={text} /></MentionedAgents.Provider> : text}</div>}
@@ -209,6 +215,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
       {over && <p className="small muted q-closed" data-question-closed>This question is closed. Nobody answered it.</p>}
       {!ans && !over && !lapsed && !can && !(inWindow && who) && <p className="small q-who">{who ? `Only ${who} can answer this.` : "Only someone with a role can answer this."}</p>}
       {lapsed && <ClosedQuestion q={q} short={!inWindow} />}
+      {lapsed && canChange(q) && <div><ChangeTaken q={q} onChanged={onAnswered} reload={reload} /></div>}
       {!ans && !over && !lapsed && q.notice && <p className="small q-notice" data-notice>{q.notice}</p>}
       {ans || over || lapsed ? null : q.pick ? (
         live ? (
@@ -250,6 +257,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
                     )}
                     {c.recommended && <Recommended reason={c.reason} />}
                   </div>
+                  {onRow && c.value === q.takes!.choice && <Taking q={q} />}
                 </th>
                 <td>
                   {c.description ?? ""}
@@ -265,6 +273,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
           </tbody>
         </table>
       )}
+      {live && !onRow && <Taking q={q} />}
       {!quickAnswers(q) && editAll}
       {more && <ChoiceInput key={more.value} c={more} busy={busy} onSend={(given) => void answer({ choice: more.value, value: given.value }, undefined, given)} onClose={closeMore} />}
       {field && <AnswerFieldForm field={field} turned={!!turned} begin={begin} busy={busy} onSend={(t) => void answer(fieldAnswer(field, t))} />}
