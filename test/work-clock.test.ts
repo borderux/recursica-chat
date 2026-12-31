@@ -371,7 +371,7 @@ test("a person's answer with a button is their own message, and no service reads
     ws = new WebSocket(h.url.replace("http", "ws") + "/ws/service", { headers: { authorization: `Bearer ${s.token}` } });
     ws.on("message", (d) => got.push(JSON.parse(String(d))));
     await new Promise((r, j) => (ws!.on("open", r), ws!.on("error", j)));
-    const t = s.task("Wireframe layout");
+    const t = s.task("Wireframe the layouts");
     const ask = async (title: string, more: object = {}) => (await s.service("POST", `/api/service/tasks/${t}/comments`, { body: title, title, choices: [{ value: "yes", label: "Looks right" }, { value: "change", label: "Change it", note: true }], ...more })).json.comment.id as string;
     const carry = (commentId: string, text: string) => s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text, question: { taskId: t, commentId } });
     const answer = (q: string, body: object) => s.owner.post(`/api/tasks/${t}/comments/${q}/answer`, body);
@@ -422,9 +422,9 @@ test("after a person's answer nothing says any more that it waits for one: its s
   try {
     const s = await seed(h);
     const { svc } = h.app;
-    const [t, later] = [s.task("Wireframe layout"), s.task("Design pages")];
+    const [t, later] = [s.task("Wireframe the layouts"), s.task("Design pages")];
     svc.updateTask(t, { status: "working" });
-    const helpers = [{ id: "a", name: "Wireframe layout", line: "", state: "running", taskId: t }, { id: "b", name: "Design pages", line: "", state: "waiting", taskId: later }];
+    const helpers = [{ id: "a", name: "Wireframe the layouts", line: "", state: "running", taskId: t }, { id: "b", name: "Design pages", line: "", state: "waiting", taskId: later }];
     const id = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm drawing the layout.", helpers })).json.messageId;
     const view = () => statusView(svc.message(id)!.meta);
     const states = () => view().rows.map(helperStateLabel);
@@ -452,9 +452,9 @@ test("where Stop is: a button while it runs, the menu while it waits, nothing on
     const s = await seed(h);
     const { svc } = h.app;
     setAgentVoice(true);
-    const [a, b] = [s.task("Wireframe layout"), s.task("Design pages")];
+    const [a, b] = [s.task("Wireframe the layouts"), s.task("Design pages")];
     svc.updateTask(a, { status: "working" });
-    const rows = (x: string, y: string) => [{ id: "a", name: "Wireframe layout", line: "", state: x, taskId: a }, { id: "b", name: "Design pages", line: "", state: y, taskId: b }];
+    const rows = (x: string, y: string) => [{ id: "a", name: "Wireframe the layouts", line: "", state: x, taskId: a }, { id: "b", name: "Design pages", line: "", state: y, taskId: b }];
     const post = async (more: object) => (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "Working.", helpers: rows("running", "waiting"), ...more })).json.messageId as string;
     const [whole, each] = [await post({ wholeStop: true }), await post({})];
     const place = (id: string) => stopPlace(svc.message(id)!.meta);
@@ -483,7 +483,7 @@ test("a card stays while its change is made, and changes in place; asked twice i
     const s = await seed(h);
     const { svc } = h.app;
     setAgentVoice(true);
-    const t = s.task("Wireframe layout");
+    const t = s.task("Wireframe the layouts");
     svc.updateTask(t, { status: "working" });
     const choices = [{ value: "approve", label: "Go ahead" }, { value: "left", label: "On the left", menu: "Filters" }, { value: "top", label: "On top", menu: "Filters", now: true }];
     const ask = (title: string, more: object = {}) => s.service("POST", `/api/service/tasks/${t}/comments`, { body: title, title, choices, stays: true, ...more });
@@ -492,7 +492,7 @@ test("a card stays while its change is made, and changes in place; asked twice i
     assert.equal((await ask("Is it right?", { replaces: "tcm_none" })).status, 409);
     const q1 = (await ask("Is this layout right?")).json.comment.id;
     const mid = (await s.service("POST", `/api/service/chats/${s.chat}/agent-messages`, { agent: "designer", text: "Is this layout right?", question: { taskId: t, commentId: q1 } })).json.messageId;
-    const work = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm drawing.", helpers: [{ id: "a", name: "Wireframe layout", line: "", state: "running", taskId: t }], wholeStop: true })).json.messageId;
+    const work = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm drawing.", helpers: [{ id: "a", name: "Wireframe the layouts", line: "", state: "running", taskId: t }], wholeStop: true })).json.messageId;
     const order = () => inOrder(svc.messages(s.chat) as any[], svc.tasks(s.chat)).list.map((m: any) => m.id);
     assert.deepEqual(order().slice(-2), [work, mid]);
     assert.equal((await s.owner.post(`/api/tasks/${t}/comments/${q1}/answer`, { choice: "left" })).status, 201);
@@ -537,7 +537,7 @@ test("after words of the person's own the old card stays above, and the new one 
     const s = await seed(h);
     const { svc } = h.app;
     setAgentVoice(true);
-    const t = s.task("Wireframe layout");
+    const t = s.task("Wireframe the layouts");
     svc.updateTask(t, { status: "working" });
     const choices = [{ value: "approve", label: "Accept layout" }, { value: "change", label: "Ask for a change", note: true }, { value: "left", label: "On the left" }];
     const ask = async (title: string, more: object = {}) => (await s.service("POST", `/api/service/tasks/${t}/comments`, { body: title, title, choices, stays: true, ...more })).json.comment.id as string;
@@ -624,8 +624,8 @@ test("between two steps the chat says what comes next, and a change has one time
   assert.equal(nextStep(m({}).meta, false), "Design pages");
   for (const more of [{ waiting: true }, { done: true }, { held: { taskId: "t" } }, { answered: true }, { helpers: [rows[0]] }, { helpers: [rows[1]] }, { clock: { worked: 1, since: 5 } }]) assert.equal(nextStep(m(more).meta, false), "", JSON.stringify(more));
   assert.equal(nextStep(m({}).meta, true), "", "its card waits for an answer");
-  assert.deepEqual(changeNow(100, { title: "Wireframe layout", work: { worked: 80, since: 40 } }, m({ line: "Changing the layout." })), { kind: "working", on: "Changing the layout", says: true, clock: { worked: 0, since: 100 } });
-  assert.equal(changeNow(100, { title: "Wireframe layout", work: { worked: 80, since: 40 } }, m({ line: "The layout is ready for you", waiting: true })).on, "Wireframe layout");
+  assert.deepEqual(changeNow(100, { title: "Wireframe the layouts", work: { worked: 80, since: 40 } }, m({ line: "Changing the layout." })), { kind: "working", on: "Changing the layout", says: true, clock: { worked: 0, since: 100 } });
+  assert.equal(changeNow(100, { title: "Wireframe the layouts", work: { worked: 80, since: 40 } }, m({ line: "The layout is ready for you", waiting: true })).on, "Wireframe the layouts");
 });
 
 test("finished work goes on in its own message, last again, with its time, and what was asked of it before is over", async () => {

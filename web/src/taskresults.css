@@ -8,9 +8,12 @@
 .results-line a.small { font-weight: 400; }
 .results .q-pic { width: fit-content; max-width: 100%; }
 .results .q-pic img { max-height: 260px; width: auto; max-width: 100%; object-fit: contain; }
-.step-results { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; font-size: 13px; }
+/* small and gray: one stands behind its step's name, or below it where there's no room; several stand below */
+.step-results { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; font-size: 12.5px; color: var(--step-gray); }
+.voice-name > .step-results { display: inline-block; max-width: 100%; }
+.voice-name:has(> .step-results) > a:first-child { margin-right: 8px; }
 .step-results a { overflow-wrap: anywhere; }
-@media (pointer: coarse) { .results-line a, .step-results a { min-height: 44px; display: inline-flex; align-items: center; } }
+@media (pointer: coarse) { .results-line a { min-height: 44px; display: inline-flex; align-items: center; } .step-results a { padding: 12px 6px; margin: -12px -6px; } }
 /* what a reader of the task seldom needs, folded (screens/BoardTask.tsx) */
 .bt-more > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-3); width: max-content; }
 .bt-more > * + * { margin-top: 14px; }

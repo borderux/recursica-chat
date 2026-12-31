@@ -2,7 +2,7 @@
 // What an agent does for one page, step by step, under the page's row (../rowsteps.ts).
 import { useState } from "react";
 import { openedRows, type RowStep, stepClock, stepName } from "../rowsteps.ts";
-import { Icon } from "./ui.tsx";
+import { StepSign } from "./stepsign.tsx";
 import { WorkClock } from "./workclock.tsx";
 import "../rowsteps.css";
 
@@ -27,9 +27,7 @@ export function Steps({ steps, still }: { steps: RowStep[]; still: boolean }) {
     <ol className="row-steps" data-row-steps>
       {steps.map((s) => (
         <li key={`${s.id} ${s.try ?? 1}`} className={s.state} aria-current={s.state === "running" ? "step" : undefined}>
-          <span className="row-mark" role={SAYS[s.state] ? "img" : undefined} aria-label={SAYS[s.state] || undefined}>
-            {s.state === "done" ? <Icon n="check" size="sm" /> : s.state === "running" ? <Icon n="right" size="sm" /> : s.state === "stopped" ? <Icon n="x" size="sm" /> : null}
-          </span>
+          {s.state === "skipped" ? <span /> : <StepSign sign={s.state} says={SAYS[s.state]} />}
           <span className="row-step">{stepName(s)}</span>
           {s.state === "skipped" ? <span className="row-not">Not needed</span> : !still && <WorkClock c={stepClock(s)} />}
         </li>

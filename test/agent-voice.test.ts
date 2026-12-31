@@ -83,10 +83,15 @@ test("lines and helpers: trimmed to one line, within their limits, nothing cut",
   assert.deepEqual(parseHelpers([helper({ url: "https://example.com/acme/pull/12", extra: "dropped" })]), [{ ...helper(), url: "https://example.com/acme/pull/12" }], "url kept, other fields dropped");
   assert.deepEqual(parseHelpers([helper({ url: null })]), [helper()], "null is none");
   assert.equal((parseHelpers([helper({ url: "https://example.com/" + "x".repeat(1980) })]) as any[]).length, 1, "2000 characters");
-  const twenty = Array.from({ length: 20 }, (_, i) => helper({ id: `h${i}` }));
-  assert.equal((parseHelpers(twenty) as any[]).length, 20);
+  const page = helper({ id: "p", under: "helper-a", number: "1.3", state: "stopped", paused: true });
+  assert.deepEqual((parseHelpers([helper(), page]) as any[])[1], page, "a page's number, and that it's paused");
+  const most = Array.from({ length: 60 }, (_, i) => helper({ id: `h${i}` }));
+  assert.equal((parseHelpers(most) as any[]).length, 60);
   for (const [v, why] of [
-    [[...twenty, helper({ id: "h20" })], /at most 20/],
+    [[...most, helper({ id: "h60" })], /at most 60/],
+    [[helper(), { ...page, number: "1.2.3.4" }], /number is 1 to 3 numbers/],
+    [[helper({ number: "1" })], /with under/],
+    [[helper({ paused: true })], /one that is stopped/],
     ["helper-a", /is a list/],
     [[helper(), helper()], /used twice/],
     [[helper({ id: "" })], /id is 1 to 64/],
@@ -358,7 +363,7 @@ test("a status message: posted as the agent, changed in place, only by its servi
     assert.equal((await post(s.chat.id, { ...ok, line: "x".repeat(200) })).status, 201);
     assert.equal((await post(s.chat.id, { ...ok, line: "x".repeat(201) })).status, 400);
     assert.equal((await post(s.chat.id, { ...ok, line: " " })).status, 400);
-    assert.equal((await post(s.chat.id, { ...ok, helpers: Array.from({ length: 21 }, (_, i) => helper({ id: `h${i}` })) })).status, 400);
+    assert.equal((await post(s.chat.id, { ...ok, helpers: Array.from({ length: 61 }, (_, i) => helper({ id: `h${i}` })) })).status, 400);
     assert.equal((await post(s.chat.id, { ...ok, helpers: [helper({ taskId: "t_none" })] })).status, 400, "a task not in the chat");
     const withUrl = await post(s.chat.id, { ...ok, helpers: [helper({ state: "done", url: "https://example.com/acme/report" })] });
     assert.equal(withUrl.status, 201);

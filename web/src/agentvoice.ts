@@ -30,6 +30,10 @@ export interface StatusHelper {
   url?: string;
   /** The row it's a line under. */
   under?: string;
+  /** A page's number, as in the list of pages. */
+  number?: string;
+  /** Stopped, and it can go on. */
+  paused?: true;
   /** What its agent does for it, one after the other (rowsteps.ts). */
   steps?: RowStep[];
   request?: "stop" | "background";
@@ -119,8 +123,8 @@ export function linkParts(text: string): { text: string; url?: string }[] {
 }
 
 /** The word for a helper's state in its row. */
-export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request" | "clock">): string =>
-  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? (pausedRow(h) ? "paused" : "working") : h.state === "waiting" ? "next" : h.state;
+export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request" | "clock" | "paused">): string =>
+  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? (pausedRow(h) ? "paused" : "working") : h.state === "waiting" ? "next" : h.state === "stopped" && h.paused ? "paused" : h.state;
 /** What a status message offers about stopping its work: the button, that it was asked for, or nothing. */
 export function stopOf(meta: Record<string, any>): "stop" | "stopping" | "" {
   const v = statusView(meta);

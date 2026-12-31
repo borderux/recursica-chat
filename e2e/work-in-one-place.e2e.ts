@@ -14,7 +14,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PNGS = process.env.WORK_PNGS;
-const STEPS = ["Map user flows", "Wireframe layout", "Wordsmith labels", "Create mock data", "Design pages"];
+const STEPS = ["Map user flows", "Wireframe the layouts", "Wordsmith labels", "Create mock data", "Design pages"];
 const LAYOUT = 1;
 /** A small layout drawn by the browser: a header, a list of filters and three columns, or the filters on top. */
 const drawing = (onTop: boolean) =>
@@ -39,8 +39,8 @@ const edges = (p: Page, id: string) =>
     return {
       width: Math.round(r(b).width),
       out: [...b.querySelectorAll("*")].filter((e) => r(e).right > r(b).right + 1).length,
-      names: set(".voice-name", "left"),
-      states: new Set([...b.querySelectorAll(".voice-state")].map((e) => Math.round(r(e).width))).size,
+      names: set(".voice-helpers > li:not(.voice-under) > .voice-name", "left"),
+      signs: set(".voice-helpers > li:not(.voice-under) > .step-sign", "left"),
       times: set(".voice-helpers .work-clock", "right"),
       stopInFirstRow: !stop || (r(stop).top - r(b).top < 14 && r(stop).left >= r(line).right - 1),
     };
@@ -128,14 +128,15 @@ test("work runs: its steps with a clock that counts, last in the chat, and the l
   tasks = plan.tasks.map((t: any) => t.id);
   work = (await service("POST", `/api/service/chats/${chat}/status`, { agent: "designer", line: "I'm designing the garden shop.", helpers: rows(0), planId: plan.plan.id, wholeStop: true })).messageId;
   await step(0, "I'm designing the garden shop.", 7_000);
-  const clock = `[data-mid="${work}"] [data-work-clock="runs"]`;
+  const clock = `[data-mid="${work}"] .voice-helpers [data-work-clock="runs"]`;
   await page.waitForSelector(clock, { timeout: 10_000 });
-  assert.equal((await page.$$(clock)).length, 1, "one clock runs");
+  assert.equal((await page.$$(clock)).length, 1, "one step's clock runs");
+  assert.match(await inner(`[data-mid="${work}"] .voice-one .work-clock`), /^\d+s$/, "and the whole time at the top");
   const at = await inner(clock);
   assert.match(at, /^\d+s$/);
   await waitFor(async () => (await inner(clock)) !== at, "it counts", 5_000, 100);
   assert.match(await strip(), /Designer Map user flows \d+s/);
-  assert.deepEqual(await page.$$eval(`[data-mid="${work}"] .voice-state`, (l) => l.map((e) => (e as HTMLElement).innerText)), ["working", "next", "next", "next", "next"]);
+  assert.deepEqual(await page.$$eval(`[data-mid="${work}"] .voice-helpers .step-sign`, (l) => l.map((e) => e.getAttribute("aria-label"))), ["working", "next", "next", "next", "next"]);
   assert.equal((await page.$$(`[data-mid="${work}"] [data-stop-work]`)).length, 1, "one Stop");
   await shot("1-work-with-the-clock");
 });
@@ -161,16 +162,16 @@ test("a question is last, in its agent's color, and the clock stands while it wa
       await patch({ line });
       await waitFor(async () => (await inner(`[data-mid="${work}"] .voice-line`, phone)).startsWith(line.slice(0, 7)), line, 10_000, 100);
       for (const clock of ["9m 59s", "59m 59s", "1h 31m 50s"]) {
-        await phone.$eval(`[data-mid="${work}"] .work-clock.runs`, (e, t) => (e.textContent = t), clock);
+        await phone.$eval(`[data-mid="${work}"] .voice-helpers .work-clock.runs`, (e, t) => (e.textContent = t), clock);
         const { width: w, ...rest } = await edges(phone, work);
         wide.add(w);
-        assert.deepEqual(rest, { out: 0, names: 1, states: 1, times: 1, stopInFirstRow: true }, `${width} px, ${line}, ${clock}`);
+        assert.deepEqual(rest, { out: 0, names: 1, signs: 1, times: 1, stopInFirstRow: true }, `${width} px, ${line}, ${clock}`);
       }
     }
     assert.equal(wide.size, 1, `${width} px: the bubble keeps its width`);
     const pill = await phone.$eval(".now-pill", (e) => [Math.round(e.getBoundingClientRect().right), innerWidth, (e as HTMLElement).innerText.replace(/\s+/g, " ")] as const);
     assert.ok(pill[0] <= pill[1], `${width} px: the line at the top fits`);
-    if (width < 700) assert.match(pill[2], /^Designer Wireframe layout \d+m \d+s$/);
+    if (width < 700) assert.match(pill[2], /^Designer Wireframe the layouts \d+m \d+s$/);
   }
   await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.bringToFront();
@@ -217,7 +218,7 @@ test("a change in the person's own words: the question stays whole above them, t
   assert.equal(await page.$(card()), null);
   assert.match(await inner(`.m.me [data-answers="${layoutQ}"]`), /Please put the filters above the plants\./);
   assert.equal(count(await inner(".thread"), "Please put the filters above the plants."), 1, "their words once");
-  assert.equal((await page.$$('.thread [data-work-clock="runs"]')).length, 1);
+  assert.equal((await page.$$('.voice-helpers [data-work-clock="runs"]')).length, 1);
   assert.equal((await page.$$(".thread [data-stop-work]")).length, 1);
   await shot("4-a-change-the-card-stays");
   const title = "Is this layout right for both pages?";

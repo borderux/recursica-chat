@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { parseSteps, withStepClocks } from "../server/src/rowsteps.ts";
-import { lineShows, openedRows, opensItself, rowName, stepClock, stepName } from "../web/src/rowsteps.ts";
+import { countOf, lineOf, openedRows, opensItself, stepClock, stepName } from "../web/src/rowsteps.ts";
+import { pageNumbers } from "../web/src/pagenumbers.ts";
 
 const STEPS = [
   { id: "parts", name: "Choose and arrange the parts", state: "done", ms: 41_000 },
@@ -78,15 +79,18 @@ test("a silent agent's step stops at the last sign, and the pages' times add up"
   assert.deepEqual(out[0].clock, { worked: 11_000, since: null, silent: 5_000 });
 });
 
-test("only the page that's worked on is open, all pages fold once done, and a person's choice stays", () => {
+test("the pages show until all of it is done, each says what it's at in one line, and a person's choice stays", () => {
   const row = (o: object): any => ({ id: "x", name: "Design pages", state: "running", ...o });
   const pages = [row({ id: "p1", under: "x", steps: STEPS }), row({ id: "p2", under: "x", steps: STEPS })];
   const all = (o: object) => [row(o), ...pages];
   assert.deepEqual([opensItself(row({})), opensItself(row({ state: "done" }))], [true, false]);
   const page = { steps: STEPS };
-  assert.deepEqual([{ clock: { worked: 0, since: 5 } }, { clock: { worked: 5, since: null } }, { state: "done" }, { state: "waiting" }].map((o) => opensItself(row({ ...page, ...o }))), [true, false, false, false]);
+  assert.deepEqual([{ clock: { worked: 0, since: 5 } }, { clock: { worked: 5, since: null } }, { state: "done" }, { state: "waiting" }].map((o) => opensItself(row({ ...page, ...o }))), [false, false, false, false]);
   const done = all({ state: "done" });
-  assert.deepEqual([rowName(done[0], done, false), rowName(done[0], done, true), rowName(done[0], done.slice(0, 2), false), rowName(row({}), all({}), false)], ["Design pages, 5 pages".replace("5", "2"), "Design pages", "Design pages, 1 page", "Design pages"]);
+  assert.deepEqual([countOf(done[0], done), countOf(done[0], done.slice(0, 2)), countOf(row({}), all({}))], ["2 pages", "1 page", "0 of 2"]);
+  assert.equal(countOf(row({ line: "3 of 7" }), all({})), "3 of 7", "as its agent says it");
+  assert.equal(countOf(row({}), [row({}), { ...pages[0], state: "done" }, row({ id: "p3", under: "x", number: "2" })]), "1 of 2");
+  assert.equal(countOf(row({}), [row({})]), "");
   const box = new Map<string, string>(), store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) };
   openedRows(store).set("m p1", false);
   assert.deepEqual([openedRows(store).get("m p1"), openedRows(store).get("m p2"), openedRows(undefined).get("m p1")], [false, undefined, undefined]);
@@ -97,5 +101,13 @@ test("a step's words and its time", () => {
   assert.deepEqual([s({}), s({ try: 2 }), s({ try: 9 })].map(stepName), ["Plan the phone layout", "Plan the phone layout, second try", "Plan the phone layout, try 9"]);
   assert.deepEqual([s({ ms: 5 }), s({ state: "done", ms: 5 }), s({ state: "done" }), s({ state: "skipped" }), s({ state: "waiting" })].map(stepClock), [{ worked: 1, since: 2 }, { worked: 5, since: null }, { worked: 1, since: 2 }, undefined, undefined]);
   // an open page says its step once; one that waits says why
-  assert.deepEqual([lineShows(s({ steps: [s({})] }), true), lineShows(s({ steps: [s({})] }), false), lineShows(s({ steps: [s({ clock: { worked: 1, since: null } })] }), true)], [false, true, true]);
+  assert.deepEqual([lineOf(s({ line: "", steps: [s({})] }), true), lineOf(s({ line: "Waiting for its turn", steps: [s({})] }), false), lineOf(s({ line: "Waiting for its turn", steps: [s({ state: "waiting" })] }), true), lineOf(s({ line: "2 of 7" }), true)], ["", "Plan the phone layout", "Waiting for its turn", ""]);
+});
+
+test("pages are numbered by their level; one that's gone has no number, and the others keep theirs", () => {
+  const at = (...l: number[]) => pageNumbers(l.map((level) => ({ level })));
+  assert.deepEqual(at(1, 2, 3, 2, 2, 1, 2), ["1", "1.1", "1.1.1", "1.2", "1.3", "2", "2.1"]);
+  assert.deepEqual(at(3, 1, 3), ["1", "2", "2.1"], "never deeper than one below the page above it");
+  assert.deepEqual(pageNumbers([{ level: 1 }, { level: 1, gone: true }, { level: 1 }]), ["1", "", "2"]);
+  assert.deepEqual(pageNumbers([{}, {}]), ["", ""], "no levels: no numbers");
 });

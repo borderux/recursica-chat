@@ -13,7 +13,7 @@ export interface RowStep {
   try?: number;
   clock?: WorkClock;
 }
-type Row = Pick<StatusHelper, "id" | "name" | "state" | "under" | "steps" | "clock">;
+type Row = Pick<StatusHelper, "id" | "name" | "state" | "under" | "steps" | "clock"> & Partial<Pick<StatusHelper, "line" | "number">>;
 
 const NTH = ["", "", "second", "third", "fourth", "fifth", "sixth"];
 /** "Plan the phone layout", or "Plan the phone layout, second try". */
@@ -24,22 +24,30 @@ export const stepClock = (s: RowStep): WorkClock | undefined =>
   s.state === "waiting" || s.state === "skipped" ? undefined : s.state !== "running" && s.ms !== undefined ? { worked: s.ms, since: null } : s.clock;
 
 /** The rows with steps under a row, such as the pages under "Design pages". */
-export const pagesOf = (h: Row, rows: Row[]): Row[] => rows.filter((x) => x.under === h.id && x !== h && x.steps?.length);
+export const pagesOf = (h: Row, rows: Row[]): Row[] => rows.filter((x) => x.under === h.id && x !== h && (x.steps?.length || x.number));
 
 /** A row that opens and closes: it has steps, or rows with steps. */
 export const folds = (h: Row, rows: Row[]): boolean => !!h.steps?.length || pagesOf(h, rows).length > 0;
 
-/** Open unless a person said otherwise: the pages until all of it is done, and of the pages the one that's worked on. */
-export const opensItself = (h: Row): boolean => (h.steps?.length ? h.state === "running" && !!(h.clock?.since || h.clock?.silent) : h.state !== "done");
+/** Open unless a person said otherwise: the pages until all of it is done. A page says what is done for it in one line, and opens with a press. */
+export const opensItself = (h: Row): boolean => !h.steps?.length && h.state !== "done";
 
-/** A row's name; closed and done, it says how many pages it had: "Design pages, 5 pages". */
-export function rowName(h: Row, rows: Row[], open: boolean): string {
-  const n = pagesOf(h, rows).length;
-  return !n || open || h.state !== "done" ? h.name : `${h.name}, ${n} page${n === 1 ? "" : "s"}`;
+const COUNT = /^\d+ of \d+( pages?)?$/;
+/** Behind a step with pages: "0 of 7", as its agent says it, else counted here; "7 pages" once it's done. */
+export function countOf(h: Row, rows: Row[]): string {
+  if (h.state !== "done" && COUNT.test(h.line ?? "")) return h.line!;
+  const pages = pagesOf(h, rows), n = pages.length;
+  if (!n) return "";
+  return h.state === "done" ? `${n} page${n === 1 ? "" : "s"}` : `${pages.filter((x) => x.state === "done").length} of ${n}`;
 }
 
-/** Whether a row's line shows: an open page whose step runs says it in its list already. */
-export const lineShows = (h: Row, open: boolean): boolean => !(open && h.steps?.some((s) => s.state === "running" && s.clock?.since));
+/** The line below a row's name: the step it's at, else its agent's; none where the open list says it, or the count does. */
+export function lineOf(h: Row, open: boolean): string {
+  const at = h.steps?.find((s) => s.state === "running");
+  if (open && at) return "";
+  if (at) return stepName(at);
+  return COUNT.test(h.line ?? "") ? "" : (h.line ?? "");
+}
 
 const KEY = "work-open";
 const MOST = 300;

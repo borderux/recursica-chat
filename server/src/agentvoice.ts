@@ -41,7 +41,7 @@
 // - POST /api/service/chats/:id/status { agent, line, helpers?, planId?, waiting? } → 201 { messageId }. A message
 //   by the agent, kind `status`, body = its line, meta { line, helpers, planId?, done: false }: one line
 //   per piece of work that changes in place, with the helpers working on it listed under it.
-//     line: 1 to 200 characters. helpers: 0 to 20 of { id, name, line, state, taskId?, url? }: id 1 to 64
+//     line: 1 to 200 characters. helpers: 0 to 60 of { id, name, line, state, taskId?, url?, number?, paused? }: id 1 to 64
 //     of [A-Za-z0-9_.-], unique in the message; name 1 to 60 characters; line 0 to 120; state running,
 //     waiting, done, failed or stopped; taskId a task in that chat; url an https address of at most 2000
 //     characters, what the helper produced (the web app links the row to it). planId: a plan with tasks
@@ -132,7 +132,7 @@ export const VOICE_OFF = "agent voice is off";
 export const MAX_AGENT_TEXT = 20_000;
 export const MAX_HANDOFF = 2000;
 export const MAX_LINE = 200;
-export const MAX_HELPERS = 20;
+export const MAX_HELPERS = 60;
 export const MAX_HELPER_NAME = 60;
 export const MAX_HELPER_LINE = 120;
 export const MAX_HELPER_URL = 2000;
@@ -151,6 +151,10 @@ export interface Helper {
   url?: string;
   /** The helper it's a line under, one of the same message. */
   under?: string;
+  /** The number of a page under a step, as in the list of pages: "1.3". */
+  number?: string;
+  /** Stopped, and it can go on: somebody paused it. */
+  paused?: true;
   /** What its agent does for it, one after the other (rowsteps.ts). */
   steps?: RowStep[];
   request?: HelperRequest;
@@ -215,6 +219,14 @@ export function parseHelpers(v: unknown): Helper[] | { error: string } {
       helper.url = h.url;
     }
     if (h.under !== undefined && h.under !== null) helper.under = h.under;
+    if (h.number !== undefined && h.number !== null) {
+      if (typeof h.number !== "string" || h.number.length > 12 || !/^\d+(\.\d+){0,2}$/.test(h.number) || !helper.under) return { error: `${at}'s number is 1 to 3 numbers with dots, such as 1.3, for one with under` };
+      helper.number = h.number;
+    }
+    if (h.paused !== undefined && h.paused !== null && h.paused !== false) {
+      if (h.paused !== true || helper.state !== "stopped") return { error: `${at}'s paused is true or false, for one that is stopped` };
+      helper.paused = true;
+    }
     const steps = parseSteps(h.steps, at);
     if (steps && "error" in steps) return steps;
     if (steps) helper.steps = steps;
