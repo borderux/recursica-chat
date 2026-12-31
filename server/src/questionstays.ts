@@ -25,6 +25,7 @@ import type { App } from "./app.ts";
 import type { DB } from "./db.ts";
 import { CommentRefusal, OWN, storedChoices } from "./taskcomments.ts";
 import { keptIn } from "./questioncards.ts";
+import { logReplaced } from "./questionreplaced.ts";
 
 export const MAX_NOTICE = 200;
 export interface Stays {
@@ -109,8 +110,9 @@ export function takePlace(app: App, t: { id: string; chatId: string }, questionI
   if (!replaces) return;
   const old = db.prepare("SELECT id, choices, created_at FROM task_comments WHERE id = ?").get(replaces) as { id: string; choices: unknown; created_at: number };
   const inWords = !unchanged && answeredInWords(db, t.chatId, old);
-  // nobody had answered the old one, and nobody can any more
-  db.prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)").run(JSON.stringify({ at }), replaces, replaces);
+  // nobody had answered the old one, and nobody can any more (questionreplaced.ts)
+  const over = db.prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)").run(JSON.stringify({ at, by: questionId }), replaces, replaces);
+  if (Number(over.changes)) logReplaced(replaces, questionId, (db.prepare("SELECT author_id FROM task_comments WHERE id = ?").get(questionId) as { author_id: string }).author_id);
   const last = inWords ? carriers(db, t.chatId, "json_extract(m.meta, '$.question.commentId') = ?", replaces).at(-1) : undefined;
   if (last) return sayNext(app, last.id, questionId);
   const title = (qid: string) => (db.prepare("SELECT title FROM task_comments WHERE id = ?").get(qid) as { title: string | null }).title ?? "";

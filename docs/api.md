@@ -457,6 +457,11 @@ A service speaks in a chat as an agent it drives, in the first person, while `CI
 
 - `stays: true`: after a press that asks for something else, any but `approve`, a choice with `ends` or one with the person's own words, the card stays in the chat while the task is `working`: out of use, last, with the clock and the Stop of its agent's work, which isn't shown beside it.
 - `replaces: <question id>`: this question takes the place of an earlier one of the same agent on the task, in the message that carried it, so no new message is needed. When a person said what they want in words of their own, with the answer or in the chat, the earlier one stays where it is, without its buttons, and the server gives this one a message of its own, last in the chat. Sent twice, the second answer is 200 with the question that's there. An old one nobody had answered is closed. 409 for any other question.
+- `features.approvalReplaces: true`: what `replaces` may do to an approval (a choice whose `value` is `approve`). An agent can't end one: `/close` stays 403 for it. It can only ask it anew.
+  - The old question then carries `closed: { at, by: "<the new question>" }`, and its `answer` stays `null`: neither a yes nor a no. The web app says "A newer version took its place", with a link to the task's question.
+  - 409 with `answered: true`: a person approved the old one. Their yes stands, and nothing is posted. An answer that asks for a change lets the new question come.
+  - 400, and the old one stays open: the new question has no choice `approve`, is `optional`, or its `approve` is for more work roles than the old one's.
+  - A later answer to the old question is 409. So is a `/close` that takes a choice on it, with `replaced: true`; a bare one is 200.
 - `notice`: one line of at most 200 characters above the buttons, such as why a change came to nothing.
 - `features.questionUnchanged: true`: `unchanged: true` beside `replaces`: nothing came of what the person wrote. The same card opens again, also after words of their own, and no second one comes.
 - A next question without `replaces`, or the end of the task, lets the old card go.

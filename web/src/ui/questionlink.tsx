@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The way from whatever says "Needs your answer" to the question itself (questionlink.ts): the link, the chat's jump to
 // the card, and the button "New question" for a reader who has scrolled up when one comes.
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Message, Task } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { boardUrl, NO_FILTERS } from "../board.ts";
@@ -19,13 +19,19 @@ export function useToQuestion(): (t: Pick<Task, "id" | "chatId">) => void {
 /** "Needs your answer", as a link to the question; nothing for a task that asks nothing. */
 export function NeedsAnswer({ t }: { t: Task | undefined }) {
   const { me } = useStore();
-  const to = useToQuestion();
   if (!t || !asks(t)) return null;
+  return <ToQuestion t={t} needs>{needsWords(t, me.workRoles ?? null)}</ToQuestion>;
+}
+
+/** Words that lead to a task's question: the open one in its chat, else the task on the board, with what was asked there. */
+export function ToQuestion({ t, needs, children }: { t: Pick<Task, "id" | "chatId">; needs?: true; children: ReactNode }) {
+  const to = useToQuestion();
   return (
     <a
       className="needs-answer"
       href={askPath(t)}
-      data-needs-answer={t.id}
+      data-needs-answer={needs && t.id}
+      data-to-question={needs ? undefined : t.id}
       onClick={(e) => {
         e.stopPropagation();
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab opens it the browser's way
@@ -33,7 +39,7 @@ export function NeedsAnswer({ t }: { t: Task | undefined }) {
         to(t);
       }}
     >
-      {needsWords(t, me.workRoles ?? null)}
+      {children}
     </a>
   );
 }

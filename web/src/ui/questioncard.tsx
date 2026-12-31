@@ -70,6 +70,7 @@ import { ChangeTaken, Taking, TakingAgain, useBegin } from "./questiontakes.tsx"
 import { canChange } from "../questiontakes.ts";
 import { ClosedQuestion } from "./questionclosed.tsx";
 import { closedLead } from "../questionclosed.ts";
+import { Newest } from "./questionclosed.tsx";
 import { ChangePick, PickForm } from "./questionpick.tsx";
 import { earlierAnswers } from "../questionpick.ts";
 import { nextWords, seriesWords } from "../questionseries.ts";
@@ -339,7 +340,7 @@ export function QuestionCard({ q, name, onAnswered, reload, shown = [], note = "
 }
 
 /** What was asked on a task and how it was answered, under its details: never as comments. */
-export function QuestionRecord({ list, onAnswered, reload, closed = false }: { closed?: boolean; list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
+export function QuestionRecord({ list, chatId, onAnswered, reload, closed = false }: { closed?: boolean; chatId: string; list: TaskComment[] | null; onAnswered: (a: TaskComment) => void; reload: () => void }) {
   const asked = (list ?? []).filter((c) => !c.deleted && !!c.choices);
   const answerer = usePersonName();
   if (!asked.length) return null;
@@ -361,7 +362,7 @@ export function QuestionRecord({ list, onAnswered, reload, closed = false }: { c
             </li>
           ) : q.closed ? (
             <li key={q.id} data-record={q.id}>
-              {closedLead(q)}, <LocalTime ms={q.closed.at} iso={new Date(q.closed.at).toISOString()} kind="time" />.
+              <Newest q={q} chatId={chatId} text={closedLead(q)} />, <LocalTime ms={q.closed.at} iso={new Date(q.closed.at).toISOString()} kind="time" />.
             </li>
           ) : (
             <li key={q.id} data-record={q.id}>

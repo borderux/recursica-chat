@@ -8,7 +8,8 @@
 //   beside it: that choice leaves the matter open, so the card says so. `took`: what it took when a
 //   question's time was up, in its own words (questiontakes.ts). All may be left out.
 // - 200 { comment }, the question with `closed`. The same again after it's closed: 200, and the first
-//   closing stays, so a service may ask twice after a restart.
+//   closing stays, so a service may ask twice after a restart. One whose place another question took (questionreplaced.ts)
+//   takes no choice any more: 409 { error, replaced: true }.
 // - 409 { error, answered: true }: a person answered first. Their answer is in the task's comments, as ever.
 //   Whichever comes first counts, never both: closing is one statement that takes only a question with no
 //   answer, and an answer to a closed question is refused (taskcomments.ts answerQuestion).
@@ -35,6 +36,8 @@ export interface Closed extends Took {
   choice?: string;
   /** That choice leaves the matter open. */
   leftOpen?: true;
+  /** The question that took its place (questionreplaced.ts). */
+  by?: string;
 }
 
 /** What a person is told who answers a closed question. */
@@ -101,7 +104,7 @@ export function closeQuestion(app: App, taskId: string, questionId: string, mine
   const done = db
     .prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)")
     .run(JSON.stringify(closed), questionId, questionId);
-  if (!Number(done.changes)) return stands(app, taskId, questionId);
+  if (!Number(done.changes)) return stands(app, taskId, questionId, !!taken || !!took);
   if (openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, null, at);
   return announce(app, taskId, questionId);
 }
@@ -109,8 +112,9 @@ export function closeQuestion(app: App, taskId: string, questionId: string, mine
 const answered = (db: DB, questionId: string) => !!db.prepare("SELECT 1 FROM task_comments WHERE answer_to = ?").get(questionId);
 
 /** Nothing was closed: the question as it stands when it was closed before, a 409 when a person answered. */
-function stands(app: App, taskId: string, questionId: string): TaskComment {
+function stands(app: App, taskId: string, questionId: string, takes: boolean): TaskComment {
   const q = commentsOf(app.db, taskId).find((c) => c.id === questionId)!;
   if (q.answer) throw new CommentRefusal(409, "A person answered this question first, so it wasn't closed", { answered: true });
+  if (q.closed?.by && takes) throw new CommentRefusal(409, "Another question took this one's place, so nothing was taken", { replaced: true });
   return q;
 }
