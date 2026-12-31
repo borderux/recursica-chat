@@ -2,8 +2,8 @@
 // The picture in a question's window follows each click, before anything is sent (questiongroups.ts;
 // web/src/ui/questiongroups.tsx).
 //
-// - `groupsPreview: true`, a service's to give beside `groupsButton`: its agent draws what is ticked. The window then
-//   shows the question's `picture` for what's in use now.
+// - `groupsPreview: true`, a service's to give beside `groupsButton`: its agent draws what is ticked, as the window opens
+//   and after each click. The question's own `picture` shows there only when nothing comes.
 // - POST /api/tasks/:id/comments/:cid/preview { groups }, as in an answer, by a person who may answer: 200 with the
 //   picture (PNG or JPEG), or 204 when the same person asked again meanwhile, for only their last click counts, or 504
 //   when nothing came within WAIT_MS. Nothing is stored, and it's no answer: the question and its task stay as they are.

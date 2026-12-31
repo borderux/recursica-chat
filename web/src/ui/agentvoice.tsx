@@ -133,7 +133,7 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
     <ul className={"voice-helpers" + className}>
       {shown.map((h) => (
         <li key={h.id} className={h.under ? "voice-under" : undefined}>
-          <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) || turnRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : turnRow(h) ? "waiting" : helperStateLabel(h)}</span>
+          <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) || turnRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : turnRow(h) || (h.state === "waiting" && asking(h)) ? "waiting" : helperStateLabel(h)}</span>
           <span className="voice-name">
             <HelperName h={h} folding={folds(h, rows) ? { name: rowName(h, rows, isOpen(h)), open: isOpen(h), toggle: () => kept.toggle(h.id, !isOpen(h)) } : undefined} />
           </span>

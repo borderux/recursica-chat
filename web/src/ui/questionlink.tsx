@@ -59,8 +59,10 @@ export function useQuestionJump(o: { chatId: string; msgs: Message[]; tasks: Tas
       if (el) {
         stick.current = false;
         const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-        const tall = el.offsetHeight > (threadRef.current?.clientHeight ?? 0);
-        el.scrollIntoView({ block: tall ? "start" : "center", behavior: still ? "auto" : "smooth" });
+        // the thread alone scrolls: scrollIntoView moves the page behind it too, on a phone
+        const thread = threadRef.current!;
+        const room = thread.clientHeight - el.offsetHeight;
+        thread.scrollTo({ top: thread.scrollTop + el.getBoundingClientRect().top - thread.getBoundingClientRect().top - Math.max(0, room / 2), behavior: still ? "auto" : "smooth" });
         el.classList.remove("ask-flash");
         void el.offsetWidth; // a second click lights it up again
         el.classList.add("ask-flash");

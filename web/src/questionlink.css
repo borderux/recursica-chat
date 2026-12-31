@@ -1,5 +1,5 @@
 /* "Needs your answer", the light on the card it leads to, and "New question" (web/src/ui/questionlink.tsx). */
-.needs-answer, .now-pill .detail.needs-answer { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.needs-answer, .bub a.needs-answer, .now-pill .detail.needs-answer { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .m.ask-flash .cq, .m.ask-flash:not(:has(.cq)) .bub { animation: ask-flash 2.4s ease-out; }
 @keyframes ask-flash {
   0%, 45% { box-shadow: 0 0 0 3px var(--accent); }

@@ -32,7 +32,7 @@
 }
 /* the window with a picture that follows each click (ui/groupspreview.tsx): beside the choices, above them on a phone */
 .q-window-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 20px; align-items: start; }
-.q-preview { position: sticky; top: 0; min-width: 0; }
+.q-preview { position: sticky; top: 0; min-width: 0; min-height: 200px; }
 .q-preview img { display: block; width: 100%; max-height: 62vh; object-fit: contain; object-position: top; background: #fff; border: 1px solid var(--line); border-radius: 10px; transition: opacity .15s; }
 .q-preview[data-preview="draws"] img { opacity: .6; }
 .q-preview p { margin: 6px 0 0; }

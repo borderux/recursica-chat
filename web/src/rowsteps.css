@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* The steps of a page in an agent's work bubble (ui/rowsteps.tsx), under its row (agentvoice.css). */
 .row-open { display: inline-flex; align-items: baseline; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.voice-name:has(> .row-open) { display: flex; align-items: baseline; gap: 4px; }
+.voice-name > .voice-out { flex: none; }
+.voice-under .voice-hline { padding-left: 14px; }
 .row-open .i { flex: none; align-self: center; color: var(--ink-3); }
 .row-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 .voice-helpers .row-steps { grid-column: 2 / -1; list-style: none; margin: 4px 0 4px 14px; padding: 0; display: grid; gap: 4px; }
 .voice-helpers .row-steps li { display: grid; grid-column: auto; grid-template-columns: 16px minmax(0, 1fr) max-content; gap: 0 8px; align-items: baseline; }
-.row-mark { width: 14px; height: 14px; align-self: center; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; }
+.row-mark { width: 14px; height: 14px; align-self: start; margin-top: .22em; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; }
 .row-mark .i { width: 14px; height: 14px; }
 .row-steps .waiting .row-mark { border: 1.5px solid var(--line-strong); }
 .row-steps .done .row-mark { color: var(--done); }
@@ -18,4 +21,7 @@
 @media (max-width: 600px) {
   /* a thumb's height, without a taller bubble */
   .row-open { padding: 11px 0; margin: -11px 0; }
+  /* no room beside a long name: its card opens from the board */
+  .row-open + .voice-out { display: none; }
+  .voice-helpers .row-steps { grid-column: 1 / -1; margin-left: 30px; }
 }
