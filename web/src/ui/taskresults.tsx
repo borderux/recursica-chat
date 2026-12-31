@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // What a task made (server/src/taskresults.ts): in the task's window one line for each, a plain name that opens it in
 // a new tab, "Newest version" where there is one, and its picture, which opens large; and in its agent's
-// work bubble a small "Open" behind the step, or the names when it made several. Nothing shows for a task that made nothing.
+// work bubble a small "Open", or "Open the wireframe", behind the step, or the names when it made several. Nothing shows for a task that made nothing.
 import { useRef, useState } from "react";
 import type { Task, TaskResult } from "../api.ts";
-import { LINKS_ON_STEP, opened, resultHref, type Opens } from "../taskresults.ts";
+import { LINKS_ON_STEP, opened, openLabel, openText, resultHref, type Opens } from "../taskresults.ts";
+import type { StatusHelper } from "../agentvoice.ts";
 import { BigPicture, pictureSrc, QuestionPicture } from "./questionpicture.tsx";
 import { Icon } from "./ui.tsx";
 import "../taskresults.css";
@@ -42,29 +43,29 @@ export function TaskResults({ t }: { t: Pick<Task, "results"> }) {
   );
 }
 
-/** One link of a finished row: a page in a new tab, with its arrow, or a picture that opens large right here. */
-function Made({ text, says, to }: { text: string; says: string; to: Opens }) {
+/** One link of a finished row: a page in a new tab, with its arrow, or a picture that opens large right here, as `alt`. `label`: for a screen reader, when it says more than `text`. */
+function Made({ text, label, alt, to }: { text: string; label?: string; alt: string; to: Opens }) {
   const [big, setBig] = useState(false);
   const at = useRef<HTMLButtonElement>(null);
   if ("href" in to)
     return (
-      <a className="open-made" href={to.href} target="_blank" rel="noopener noreferrer nofollow" aria-label={`${says}, opens in a new tab`} data-open-made="link">
+      <a className="open-made" href={to.href} target="_blank" rel="noopener noreferrer nofollow" aria-label={label} data-open-made="link">
         {text}
         <Icon n="arrow" size="sm" />
       </a>
     );
   return (
     <>
-      <button ref={at} type="button" className="open-made" aria-label={`${says}, a picture`} aria-haspopup="dialog" onClick={() => setBig(true)} data-open-made="picture">
+      <button ref={at} type="button" className="open-made" aria-label={label} aria-haspopup="dialog" onClick={() => setBig(true)} data-open-made="picture">
         {text}
       </button>
-      {big && <BigPicture src={pictureSrc(to.picture)} alt={says.replace(/^Open /, "")} onClose={() => (setBig(false), at.current?.focus())} />}
+      {big && <BigPicture src={pictureSrc(to.picture)} alt={alt} onClose={() => (setBig(false), at.current?.focus())} />}
     </>
   );
 }
 
 /** Behind a finished step or page: opens the one thing it made. */
-export const OpenMade = ({ name, to }: { name: string; to: Opens }) => <Made text="Open" says={`Open ${name}`} to={to} />;
+export const OpenMade = ({ h, to }: { h: Pick<StatusHelper, "name" | "number">; to: Opens }) => <Made text={openText(to)} label={openLabel(to, h)} alt={h.name} to={to} />;
 
 /** Below a step that made several things: the first few, and how many more its task's window has. */
 export function StepResults({ t }: { t: Pick<Task, "results"> | undefined }) {
@@ -74,7 +75,7 @@ export function StepResults({ t }: { t: Pick<Task, "results"> | undefined }) {
   return (
     <span className="step-results" data-step-results={all.length}>
       {all.slice(0, LINKS_ON_STEP).map((r, i) => (
-        <Made key={i} text={r.name} says={r.name} to={opened(r)} />
+        <Made key={i} text={r.name} alt={r.name} to={opened(r)} />
       ))}
       {more > 0 && <span className="small muted">and {more} more</span>}
     </span>

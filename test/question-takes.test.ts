@@ -206,6 +206,52 @@ test("a limit that can't be is refused", withApp(async (s) => {
   ] as [object, boolean][]) assert.equal((await s.ask(more)).status, ok ? 201 : 400, JSON.stringify(more));
 }));
 
+// an agent may give its approval other words; the value "approve" is what makes it one
+for (const label of ["Accept layout", "Accept design"])
+  test(`an approval that reads "${label}" waits for a person: no time, no taking, no message, no closing`, withApp(async (s) => {
+    const card = { title: "Is it right?", body: "Is it right?", choices: [{ value: "approve", label }, { value: "change", label: "Ask for a change" }], takes: undefined };
+    const text = "I'm taking it.";
+    for (const choice of ["approve", "change"]) {
+      for (const [more, why] of [
+        [{ takes: { choice, inMs: 60_000 } }, /takes no time limit/],
+        [{ takes: { choice, inMs: 0 } }, /takes no time limit/],
+        [{ takes: { inMs: 60_000 } }, /takes no time limit/],
+        [{ took: { choice, text } }, /can't be taken/],
+        [{ took: { choice, text, final: true } }, /can't be taken/],
+        [{ optional: true, asMessage: true }, /can't be a message/],
+      ] as [object, RegExp][]) {
+        const r = await s.ask({ ...card, ...more });
+        assert.deepEqual([r.status, why.test(r.json.error)], [400, true], JSON.stringify([more, r.json]));
+      }
+    }
+    assert.equal(((await s.service("GET", s.at)).json.comments as any[]).length, 0, "none of them was asked");
+
+    const made = await s.ask({ ...card, pick: {} });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const { id } = made.json.comment;
+    const refused = async (when: string) => {
+      for (const body of [{}, { choice: "change" }, { choice: "approve" }, { choice: "change", leftOpen: true }, { took: { choice: "change", text } }, { took: { choice: "approve", text } }]) {
+        const r = await s.service("POST", `${s.at}/${id}/close`, body);
+        assert.deepEqual([r.status, /can't be closed/.test(r.json.error)], [403, true], `${when}: ${JSON.stringify([body, r.json])}`);
+      }
+      const q = await s.read(id);
+      assert.deepEqual([q.closed, q.answer, s.now().openQuestion.id, s.now().status], [undefined, null, id, "needs_you"], when);
+    };
+    await refused("nobody has touched it");
+    // a person picks and goes away: no countdown begins, and the pick is nobody's answer
+    assert.equal((await s.owner.post(`${s.people}/${id}/begin`, { picked: { choices: ["approve"] } })).status, 200);
+    assert.equal(countAgain(s.h.app, Date.now() + 2 * AGAIN_AFTER_MS), 0);
+    assert.equal((await s.read(id)).takes, undefined);
+    await refused("half picked");
+    // even one stored with a time, as no route allows: it counts again with the pick, its time comes, and it stays shut
+    s.h.app.db.prepare("UPDATE task_comments SET takes = ? WHERE id = ?").run(JSON.stringify({ choice: "approve", inMs: 60_000, at: 1 }), id);
+    assert.equal((await s.owner.post(`${s.people}/${id}/begin`, { picked: { choices: ["approve"] } })).status, 200);
+    assert.equal(countAgain(s.h.app, Date.now() + AGAIN_AFTER_MS), 1);
+    s.due(id);
+    await refused("its time is up");
+    assert.equal((await s.owner.post(`${s.people}/${id}/answer`, { choices: ["approve"] })).status, 201, "a person still says yes");
+  }));
+
 test("the line names what will be taken, and when", () => {
   const q: any = { author: { name: "Designer" }, choices: CHOICES, takes: { choice: "notice", at: 200_000 }, answer: null };
   assert.equal(takingLine(q, 95_000), 'Designer takes "Copyright notice" in 1m 45s');

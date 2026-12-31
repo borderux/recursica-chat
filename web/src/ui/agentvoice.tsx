@@ -155,7 +155,7 @@ function Rows({ mid, rows, className = "", still = false }: { /** the message th
                   <Icon n={open ? "down" : "right"} size="sm" />
                 </button>
               )}
-              {opens && <OpenMade name={h.name} to={opens} />}
+              {opens && <OpenMade h={h} to={opens} />}
             </span>
             {!still && h.state !== "waiting" && <WorkClock c={h.clock} />}
             {asking(h) ? (
@@ -206,7 +206,7 @@ function StepWindow({ h, rows, still, onClose }: { h: StatusHelper; rows: Status
                   <span className="step-part-name">
                     {x.number && <span className="step-part-no">{x.number}</span>}
                     {x.name}
-                    {made && <OpenMade name={x.name} to={made} />}
+                    {made && <OpenMade h={x} to={made} />}
                     {card && x.taskId !== h.taskId && (
                       <button type="button" className="linkbtn small" aria-label={`Show the task: ${x.name}`} onClick={() => go(card)}>
                         Task

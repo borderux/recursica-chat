@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { addressRefusal, resultAddresses } from "../server/src/resultaddresses.ts";
-import { opensMade, resultHref } from "../web/src/taskresults.ts";
+import { openLabel, openText, opensMade, resultHref } from "../web/src/taskresults.ts";
 
 // the addresses results may lead to (server/src/resultaddresses.ts)
 const LIST = "https://example.com";
@@ -158,11 +158,22 @@ test("a finished row's Open: a page or its picture, never a file; for a step the
   const opens = (h: object, results?: object[]) => opensMade({ state: "done", ...h } as any, results as any);
   assert.deepEqual(opens({}, [made]), { href: made.url });
   assert.deepEqual(opens({}, [data]), { href: "/api/files/f2" });
-  assert.deepEqual(opens({}, [drawn]), { picture: "f1" });
-  assert.deepEqual(opens({ under: "s5" }, [data, drawn]), { picture: "f1" });
+  assert.deepEqual(opens({}, [drawn]), { picture: "f1", name: "Wireframe" });
+  assert.deepEqual(opens({ under: "s5" }, [data, drawn]), { picture: "f1", name: "Wireframe" });
   assert.equal(opens({ under: "s5" }, [data]), undefined, "a page never opens its data");
   assert.deepEqual(opens({ under: "s5" }, [{ ...drawn, url }]), { href: url }, "the page itself, once it's there");
   assert.deepEqual(opens({ url, under: "s5" }, [drawn]), { href: url });
+  // the words: a wireframe says so, and once the page is there it's the page
+  const words = (h: object, results: object[]) => openText(opens(h, results)!);
+  assert.equal(words({ under: "s5" }, [data, drawn]), "Open the wireframe");
+  assert.equal(words({ under: "s5" }, [{ ...drawn, url }]), "Open");
+  assert.equal(words({ under: "s5", url }, [drawn]), "Open");
+  assert.equal(words({ under: "s5" }, [{ name: "Layout", picture: "f1" }]), "Open");
+  assert.equal(words({}, [made]), "Open");
+  // a screen reader hears the same words first, then the page
+  assert.equal(openLabel({ picture: "f1", name: "Wireframe" }, { name: "Orders", number: "3" }), "Open the wireframe, 3 Orders");
+  assert.equal(openLabel({ href: url }, { name: "Orders", number: "3" }), "Open, 3 Orders");
+  assert.equal(openLabel({ href: url }, { name: "Labels" }), "Open, Labels");
   assert.deepEqual(opens({ url }), { href: url });
   assert.equal(opens({}, [made, made]), undefined);
   assert.equal(opens({}), undefined, "it made nothing");

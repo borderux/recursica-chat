@@ -8,8 +8,13 @@ export const LINKS_ON_STEP = 6;
 
 export const resultHref = (r: Pick<TaskResult, "url" | "file">): string => r.url ?? `/api/files/${encodeURIComponent(r.file ?? "")}`;
 
-export type Opens = { href: string } | { picture: string };
-export const opened = (r: TaskResult): Opens => (r.url || r.file || !r.picture ? { href: resultHref(r) } : { picture: r.picture });
+export type Opens = { href: string } | { picture: string; name: string };
+export const opened = (r: TaskResult): Opens => (r.url || r.file || !r.picture ? { href: resultHref(r) } : { picture: r.picture, name: r.name });
+
+/** The link's words: a page that has only its wireframe so far says so. */
+export const openText = (to: Opens): string => ("picture" in to && to.name.trim().toLowerCase() === "wireframe" ? "Open the wireframe" : "Open");
+/** What a screen reader says: the words, then whose it is, such as "Open the wireframe, 3 Orders", so ten of them differ. */
+export const openLabel = (to: Opens, h: Pick<StatusHelper, "name" | "number">): string => `${openText(to)}, ${h.number ? `${h.number} ` : ""}${h.name}`;
 
 /**
  * What a finished row's "Open" opens: a page itself or its picture, never a file of its data; for a step, the one thing
