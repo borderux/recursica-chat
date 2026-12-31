@@ -707,20 +707,6 @@ export function recognitionErrorMessage(code: string): string {
 }
 
 // ---------------------------------------------------------------- timers & mic level analyser
-export function formatElapsedShort(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const min = Math.floor(totalSec / 60);
-  const sec = totalSec % 60;
-  return `${min}:${String(sec).padStart(2, "0")}`;
-}
-
-export function formatCallTimer(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const min = Math.floor(totalSec / 60);
-  const sec = totalSec % 60;
-  return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-}
-
 /** Normalise an AnalyserNode time-domain buffer (0..255, centre 128) to a 0..1 visual level. */
 export function computeRmsLevel(samples: Uint8Array): number {
   if (!samples.length) return 0;

@@ -9,7 +9,8 @@ import "../questiongroups.css";
 
 const srcOf = (file: string) => `/api/files/${encodeURIComponent(file)}/image`;
 
-export function QuestionPictures({ pictures, onAsk }: { pictures: NonNullable<TaskComment["pictures"]>; onAsk?: (label: string) => void }) {
+/** `quiet`: one that is gone isn't there. */
+export function QuestionPictures({ pictures, onAsk, quiet }: { quiet?: boolean; pictures: NonNullable<TaskComment["pictures"]>; onAsk?: (label: string) => void }) {
   const list = useRef<HTMLUListElement>(null);
   const [big, setBig] = useState<number | null>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -34,7 +35,7 @@ export function QuestionPictures({ pictures, onAsk }: { pictures: NonNullable<Ta
     <>
       <ul className="q-pics" ref={list} data-question-pictures={pictures.length}>
         {pictures.map((p, i) => (
-          <li key={p.file}>
+          <li key={p.file} hidden={quiet && gone.has(p.file)}>
             <button type="button" className="q-pics-open" aria-label={gone.has(p.file) ? `${p.label}: the picture can't be shown` : `Open the picture: ${p.label}`} disabled={gone.has(p.file)} onClick={() => setBig(i)} data-picture={p.file}>
               {gone.has(p.file) ? <span className="small muted">The picture can't be shown.</span> : <img src={srcOf(p.file)} alt="" loading="lazy" onError={() => setGone((g) => new Set([...g, p.file]))} />}
             </button>

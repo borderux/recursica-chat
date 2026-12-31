@@ -3,9 +3,10 @@
 // them). Closing is never an answer: no answer is stored, no person is named, and the card says that
 // nobody answered.
 //
-// - POST /api/service/tasks/:id/comments/:cid/close { choice?, leftOpen? }, for a question an agent of this
+// - POST /api/service/tasks/:id/comments/:cid/close { choice?, leftOpen?, took? }, for a question an agent of this
 //   service asked. `choice`: the choice the agent goes on with, one of the question's own. `leftOpen: true`
-//   beside it: that choice leaves the matter open, so the card says so. Both may be left out.
+//   beside it: that choice leaves the matter open, so the card says so. `took`: what it took when a
+//   question's time was up, in its own words (questiontakes.ts). All may be left out.
 // - 200 { comment }, the question with `closed`. The same again after it's closed: 200, and the first
 //   closing stays, so a service may ask twice after a restart.
 // - 409 { error, answered: true }: a person answered first. Their answer is in the task's comments, as ever.
@@ -25,8 +26,10 @@ import { now } from "./db.ts";
 import { CommentRefusal, announce, commentsOf, openQuestionsOf, storedChoices, table, type Choice, type TaskComment } from "./taskcomments.ts";
 import { moveOnAnswer } from "./taskanswered.ts";
 import { choiceText } from "./questionmenus.ts";
+import { mayTake, parseTook, type Took } from "./questiontakes.ts";
+import { storedPick } from "./questionpick.ts";
 
-export interface Closed {
+export interface Closed extends Took {
   at: number;
   /** The choice the agent went on with. Absent when it named none. */
   choice?: string;
@@ -50,7 +53,7 @@ export function closedField(stored: unknown): { closed?: Closed } {
 }
 
 /** The choice a closing takes, or undefined for none. Throws a 400 for one the agent can't take by itself. */
-function takenChoice(raw: unknown, choices: readonly Choice[]): Choice | undefined {
+export function takenChoice(raw: unknown, choices: readonly Choice[]): Choice | undefined {
   if (raw === undefined || raw === null) return undefined;
   const c = choices.find((x) => x.value === raw);
   if (!c) throw new CommentRefusal(400, `choice must be one of: ${choices.map((x) => x.value).join(", ")}`);
@@ -64,7 +67,7 @@ function takenChoice(raw: unknown, choices: readonly Choice[]): Choice | undefin
  * Closes a question nobody answered. `mine`: whether the service asking drives this agent. The caller has
  * checked that it may see the task. Returns the question, closed now or before.
  */
-export function closeQuestion(app: App, taskId: string, questionId: string, mine: (agentId: string) => boolean, raw: { choice?: unknown; leftOpen?: unknown }, at = now()): TaskComment {
+export function closeQuestion(app: App, taskId: string, questionId: string, mine: (agentId: string) => boolean, raw: { choice?: unknown; leftOpen?: unknown; took?: unknown }, at = now()): TaskComment {
   const { db } = app;
   table(db);
   const q = db.prepare("SELECT * FROM task_comments WHERE id = ? AND task_id = ? AND deleted_at IS NULL").get(questionId, taskId) as any;
@@ -75,7 +78,10 @@ export function closeQuestion(app: App, taskId: string, questionId: string, mine
   if (raw.leftOpen !== undefined && raw.leftOpen !== null && typeof raw.leftOpen !== "boolean") throw new CommentRefusal(400, "leftOpen must be true or false");
   const taken = takenChoice(raw.choice, choices);
   if (raw.leftOpen === true && !taken) throw new CommentRefusal(400, "leftOpen goes with the choice that leaves it open");
-  const closed: Closed = { at, ...(taken ? { choice: taken.value } : {}), ...(raw.leftOpen === true ? { leftOpen: true as const } : {}) };
+  // what it took by itself, in its own words (questiontakes.ts): not once somebody began to answer
+  const took = parseTook(raw.took, choices, !!storedPick(q.pick)?.many);
+  if ((took || taken) && !q.closed && !answered(db, questionId)) mayTake(q.takes, at);
+  const closed: Closed = { at, ...(taken ? { choice: taken.value } : {}), ...(raw.leftOpen === true ? { leftOpen: true as const } : {}), ...took };
   // one statement: it takes the question only while it has no answer and isn't closed
   const done = db
     .prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)")
@@ -84,6 +90,8 @@ export function closeQuestion(app: App, taskId: string, questionId: string, mine
   if (openQuestionsOf(db, taskId) === 0) moveOnAnswer(app, taskId, null, at);
   return announce(app, taskId, questionId);
 }
+
+const answered = (db: DB, questionId: string) => !!db.prepare("SELECT 1 FROM task_comments WHERE answer_to = ?").get(questionId);
 
 /** Nothing was closed: the question as it stands when it was closed before, a 409 when a person answered. */
 function stands(app: App, taskId: string, questionId: string): TaskComment {

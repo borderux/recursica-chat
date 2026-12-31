@@ -7,6 +7,8 @@ import { api, type Approval, type Task } from "../api.ts";
 import { useBus, useStore } from "../store.tsx";
 import { boardForTasks, boardOf } from "../board.ts";
 import { afterTask, needsYouIds } from "../needsyoucount.ts";
+import { firstQuestion } from "../questionlink.ts";
+import { useToQuestion } from "./questionlink.tsx";
 
 /** How many of the board's cards are in Needs you, kept live from the same events the Board uses. */
 export function useNeedsYouCount(): number {
@@ -38,6 +40,29 @@ export function useNeedsYouCount(): number {
     if (r.reload) soon();
   });
   return ids.size;
+}
+
+/** The number on the board's icon, a button of its own: it leads to the oldest question. */
+export function NeedsYouNumber({ n }: { n: number }) {
+  const { go, me, fail } = useStore();
+  const to = useToQuestion();
+  if (!n) return null;
+  const open = () => {
+    api
+      .get<{ tasks: Task[] }>("/api/board")
+      .then((d) => {
+        const t = firstQuestion(d.tasks, me.workRoles ?? null);
+        if (t) to(t);
+        else go(boardOf());
+      })
+      .catch(fail);
+  };
+  const says = `Go to the oldest question: ${n} waiting`;
+  return (
+    <button type="button" className="rail-number" title={says} aria-label={says} onClick={open}>
+      <span className="badge">{n > 99 ? "99+" : n}</span>
+    </button>
+  );
 }
 
 /**

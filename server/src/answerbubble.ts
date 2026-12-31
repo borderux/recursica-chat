@@ -3,8 +3,7 @@
 // words, or the button's when they wrote none, and the names of files they sent.
 //
 // - It's an ordinary text message by the person, with meta.answers: { taskId, commentId } for a question
-//   (taskcomments.ts), with its title as `asked` when it is one of a series that shows in one place
-//   (questionseries.ts), or { messageId } for a button under an agent's message (messagebuttons.ts).
+//   (taskcomments.ts) or { messageId } for a button under an agent's message (messagebuttons.ts).
 // - It is stored and shown only: it wakes no one, starts nothing, and no @name in it calls anybody.
 // - A question's answer gets one only when a message in the task's chat carries that question, so it never
 //   stands there without what it answers.
@@ -33,7 +32,7 @@ export function sayAnswer(app: App, chatId: string, userId: string, text: string
 /** Moves a question to the end of its chat, where its answer comes next. Once: a later answer to it changes nothing. */
 export function bringQuestion(app: App, chatId: string, taskId: string, questionId: string): void {
   const said = app.db.prepare("SELECT 1 FROM messages m WHERE m.chat_id = ? AND CASE WHEN json_valid(m.meta) THEN json_extract(m.meta, '$.answers.commentId') END = ? LIMIT 1").get(chatId, questionId);
-  const mid = said ? undefined : (app.db.prepare(`SELECT m.id ${CARRIES} ORDER BY m.ts DESC LIMIT 1`).get(chatId, taskId, questionId, questionId) as { id: string } | undefined)?.id;
+  const mid = said ? undefined : (app.db.prepare(`SELECT m.id ${CARRIES} ORDER BY (q.id = ?) DESC, m.ts DESC LIMIT 1`).get(chatId, taskId, questionId, questionId, questionId) as { id: string } | undefined)?.id;
   const m = mid && app.svc.message(mid);
   if (!m) return;
   settle(app.db, m);

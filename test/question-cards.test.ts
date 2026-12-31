@@ -72,7 +72,7 @@ test("a question card: its title, descriptions, the recommended choice and its r
 
     // the task carries the question that waits, and its count leaves questions out
     const t = (await s.a.c.get("/api/tasks")).json.tasks.find((x: any) => x.id === s.task.id);
-    assert.deepEqual(t.openQuestion, { id: q.id, title: "Question about short-notice shifts", roles: [] });
+    assert.deepEqual(t.openQuestion, { id: q.id, title: "Question about short-notice shifts", roles: [], at: q.createdAt });
     assert.equal(t.commentCount, 0, "a question isn't a comment");
     assert.equal(t.finished, null, "open: not finished");
 

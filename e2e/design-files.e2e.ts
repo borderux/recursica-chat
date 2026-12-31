@@ -153,6 +153,7 @@ test("a theme export answers the question: the record links it as a download, th
   // the task's uploads: the file, who uploaded it and when; no "couldn't read the text" for a zip
   const chip = `${DIALOG} a.file-chip[href="/api/files/${encodeURIComponent(fid)}"]`;
   await page.waitForSelector(chip, { timeout: 10_000 });
+  await page.$eval(`${DIALOG} [data-task-details]`, (e) => ((e as HTMLDetailsElement).open = true)); // what a task was given is behind Details
   const wrap = await page.$eval(chip, (a) => (a.closest(".file-chip-wrap") as HTMLElement).innerText.replace(/\s+/g, " ").trim());
   assert.match(wrap, /@person-b, today at \d{1,2}:\d\d/);
   assert.doesNotMatch(wrap, /Couldn't read the text/);

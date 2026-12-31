@@ -5,22 +5,32 @@
 .voice-status .bub { box-sizing: border-box; }
 .voice-line { font-size: 15px; }
 .voice-line.voice-going::after { content: "…"; color: var(--ink-3); }
-/* the states, the names and the times each in a column of their own */
-.voice-helpers { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: minmax(66px, max-content) minmax(0, 1fr) max-content; gap: 6px 8px; font-size: 13.5px; }
-.voice-helpers li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; row-gap: 2px; }
-/* a line under a step, such as each page under "Design pages" */
-.voice-under .voice-name { padding-left: 14px; }
-.voice-under .voice-name b { font-weight: 500; }
+/* Two levels: a step's sign at the left edge and its name after it; a page's sign exactly below that name, then its
+   number, its name and what it's at, each from the same edge in every row. The times are one column on the right. */
+.voice-helpers { --step-gray: #5D6072; --step-blue: #2247DB; list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: 16px 16px max-content minmax(0, 1fr) max-content; gap: 6px 8px; font-size: 14px; line-height: 1.4; }
+.voice-helpers > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: start; row-gap: 1px; }
+.voice-helpers > li > .step-sign { grid-column: 1; margin-top: calc((1lh - 16px) / 2); }
+.voice-helpers > li > .voice-name { grid-column: 2 / 5; min-width: 0; overflow-wrap: anywhere; }
+.voice-helpers > li > .work-clock { grid-column: 5; line-height: inherit; }
+.voice-helpers > li > .voice-hline, .voice-helpers > li > .step-results { grid-column: 2 / -1; }
+.voice-helpers > .voice-under { font-size: 13px; }
+.voice-under > .step-sign.step-sign { grid-column: 2; }
+.voice-no { grid-column: 3; font-variant-numeric: tabular-nums; }
+.voice-under > .voice-name.voice-name { grid-column: 4; }
+.voice-under > .voice-hline.voice-hline { grid-column: 4 / -1; }
 .voice-group { font-size: 12.5px; color: var(--ink-3); margin: 0 0 2px 12px; overflow-wrap: anywhere; }
-.voice-name { min-width: 0; overflow-wrap: anywhere; }
-.voice-helpers b { font-weight: 600; }
-.voice-out { color: var(--ink-3); text-decoration: none; font-size: 12.5px; }
-.voice-out:hover { color: var(--ink); }
-.voice-hline { grid-column: 2; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
-.voice-state { text-align: center; font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--sleep-soft); color: var(--ink-3); }
-.voice-state.running { background: var(--working-soft); color: var(--working); }
-.voice-state.done { background: var(--done-soft); color: var(--done); }
-.voice-state.failed { background: var(--blocked-soft); color: var(--blocked); }
+.is-running > .voice-name, .is-running > .voice-no { font-weight: 600; color: var(--step-blue); }
+.is-waiting > .voice-name, .is-waiting > .voice-no, .voice-count.voice-count { font-weight: 400; color: var(--step-gray); }
+.voice-count { white-space: nowrap; }
+.voice-out { color: var(--step-gray); font-size: 12.5px; margin-left: 4px; }
+.voice-hline { font-size: 12.5px; color: var(--step-gray); min-width: 0; overflow-wrap: anywhere; }
+.voice-helpers .work-clock { color: var(--step-gray); }
+.voice-helpers .work-clock.runs, .voice-one .work-clock.runs { color: var(--step-blue, #2247DB); }
+.voice-helpers > li > :is(.voice-no, .voice-name, .work-clock) { align-self: baseline; }
+/* links, but quiet: a line only under the one that's pointed at */
+.voice-helpers a { text-decoration: none; }
+.voice-helpers a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.voice-helpers a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .voice-ctl { margin-left: auto; display: inline-flex; gap: 10px; font-size: 12.5px; }
 .voice-ctl .linkbtn { color: var(--ink-3); }
 .voice-ctl .linkbtn:disabled { opacity: .5; cursor: default; }
@@ -36,6 +46,7 @@
 .voice-stop.small { padding-top: 6px; }
 .voice-stop > .plan-more { display: block; margin: -2px -8px -2px 0; }
 .voice-helpers .work-clock, .voice-fold .work-clock { text-align: right; }
+.voice-one .work-clock { font-size: 13px; }
 .voice-fold .work-clock { margin-left: auto; padding-top: 2px; }
 .voice-tail { white-space: nowrap; }
 .voice-line .i { vertical-align: -3px; }
@@ -45,8 +56,15 @@
 .voice-answer { margin: 4px 0 8px 12px; font-size: 13px; color: var(--ink-2); }
 .voice-answer .voice-line { font-size: 13px; }
 @media (max-width: 600px) {
+  /* all the width there is, so a name, its "Open" and its time fit on one line */
+  .m.voice-status { max-width: 100%; }
+  .voice-helpers { column-gap: 5px; }
   .voice-stop.btn, .voice-fold { min-height: 44px; }
   /* a thumb's height, without a taller bubble */
   .voice-one > .voice-fold { margin: -8px 0; padding: 11px 0; }
+  /* the time below the line, so the line has all the room beside Stop */
+  .voice-one:has(> .voice-stop.btn) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
   .voice-one:has(> .voice-stop.btn) > .voice-line { padding-top: 11px; }
+  .voice-one:has(> .voice-stop.btn) > .work-clock { grid-area: 2 / 1; padding-top: 0; text-align: left; }
+  .voice-one > .voice-stop.btn { grid-area: 1 / 2; }
 }

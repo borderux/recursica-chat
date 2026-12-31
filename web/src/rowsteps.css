@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The steps of a page in an agent's work bubble (ui/rowsteps.tsx), under its row (agentvoice.css). */
+.row-open { padding: 0 4px; border: 0; background: none; font: inherit; line-height: 1; color: var(--step-gray); cursor: pointer; vertical-align: -2px; }
+.row-open .i { display: block; }
+.row-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+/* from the page's name to the column of the times */
+.voice-helpers .row-steps { grid-column: 4 / -1; list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.voice-helpers .row-steps li { display: grid; grid-column: auto; grid-template-columns: 16px minmax(0, 1fr) max-content; gap: 0 8px; align-items: start; }
+.row-steps .step-sign { margin-top: calc((1lh - 16px) / 2); }
+.row-steps .running .row-step { font-weight: 600; color: var(--step-blue); }
+.row-step { min-width: 0; overflow-wrap: anywhere; }
+.row-steps .waiting .row-step, .row-steps .skipped .row-step, .row-not { color: var(--step-gray); }
+@media (max-width: 600px) {
+  /* a thumb's height, without a taller bubble */
+  .row-open { padding: 14px 14px; margin: -14px -10px; }
+}

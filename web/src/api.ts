@@ -560,6 +560,14 @@ export interface Approval {
   expiresAt: number;
 }
 export type TaskPriority = "" | "low" | "medium" | "high" | "urgent";
+/** One thing a task made: `url` or `file`, a newer version of it, and a picture on the task. */
+export interface TaskResult {
+  name: string;
+  url?: string;
+  file?: string;
+  newest?: string;
+  picture?: string;
+}
 export interface Task {
   id: string;
   chatId: string;
@@ -574,6 +582,8 @@ export interface Task {
   updatedAt: number;
   /** When it was archived, or null: an archived task leaves the lists, under the Archived filter. */
   archivedAt?: number | null;
+  /** What it made, as links; none without any (server/src/taskresults.ts). */
+  results?: TaskResult[];
   /** A short line set while the task runs, such as "Step 17 of 43" (server/src/taskprogress.ts). */
   progress?: string;
   /** How long its agent has worked on it (server/src/workclock.ts). */
@@ -588,7 +598,7 @@ export interface Task {
   /** How many of those ask for an approval: a choice's value is "approve" (server/src/taskcomments.ts). */
   openApprovals?: number;
   /** The question that waits first: its title, and the roles that may answer it as people see them (none: anyone). */
-  openQuestion?: { id: string; title?: string; roles: string[] } | null;
+  openQuestion?: { id: string; title?: string; at?: number; roles: string[] } | null;
   /** It is only a question, no piece of work (server/src/questioncards.ts). */
   asks?: true;
   /** The answer that moved it on from Needs you, while that stands: who, the choice's label, when (server/src/taskanswered.ts). */
@@ -640,7 +650,9 @@ export interface TaskComment {
   picture?: { file: string; alt: string; spot?: { x: number; y: number; w: number; h: number } };
   /** On a question answered from a dropdown: more than one, the choice that goes with no other, and whether its answer can be changed (server/src/questionpick.ts). */
   /** On a question its agent closed because nobody answered in time: when, the choice it went on with, and whether that leaves it open (server/src/questionclosed.ts). Its `answer` stays null. */
-  closed?: { at: number; choice?: string; leftOpen?: true };
+  closed?: { at: number; choice?: string; leftOpen?: true; choices?: string[]; text?: string; final?: true };
+  /** On a question with a time limit: what its agent takes and when, by the server's clock; or that somebody has begun to answer (server/src/questiontakes.ts). */
+  takes?: { choice?: string; choices?: string[]; at?: number; begun?: { at: number }; reopened?: true };
   pick?: { many?: true; none?: string; again?: true; button?: string; beside?: string[] };
   /** On a question: the button that opens what it's about (server/src/questioncards.ts). */
   link?: { label: string; url: string };
@@ -648,13 +660,29 @@ export interface TaskComment {
   stays?: true;
   /** On a question nobody has to answer: it stands where it was said, and doesn't wait. */
   optional?: true;
+  /** It shows as an ordinary message of its agent (server/src/questionmessage.ts). */
+  asMessage?: true;
   replaces?: string;
   notice?: string;
   /** Several questions on one card, and the button of their window (server/src/questiongroups.ts). The answer then has `groups`, and `said`, all of it in one line. */
-  groups?: { id: string; label: string; choices: { value: string; label: string; description?: string; recommended?: true; file?: true; note?: true }[]; many?: true; own?: true }[];
+  groups?: { id: string; label: string; choices: { value: string; label: string; description?: string; recommended?: true; file?: true; note?: true }[]; many?: true; own?: true; need?: string }[];
   groupsButton?: string;
+  /** Its window's picture follows each click (server/src/groupspreview.ts). */
+  groupsPreview?: true;
   /** Several pictures (server/src/questionpictures.ts). */
   pictures?: { file: string; label: string }[];
+  /** The pages it's about, and whether they can be changed on the card (server/src/pagelist.ts). */
+  pages?: ListedPage[];
+  pagesEdit?: true;
+}
+export interface ListedPage {
+  id: string;
+  name: string;
+  level: 1 | 2 | 3;
+  dialog?: true;
+  mark?: "new" | "removed";
+  note?: string;
+  can?: ("remove" | "dialog" | "page")[];
 }
 export interface Memory {
   id: string;

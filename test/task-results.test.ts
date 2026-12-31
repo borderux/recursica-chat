@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// What a task made, as links (server/src/taskresults.ts, web/src/taskresults.ts), and a question that shows as an
+// ordinary message with small buttons (server/src/questionmessage.ts). Generic names only.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { startApp, setupOwner, mockAgent, type Harness } from "./helpers.ts";
+import { serviceCommand } from "../server/src/serviceaccounts.ts";
+import { opensMade, resultHref } from "../web/src/taskresults.ts";
+
+const PNG = Buffer.from("89504e470d0a1a0a0000000d494844520000002800000014080200000000000000", "hex");
+
+async function seed(h: Harness) {
+  const owner = await setupOwner(h);
+  const designer = await mockAgent(owner, "designer");
+  const other = await mockAgent(owner, "reviewer");
+  for (const c of [["service-create", "example-service"], ["service-drive", "example-service", "designer"]]) serviceCommand(h.app.db, c[0], c.slice(1));
+  const token = serviceCommand(h.app.db, "service-token", ["example-service"]).stdout ?? "";
+  const service = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(h.url + path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  const chat = (await owner.post("/api/chats", { name: "acme launch", agents: [designer.id, other.id] })).json.chat;
+  const make = (title: string, agentId: string) => h.app.svc.createTask({ chatId: chat.id, title, assigneeType: "agent", assigneeId: agentId, createdBy: agentId }).id as string;
+  const file = async (task: string, name: string) => ((r) => (r.file ?? r.files[0]).id as string)((await service("POST", `/api/service/tasks/${task}/files`, { name, data: PNG.toString("base64") })).json);
+  return { owner, service, chat, designer, other, make, file };
+}
+
+test("a task carries what it made: checked links, live, also once it's done, and without what is gone", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const task = s.make("Map user flows", s.designer.id);
+    const put = (results: unknown, id = task) => s.service("PUT", `/api/service/tasks/${id}/results`, { results });
+    assert.equal((await s.service("GET", "/api/service/features")).json.taskResults, true);
+    const picture = await s.file(task, "layout.png");
+    const elsewhere = await s.file(s.make("Another task", s.designer.id), "other.png");
+    const url = "https://example.com/repo/blob/abc123/flows.md";
+    for (const [bad, why] of [
+      [undefined, /a list/],
+      [Array.from({ length: 41 }, () => ({ name: "x", url })), /0 to 40/],
+      [[{ name: "", url }], /name/],
+      [[{ name: "x".repeat(61), url }], /name/],
+      [[{ name: "x" }], /one of the two/],
+      [[{ name: "x", url, file: picture }], /one of the two/],
+      [[{ name: "x", url: "http://example.com" }], /https/],
+      [[{ name: "x", url: "javascript:alert(1)" }], /https/],
+      [[{ name: "x", url: "https://a:b@example.com" }], /password/],
+      [[{ name: "x", url, newest: "data:text/html,x" }], /newest/],
+      [[{ name: "x", file: elsewhere }], /on this task/],
+      [[{ name: "x", url, picture: elsewhere }], /on this task/],
+      [[{ name: "x", url, onclick: "x" }], /it takes/],
+    ] as const) {
+      const r = await put(bad);
+      assert.equal(r.status, 400, JSON.stringify(bad)?.slice(0, 80));
+      assert.match(r.json.error, why);
+    }
+    assert.equal("results" in h.app.svc.task(task), false, "nothing without results");
+    let events = 0;
+    h.app.svc.bus.onEvent((e: any) => e.type === "task" && e.task.id === task && events++);
+    const results = [{ name: "User flows", url, newest: "https://example.com/repo/blob/main/flows.md" }, { name: "Layout", url, picture }];
+    assert.deepEqual((await put(results)).json.task.results, results);
+    assert.equal(events, 1);
+    await put(results);
+    assert.equal(events, 1, "the same again tells nobody");
+    assert.deepEqual((await s.owner.get(`/api/tasks?chat=${s.chat.id}`)).json.tasks.find((t: any) => t.id === task).results, results, "for people too");
+    h.app.svc.updateTask(task, { status: "done" });
+    assert.equal((await put([...results, { name: "Drawing", file: picture }, { name: "Wireframe", picture }])).status, 200, "after it's done, and only a picture");
+    h.app.db.prepare("DELETE FROM files WHERE id = ?").run(picture);
+    assert.deepEqual(h.app.svc.task(task).results, [results[0], { name: "Layout", url }], "a picture that is gone, and a result whose file is gone");
+    assert.equal("results" in (await put([])).json.task, false);
+    assert.equal((await put(results.slice(0, 1), s.make("Review", s.other.id))).status, 403, "another agent's task");
+    assert.equal((await put([], "t_none")).status, 404);
+    assert.deepEqual([resultHref({ url }), resultHref({ file: "f 1" })], [url, "/api/files/f%201"]);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a question that shows as a message: nothing waits, one choice is enough, and what asks for more is refused", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const task = s.make("Write the brief", s.designer.id);
+    h.app.svc.updateTask(task, { status: "working" });
+    const change = { value: "change", label: "Change", note: true };
+    const ask = (more: object = {}) => s.service("POST", `/api/service/tasks/${task}/comments`, { body: "The page lists the beds.", choices: [change], optional: true, asMessage: true, ...more });
+    for (const [bad, why] of [
+      [{ optional: undefined }, /optional: true/],
+      [{ asMessage: "yes" }, /true or false/],
+      [{ stays: true }, /no stays/],
+      [{ groups: [{ id: "a", label: "A", choices: [], own: true }] }, /no groups/],
+      [{ takes: { choice: "undo", inMs: 180_000 } }, /no takes/],
+      [{ choices: [change, { value: "approve", label: "Approve" }] }, /approval/],
+      [{ choices: [change, { value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }] }, /1 to 3/],
+    ] as const) {
+      const r = await ask(bad);
+      assert.equal(r.status, 400, JSON.stringify(bad));
+      assert.match(r.json.error, why);
+    }
+    const q = (await ask({ choices: [change, { value: "undo", label: "Undo" }] })).json.comment;
+    assert.equal(q.asMessage, true);
+    assert.deepEqual([h.app.svc.task(task).status, h.app.svc.task(task).openQuestion ?? null], ["working", null], "it waits for nobody");
+    await s.service("POST", `/api/service/chats/${s.chat.id}/agent-messages`, { agent: "designer", text: q.body, question: { taskId: task, commentId: q.id } });
+    assert.equal((await s.owner.post(`/api/tasks/${task}/comments/${q.id}/answer`, { choice: "change", note: "Add a map." })).status, 201);
+    const said = (h.app.svc.messages(s.chat.id) as any[]).at(-1);
+    assert.deepEqual([said.authorType, said.body, said.meta.answers.commentId], ["user", "Add a map.", q.id], "the person's own words");
+    assert.equal(h.app.svc.task(task).status, "working");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a finished row's Open: a page or its picture, never a file; for a step the one thing it made; several have their names", () => {
+  const made = { name: "Layout", url: "https://example.com/layout" }, url = "https://example.com/page", drawn = { name: "Wireframe", picture: "f1" }, data = { name: "Data", file: "f2" };
+  const opens = (h: object, results?: object[]) => opensMade({ state: "done", ...h } as any, results as any);
+  assert.deepEqual(opens({}, [made]), { href: made.url });
+  assert.deepEqual(opens({}, [data]), { href: "/api/files/f2" });
+  assert.deepEqual(opens({}, [drawn]), { picture: "f1" });
+  assert.deepEqual(opens({ under: "s5" }, [data, drawn]), { picture: "f1" });
+  assert.equal(opens({ under: "s5" }, [data]), undefined, "a page never opens its data");
+  assert.deepEqual(opens({ under: "s5" }, [{ ...drawn, url }]), { href: url }, "the page itself, once it's there");
+  assert.deepEqual(opens({ url, under: "s5" }, [drawn]), { href: url });
+  assert.deepEqual(opens({ url }), { href: url });
+  assert.equal(opens({}, [made, made]), undefined);
+  assert.equal(opens({}), undefined, "it made nothing");
+  assert.equal(opens({ url: "javascript:alert(1)" }), undefined);
+  assert.equal(opens({ state: "running", url }, [made]), undefined);
+});

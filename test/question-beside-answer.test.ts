@@ -88,8 +88,8 @@ test("after a stop nothing is said to be worked on, also with its card left at W
 test("while an agent waits for an answer nothing says that it works; what somebody writes brings the sign back, and so does the answer", () => {
   setAgentVoice(true);
   const text = (ts: number, authorType: "user" | "agent", meta: object = {}) => ({ id: "m" + ts, ts, kind: "text" as const, authorType, authorId: authorType === "agent" ? "a1" : "u1", meta });
-  const card = (over: object = {}) => ({ id: "t", archivedAt: null, openQuestion: { id: "q", roles: [] }, title: "Wireframe layout", assigneeType: "agent", assigneeId: "a1", status: "needs_you", work: { worked: 9, since: null }, ...over }) as any;
-  const bubble = { id: "w", ts: 1, kind: "status" as any, authorType: "agent" as const, authorId: "a1", meta: { line: "I'm designing it.", helpers: [{ id: "a", name: "Wireframe layout", line: "", state: "waiting", taskId: "t", clock: { worked: 9, since: null } }], clock: { worked: 9, since: null } } };
+  const card = (over: object = {}) => ({ id: "t", archivedAt: null, openQuestion: { id: "q", roles: [] }, title: "Wireframe the layouts", assigneeType: "agent", assigneeId: "a1", status: "needs_you", work: { worked: 9, since: null }, ...over }) as any;
+  const bubble = { id: "w", ts: 1, kind: "status" as any, authorType: "agent" as const, authorId: "a1", meta: { line: "I'm designing it.", helpers: [{ id: "a", name: "Wireframe the layouts", line: "", state: "waiting", taskId: "t", clock: { worked: 9, since: null } }], clock: { worked: 9, since: null } } };
   const asked = [bubble, text(2, "user"), text(3, "agent")];
   assert.equal(agentNow("a1", asked, [card()], true), undefined, "a sign from before the question counts for nothing");
   assert.equal(waitsForPerson("a1", asked, [card()]), true);
@@ -97,12 +97,14 @@ test("while an agent waits for an answer nothing says that it works; what somebo
   assert.equal(waitsForPerson("a1", [...asked, text(4, "user", { answers: { commentId: "other" } })], [card()]), true, "an answer to another card");
   assert.deepEqual(agentNow("a1", [...asked, text(4, "user")], [card()], true), { kind: "working", on: "" }, "it reads what somebody wrote");
   const goes = { worked: 9, since: 5 };
-  assert.deepEqual(agentNow("a1", asked, [card({ status: "working", openQuestion: null, work: goes })], false), { kind: "working", on: "Wireframe layout", clock: goes });
+  assert.deepEqual(agentNow("a1", asked, [card({ status: "working", openQuestion: null, work: goes })], false), { kind: "working", on: "Wireframe the layouts", clock: goes });
 });
 
 test("\"Stopped\" stands once in a bubble", () => {
   assert.deepEqual(stoppedWords("Stopped", false), { line: "Stopped", mark: "" });
   assert.deepEqual(stoppedWords("Stopped.", true), { line: "Stopping…", mark: "" });
+  assert.deepEqual(stoppedWords("Design stopped", false), { line: "Design stopped", mark: "" }, "the word isn't said twice");
+  assert.deepEqual(stoppedWords("Design stopped", true), { line: "Design", mark: "Stopping…" });
   assert.deepEqual(stoppedWords("I'm designing it.", false), { line: "I'm designing it.", mark: "Stopped" });
 });
 

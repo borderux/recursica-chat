@@ -17,6 +17,7 @@
 // With it off, or on an older server that doesn't say, every one of them shows as before.
 
 import { boardUrl, NO_FILTERS } from "./board.ts";
+import type { RowStep } from "./rowsteps.ts";
 import { withoutMinutes, type WorkClock } from "./workclock.ts";
 
 export type HelperState = "running" | "waiting" | "done" | "failed" | "stopped";
@@ -29,6 +30,12 @@ export interface StatusHelper {
   url?: string;
   /** The row it's a line under. */
   under?: string;
+  /** A page's number, as in the list of pages. */
+  number?: string;
+  /** Stopped, and it can go on. */
+  paused?: true;
+  /** What its agent does for it, one after the other (rowsteps.ts). */
+  steps?: RowStep[];
   request?: "stop" | "background";
   /** How long it has worked (server/src/workclock.ts). */
   clock?: WorkClock;
@@ -116,8 +123,8 @@ export function linkParts(text: string): { text: string; url?: string }[] {
 }
 
 /** The word for a helper's state in its row. */
-export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request" | "clock">): string =>
-  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? (pausedRow(h) ? "paused" : "working") : h.state === "waiting" ? "next" : h.state;
+export const helperStateLabel = (h: Pick<StatusHelper, "state" | "request" | "clock" | "paused">): string =>
+  h.request === "stop" && (h.state === "running" || h.state === "waiting") ? "stopping" : h.state === "running" ? (pausedRow(h) ? "paused" : "working") : h.state === "waiting" ? "next" : h.state === "stopped" && h.paused ? "paused" : h.state;
 /** What a status message offers about stopping its work: the button, that it was asked for, or nothing. */
 export function stopOf(meta: Record<string, any>): "stop" | "stopping" | "" {
   const v = statusView(meta);
@@ -141,10 +148,15 @@ export function stopPlace(meta: Record<string, any>): "button" | "menu" | "asked
 /** Asked to stop, and it hasn't yet: no clock counts on. Not once nobody hears its agent: that shows then. */
 export const stopping = (meta: Record<string, any> | undefined): boolean => !meta?.clock?.silent && ["asked", "sent"].includes(stopPlace(meta ?? {}) ?? "");
 export const STOPPING = "Stopping…";
-/** What stopped work says: its line, and the word beside it unless the line is that word already. `winds`: its service still works on it. */
+/**
+ * What stopped work says: its line, and the word beside it unless the line ends with that word already ("Stopped",
+ * "Design stopped"). `winds`: its service still works on it.
+ */
 export function stoppedWords(line: string, winds: boolean): { line: string; mark: string } {
   const mark = winds ? STOPPING : "Stopped";
-  return /^stopped\W*$/i.test(line.trim()) ? { line: mark, mark: "" } : { line, mark };
+  const said = /^(.*?)\s*\bstopped\W*$/i.exec(line.trim());
+  if (!said) return { line, mark };
+  return said[1] ? { line: winds ? said[1] : line, mark: winds ? STOPPING : "" } : { line: mark, mark: "" };
 }
 
 /** A step that began and doesn't run now, such as while its agent waits for an answer. */

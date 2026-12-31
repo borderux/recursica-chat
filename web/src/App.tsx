@@ -16,7 +16,7 @@ import { setSlack } from "./slack.ts";
 import { SearchScreen } from "./screens/Search.tsx";
 import { MetricsScreen } from "./screens/Metrics.tsx";
 import { Reconnecting } from "./ui/Reconnecting.tsx";
-import { NeedsRedirect, TasksRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
+import { NeedsRedirect, NeedsYouNumber, TasksRedirect, useNeedsYouCount } from "./ui/needsyoubadge.tsx";
 import { nextDelay, FIRST_DELAY } from "./reconnect.ts";
 import { setAgentDirectMessages } from "./screens/AgentChannel.tsx";
 import { setAgentVoice } from "./agentvoice.ts";
@@ -217,7 +217,10 @@ function Shell({ rail, children }: { rail: string; children: ReactNode }) {
       <RailFrame>
         <span className="wordmark rail-wordmark" title="RecursicaChat" style={{ cursor: "pointer" }} onClick={() => go("/chats")}>Recursica<br />Chat</span>
         {item("chats", "chat", "Chats", "/chats", unread)}
-        {item("board", "layers", "Board", "/board", needsYou, needsYou ? `Board: ${needsYou} waiting under Needs input` : "Board")}
+        <span className="rail-numbered">
+          {item("board", "layers", "Board", "/board")}
+          <NeedsYouNumber n={needsYou} />
+        </span>
         {item("memory", "memory", "Memory", "/memory")}
         {item("people", "users", "People and agents", "/people")}
         {item("metrics", "signal", "Metrics", "/metrics")}

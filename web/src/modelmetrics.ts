@@ -2,6 +2,8 @@
 // The Metrics page's choices and wording (screens/Metrics.tsx), kept apart from React so the tests
 // can check them: which view to ask for, the address to ask, and how each number reads.
 
+import { measuredText } from "./workclock.ts";
+
 export type Range = "24h" | "7d" | "30d";
 export type Bucket = "hour" | "day";
 
@@ -87,14 +89,8 @@ export function rate(n: number | null): string {
   return `${n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(1)} tokens/sec`;
 }
 
-/** A time given in milliseconds, read in seconds: "0.35 sec", "4.2 sec", "75 sec"; a dash for no data. */
-export function seconds(ms: number | null): string {
-  if (ms === null) return DASH;
-  const s = ms / 1000;
-  if (s < 10) return `${s.toFixed(2)} sec`;
-  if (s < 60) return `${s.toFixed(1)} sec`;
-  return `${Math.round(s).toLocaleString("en-US")} sec`;
-}
+/** A time given in milliseconds: "0.35s", "4.2s", "1m 15s"; a dash for no data. */
+export const seconds = (ms: number | null): string => (ms === null ? DASH : measuredText(ms));
 
 /** Failed calls next to the calls, such as "3 failed"; empty when none failed. */
 export function failedNote(failed: number | null): string {

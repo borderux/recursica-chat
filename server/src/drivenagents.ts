@@ -64,6 +64,8 @@ import { parseProgress } from "./taskprogress.ts";
 import { answersSomething } from "./answerbubble.ts";
 import { heldStatus } from "./taskwaiting.ts";
 import { markWork } from "./questioncards.ts";
+import { registerServicePreviews } from "./groupspreview.ts";
+import { registerServicePageChanges } from "./pagelist.ts";
 import { asAsked, registerServiceTaskComments } from "./taskcomments.ts";
 import { endStop, registerServiceTaskStopped } from "./taskstopped.ts";
 import { registerServicePlans } from "./serviceplans.ts";
@@ -71,6 +73,7 @@ import { freeWork, heardFrom, parseQuiet, registerServiceAgentVoice, syncStatus 
 import { registerServiceAlive, WorkClocks, worksNow } from "./workclock.ts";
 import { registerServiceBring } from "./bringagent.ts";
 import { registerServiceTaskFiles } from "./taskimages.ts";
+import { registerServiceTaskResults } from "./taskresults.ts";
 import { registerServicePages } from "./pdfpages.ts";
 import { registerServiceMessageButtons } from "./messagebuttons.ts";
 import { registerServiceGroupVersions } from "./groupversions.ts";
@@ -490,6 +493,8 @@ export class DrivenAgents {
     );
 
     // a task's comments: read them, and post one as the driven agent the task belongs to (taskcomments.ts)
+    registerServicePreviews(api, this.app); // groupspreview.ts
+    registerServicePageChanges(api, this.app); // pagelist.ts
     registerServiceTaskComments(api, this.app, (sid) => this.chatIds(sid));
     // a task its agent stopped on a failure: one plain sentence, the full reason, a "Try again" (taskstopped.ts)
     registerServiceTaskStopped(api, this.app, (sid) => this.chatIds(sid));
@@ -501,6 +506,8 @@ export class DrivenAgents {
     registerServiceAgentVoice(api, this.app, { chatFor: (s, cid) => this.chatFor(s, cid), agentFor: (s, h) => this.agentFor(s, h), handled, chatIds: (sid) => this.chatIds(sid) });
     // an image or a text file on a task, as the driven agent the task belongs to (taskimages.ts)
     registerServiceTaskFiles(api, this.app, (sid) => this.chatIds(sid));
+    // what a task made, as links with plain names (taskresults.ts)
+    registerServiceTaskResults(api, this.app, (sid) => this.chatIds(sid));
     // the buttons under its agents' messages: read a press, take them away (messagebuttons.ts)
     registerServiceMessageButtons(api, this.app, (sid) => this.chatIds(sid));
     // a goal's versions, and a press on "Save version" (groupversions.ts)
@@ -582,6 +589,16 @@ export class DrivenAgents {
     this.requests.emit("stop", sid, stop);
   }
 
+  /** A person ticks something in a question's window (groupspreview.ts): told to the service of its agent alone, which draws it. */
+  previewAsked(sid: string, asked: object): void {
+    this.requests.emit("preview", sid, asked);
+  }
+
+  /** A person changes a question's list of pages (pagelist.ts): told to the service of its agent alone, which gives the new list. */
+  pagesAsked(sid: string, asked: object): void {
+    this.requests.emit("pages", sid, asked);
+  }
+
   /** A person asked to save a goal's open version (groupversions.ts): told to the service that keeps it alone. */
   versionSave(sid: string, press: object): void {
     this.requests.emit("version", sid, press);
@@ -617,6 +634,10 @@ export class DrivenAgents {
     this.requests.on("version", onVersion);
     const onStop = (sid: string, stop: object) => sid === s.id && send({ type: "status_stop", ...stop });
     this.requests.on("stop", onStop);
+    const onPreview = (sid: string, asked: object) => sid === s.id && send({ type: "groups_preview", ...asked });
+    this.requests.on("preview", onPreview);
+    const onPages = (sid: string, asked: object) => sid === s.id && send({ type: "pages_change", ...asked });
+    this.requests.on("pages", onPages);
     const off = this.app.bus.onEvent((e) => {
       if (!EVENT_TYPES.has(e.type)) return;
       if ((e.type === "message" || e.type === "message_updated") && answersSomething(e.message as any)) return;
@@ -645,6 +666,8 @@ export class DrivenAgents {
       this.requests.off("press", onPress);
       this.requests.off("version", onVersion);
       this.requests.off("stop", onStop);
+      this.requests.off("preview", onPreview);
+      this.requests.off("pages", onPages);
       clearInterval(check);
     });
     send({ type: "hello", service: s.name });

@@ -33,16 +33,20 @@ export function AnswerSentence({ q, files = false, short = false }: { q: TaskCom
   );
 }
 
-/** The answered question in the chat: one line that opens its details, when on hover (../answersentence.ts chosenLine). */
-export function ChosenLine({ q, href }: { q: TaskComment; href: string }) {
+/** The answered question in the chat: one line, when on hover (../answersentence.ts chosenLine). `href`: its card; where all of it stands above, none. */
+export function ChosenLine({ q, href }: { q: TaskComment; href?: string }) {
   const nameOf = usePersonName();
   const p = answerParts(q);
   if (!q.answer || !p) return null;
   return (
     <>
-      <a className="q-chosen" href={href} title={`Answered ${friendlyTime(q.answer.at, "time").title}`}>
-        {chosenLine(p, nameOf(q.answer.by))}
-      </a>
+      {href ? (
+        <a className="q-chosen" href={href} title={`Answered ${friendlyTime(q.answer.at, "time").title}`}>
+          {chosenLine(p, nameOf(q.answer.by))}
+        </a>
+      ) : (
+        <span title={`Answered ${friendlyTime(q.answer.at, "time").title}`}>{chosenLine(p, nameOf(q.answer.by))}</span>
+      )}
       {p.why && <span className="q-why">{ended(p.why)}</span>}
     </>
   );

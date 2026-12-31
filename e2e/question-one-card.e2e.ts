@@ -72,7 +72,7 @@ const KINDS: Kind[] = [
     title: "Should dates read Jan 5, 2030?",
     ask: { choices: [{ value: "fix", label: "Fix it" }, { value: "fine", label: "It's fine" }], series: { id: "week", at: 1, of: 1 } },
     answer: click("fine"),
-    line: "Should dates read Jan 5, 2030? It's fine",
+    line: "It's fine",
     short: new RegExp(`^It's fine\\. ${WHO}$`),
     closes: "done",
   },
@@ -229,6 +229,7 @@ test("work keeps its task list; while its question waits, the question has its w
   assert.match(await inner(OVERLAY), /Draft the page/, "the work, with its way to end it");
   await page.click(`${OVERLAY} button[data-choice="dark"]`);
   await waitFor(async () => /In progress/.test(await inner(OVERLAY)), "the work goes on", 10_000, 100);
+  await page.$eval(`${OVERLAY} [data-task-details]`, (e) => ((e as HTMLDetailsElement).open = true));
   all = await inner(OVERLAY);
   assert.match(all, /Task list Week plan/, "in the task's window");
 });
@@ -317,11 +318,10 @@ for (const [what, file] of Object.entries(FILES))
     const to = process.env.QUESTION_CARD_PNG;
     if (to && !cut) await savePicture(to, [["Before the answer", open], ["After the answer", answered]], width);
 
-    // the question opens what it was about, in its place, and from there the details, over the chat
-    await page.click(`.asked[data-asked="${q}"] .asked-q`);
-    await page.waitForSelector("[data-asked-more]", { timeout: 10_000 });
-    assert.match(await inner("[data-asked-more]"), /There are none yet\./);
-    await page.click("[data-asked-more] [data-open-card]");
+    // what it was about stands there whole, with nothing to press; the details are in the task's window
+    assert.match(await inner(`.asked[data-asked="${q}"]`), /There are none yet\./);
+    assert.equal(await page.$$eval(`.asked[data-asked="${q}"] :is(button, input, textarea)`, (l) => l.length), 0);
+    await page.goto(`${h.url}/board?task=${task}`, { waitUntil: "networkidle0" });
     await page.waitForSelector(`${OVERLAY} [data-answered-by]`, { timeout: 10_000 });
     const all = await inner(OVERLAY);
     assert.equal(count(all, `How should I use ${file}?`), 1, all);
@@ -374,7 +374,11 @@ test("a question nobody answered on a finished task: closed, with nothing to ans
     assert.equal(await inner(`${at}${card} [data-question-closed]`), "This question is closed. Nobody answered it.");
     assert.equal(await page.$$(`${at}${card} button, ${at}${card} textarea`).then((l) => l.length), 0, "nothing to answer");
   };
-  await over(""); // live, with no reload
+  // live, with no reload: the question whole, with why nobody can answer it any more
+  await page.waitForSelector(`[data-closed-question="${second}"]`, { timeout: 10_000 });
+  assert.equal(await inner(`[data-closed-question="${second}"]`), "This question is closed. Nobody answered it.");
+  assert.match(await inner(`.asked[data-asked="${second}"]`), /In blue or in green\?/);
+  assert.equal(await page.$(card), null, "nothing to answer");
 
   await page.goto(`${h.url}/board?chat=${chat}&task=${task}`, { waitUntil: "networkidle0" });
   await over(`${OVERLAY} `);

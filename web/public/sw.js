@@ -27,7 +27,7 @@ const OFFLINE_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F4F5F8">
-<title>CircleChat</title>
+<title>Recursica Chat</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -90,7 +90,7 @@ const OFFLINE_HTML = `<!doctype html>
       <path d="M30.06 25.55A11 11 0 1 0 30.06 36.45A5.72 5.72 0 1 1 30.06 25.55ZM54.56 25.55A11 11 0 1 0 54.56 36.45A5.72 5.72 0 1 1 54.56 25.55Z" fill="#fff"/>
     </svg>
     <h1>You are offline.</h1>
-    <p>CircleChat will reconnect when the network is back.</p>
+    <p>Recursica Chat will reconnect when the network is back.</p>
     <button type="button" onclick="location.reload()">Retry</button>
   </main>
   <script>
@@ -181,7 +181,7 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function") 
         }
       }
     }
-    const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : "CircleChat";
+    const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : "Recursica Chat";
     const body = typeof data.body === "string" ? data.body : "";
     const tag = typeof data.chatId === "string" && data.chatId ? data.chatId : "circlechat";
     const rawUrl = typeof data.url === "string" ? data.url : "/";

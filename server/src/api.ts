@@ -15,6 +15,7 @@ import { ENGINES, agentDirs } from "./agents/engines.ts";
 import { sandboxProblem } from "./agents/sandboxes.ts";
 import { neverByName } from "./toolpolicy.ts";
 import { googleConfig, passwordSignIn, passwordRefusal, registerGoogleSignIn } from "./google.ts";
+import { PRODUCT } from "./pagetitle.ts";
 import { handleTaken, registerProfile } from "./profile.ts";
 import { keyOf } from "./agentkeys.ts";
 import { handleFor, nameAsked, NameRefusal, renameNeedsKey, renameOnPage, sameName } from "./agentnames.ts";
@@ -1126,7 +1127,7 @@ export function buildApi(app: App): Hono<Env> {
           const { rawTok } = createResetToken(u.id, "", SELF_RESET_TTL_MS);
           const origin = requestOrigin(c.req.url, (n) => c.req.header(n), !!app.cfg.trustProxy);
           const link = `${origin}/reset/${rawTok}`;
-          const workspace = getSetting(db, "workspace_name") || "CircleChat";
+          const workspace = getSetting(db, "workspace_name") || PRODUCT;
           const rendered = renderEmail({
             heading: `Reset your ${workspace} password`,
             body: `Hi ${u.name}, click the button below to choose a new password. This link works once and ends in 1 hour.`,
@@ -1669,7 +1670,7 @@ export function buildApi(app: App): Hono<Env> {
     const wait = pushTestLimiter.blocked(keys);
     if (wait) throw new HttpError(429, `Too many test alerts. Wait ${Math.ceil(wait / 60_000)} minutes and try again.`);
     pushTestLimiter.fail(keys);
-    const workspace = getSetting(db, "workspace_name") || "CircleChat";
+    const workspace = getSetting(db, "workspace_name") || PRODUCT;
     const r = await app.push.sendToUser(u.id, {
       chatId: "test",
       title: workspace,
@@ -1846,7 +1847,7 @@ export function buildApi(app: App): Hono<Env> {
       t + INVITE_TTL_MS,
     );
     if (send) {
-      const workspace = getSetting(db, "workspace_name") || "CircleChat";
+      const workspace = getSetting(db, "workspace_name") || PRODUCT;
       const greeting = name ? `Hi ${name}, ` : "";
       const rendered = renderEmail({
         heading: `Join ${workspace} on CircleChat`,
@@ -4459,7 +4460,7 @@ export function buildApi(app: App): Hono<Env> {
     const wait = mailTestLimiter.blocked(keys);
     if (wait) throw new HttpError(429, `Too many test emails. Wait ${Math.ceil(wait / 60_000)} minutes and try again.`);
     mailTestLimiter.fail(keys);
-    const workspace = getSetting(db, "workspace_name") || "CircleChat";
+    const workspace = getSetting(db, "workspace_name") || PRODUCT;
     const origin = requestOrigin(c.req.url, (n) => c.req.header(n), !!app.cfg.trustProxy);
     const rendered = renderEmail({
       heading: "Email is working",

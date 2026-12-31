@@ -8,6 +8,8 @@ import { finishedLine, planSteps } from "../plansteps.ts";
 import { PLAN_WORD, planWord } from "../planword.ts";
 import { TaskBox } from "../screens/Chats.tsx";
 import { useStore } from "../store.tsx";
+import { asks } from "../questionlink.ts";
+import { NeedsAnswer } from "./questionlink.tsx";
 import { progressLine, showsWorking } from "../taskprogress.ts";
 import { agentRunNote, personMoves } from "../taskrules.ts";
 import { WithTimes } from "./localtime.tsx";
@@ -63,11 +65,12 @@ function Step({ t, chatId }: { t: Task; chatId: string }) {
           <TaskBox t={t} />
         </span>
       )}
-      <span className={t.status === "done" || t.status === "cancelled" ? "done-t" : ""}>
+      <span className={"plan-text" + (t.status === "done" || t.status === "cancelled" ? " done-t" : "")}>
         {t.title}
-        {progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>} <WorkClock c={t.work} /> {t.work?.silent && <Silent at={t.work.silent} />} {t.work?.turn && !progressLine(t) && <Turn />}
+        {asks(t) ? <NeedsAnswer t={t} /> : progressLine(t) && <span className="task-progress"><WithTimes text={progressLine(t)} /></span>} {t.work?.silent && <Silent at={t.work.silent} />} {t.work?.turn && !progressLine(t) && <Turn />}
       </span>
       <span className="who">
+        <WorkClock c={t.work} />
         {t.status === "needs_you" && <Icon n="lock" size="sm" className="muted" />}
         {t.assigneeType === "agent" && <WorkingMark a={agent(t.assigneeId)} chatId={chatId} done={!showsWorking(t)} />}
         {t.assigneeType === "agent" && <AgentAv a={agent(t.assigneeId)} size={28} dot={false} />}

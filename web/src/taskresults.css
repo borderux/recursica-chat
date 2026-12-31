@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* What a task made (ui/taskresults.tsx): in its window, and as small links behind a step in the chat. */
+.results { display: grid; gap: 8px; min-width: 0; }
+.results ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.results li { display: grid; gap: 6px; min-width: 0; }
+.results-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
+.results-line a { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.results-line a.small { font-weight: 400; }
+.results .q-pic { width: fit-content; max-width: 100%; }
+.results .q-pic img { max-height: 260px; width: auto; max-width: 100%; object-fit: contain; }
+/* small and gray: "Open" behind a step's or page's name, and the names of several things below it */
+button.open-made { padding: 0; border: 0; background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
+button.open-made:hover { text-decoration: underline; text-underline-offset: 2px; }
+button.open-made:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.voice-helpers .open-made { font-weight: 400; font-size: 12.5px; color: var(--step-gray); white-space: nowrap; }
+/* the room before it belongs to what stands before it, so on a line of its own it starts at the name's edge */
+.voice-name:has(> .open-made) > :nth-last-child(2) { margin-right: 8px; }
+.open-made .i { width: 12px; height: 12px; margin-left: 2px; vertical-align: -1px; transform: rotate(-45deg); }
+.voice-helpers .step-results .open-made { white-space: normal; }
+.step-results { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; font-size: 12.5px; color: var(--step-gray); }
+.step-results a { overflow-wrap: anywhere; }
+@media (pointer: coarse) { .results-line a { min-height: 44px; display: inline-flex; align-items: center; } }
+/* room for a thumb: each row's links are as high as the row and the space around it, so none lies over the next one's */
+@media (max-width: 600px) {
+  .voice-helpers:has(.open-made) { row-gap: 16px; }
+  .voice-helpers .step-results { column-gap: 22px; }
+  .voice-helpers:has(.open-made) .row-open { padding-block: 9px; margin-block: -9px; }
+  .open-made.open-made { display: inline-block; padding: 8px 10px; margin: -8px -10px; }
+  /* beside the small arrow that shows the pages, each has its own half of the room between them */
+  .voice-name > .row-open:nth-last-child(2) { margin-right: 8px; padding-right: 6px; }
+  .row-open + .open-made.open-made { margin-left: -8px; padding-left: 8px; }
+}
+/* what a reader of the task seldom needs, folded (screens/BoardTask.tsx) */
+.bt-more > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-3); width: max-content; }
+.bt-more > * + * { margin-top: 14px; }
+.bt-more > .bt-facts { border-bottom: 0; }
+@media (pointer: coarse) { .bt-more > summary { padding: 12px 0; } }

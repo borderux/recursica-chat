@@ -83,10 +83,15 @@ test("lines and helpers: trimmed to one line, within their limits, nothing cut",
   assert.deepEqual(parseHelpers([helper({ url: "https://example.com/acme/pull/12", extra: "dropped" })]), [{ ...helper(), url: "https://example.com/acme/pull/12" }], "url kept, other fields dropped");
   assert.deepEqual(parseHelpers([helper({ url: null })]), [helper()], "null is none");
   assert.equal((parseHelpers([helper({ url: "https://example.com/" + "x".repeat(1980) })]) as any[]).length, 1, "2000 characters");
-  const twenty = Array.from({ length: 20 }, (_, i) => helper({ id: `h${i}` }));
-  assert.equal((parseHelpers(twenty) as any[]).length, 20);
+  const page = helper({ id: "p", under: "helper-a", number: "1.3", state: "stopped", paused: true });
+  assert.deepEqual((parseHelpers([helper(), page]) as any[])[1], page, "a page's number, and that it's paused");
+  const most = Array.from({ length: 60 }, (_, i) => helper({ id: `h${i}` }));
+  assert.equal((parseHelpers(most) as any[]).length, 60);
   for (const [v, why] of [
-    [[...twenty, helper({ id: "h20" })], /at most 20/],
+    [[...most, helper({ id: "h60" })], /at most 60/],
+    [[helper(), { ...page, number: "1.2.3.4" }], /number is 1 to 3 numbers/],
+    [[helper({ number: "1" })], /with under/],
+    [[helper({ paused: true })], /one that is stopped/],
     ["helper-a", /is a list/],
     [[helper(), helper()], /used twice/],
     [[helper({ id: "" })], /id is 1 to 64/],
@@ -130,7 +135,7 @@ test("features, and the agent's own message: shown as the agent, waking no one",
   const h = await startApp();
   try {
     const s = await seed(h);
-    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, statusAnswers: true, messageButtons: true, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, questionOptional: true, messagePictures: true, questionStays: true, workClock: true, wholeStop: true, workAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: [] });
+    assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: true, quietLines: true, chatQuestions: true, statusAnswers: true, messageButtons: true, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: true, messagePictures: true, questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: true, neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: [] });
     assert.equal((await s.a.c.get("/api/state")).json.agentVoice, true);
 
     const before = { deliveries: count(h, "deliveries"), requests: count(h, "service_requests") };
@@ -358,7 +363,7 @@ test("a status message: posted as the agent, changed in place, only by its servi
     assert.equal((await post(s.chat.id, { ...ok, line: "x".repeat(200) })).status, 201);
     assert.equal((await post(s.chat.id, { ...ok, line: "x".repeat(201) })).status, 400);
     assert.equal((await post(s.chat.id, { ...ok, line: " " })).status, 400);
-    assert.equal((await post(s.chat.id, { ...ok, helpers: Array.from({ length: 21 }, (_, i) => helper({ id: `h${i}` })) })).status, 400);
+    assert.equal((await post(s.chat.id, { ...ok, helpers: Array.from({ length: 61 }, (_, i) => helper({ id: `h${i}` })) })).status, 400);
     assert.equal((await post(s.chat.id, { ...ok, helpers: [helper({ taskId: "t_none" })] })).status, 400, "a task not in the chat");
     const withUrl = await post(s.chat.id, { ...ok, helpers: [helper({ state: "done", url: "https://example.com/acme/report" })] });
     assert.equal(withUrl.status, 201);
@@ -456,7 +461,7 @@ test("off: features says so, every other route answers 404, the state says false
     const h = await startApp();
     try {
       const s = await seed(h);
-      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, statusAnswers: false, messageButtons: false, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, choiceRoles: true, questionOptional: false, messagePictures: false, questionStays: true, workClock: true, wholeStop: true, workAgain: true, workLines: true, goalTitles: true, questionGroups: true, groupsWindow: true, questionGallery: true, bringAgents: [] });
+      assert.deepEqual((await s.service("GET", "/api/service/features")).json, { agentVoice: false, quietLines: false, chatQuestions: false, statusAnswers: false, messageButtons: false, questionCards: true, stoppedCards: true, missingAgents: true, fileAnswers: true, trainingChoice: false, typing: true, removeFiles: true, questionSeries: true, questionPictures: true, questionPick: true, questionMenus: true, questionLinks: true, questionAlone: true, answerLine: true, choiceInputs: true, saidLater: true, pickButtons: true, questionClosing: true, questionTakes: true, choiceRoles: true, questionOptional: false, messagePictures: false, questionStays: true, workClock: true, wholeStop: true, workAgain: true, endsAgain: true, workLines: true, rowSteps: true, goalTitles: true, questionGroups: true, groupsWindow: true, groupsPreview: true, questionGallery: true, messageCards: false, neededGroups: true, taskResults: true, pageList: true, pageListEdit: true, questionUnchanged: true, pictureResults: true, bringAgents: [] });
       assert.equal((await s.a.c.get("/api/state")).json.agentVoice, false);
       const before = count(h, "messages");
       for (const [method, path, body] of [

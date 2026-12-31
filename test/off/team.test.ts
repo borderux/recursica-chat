@@ -260,8 +260,8 @@ test("PWA: manifest, icons, service worker headers and route rules", async () =>
   assert.ok(manifestFile, "manifest exists");
   assert.equal(manifestFile.type, "application/manifest+json");
   const manifest = JSON.parse(manifestFile.body.toString("utf8"));
-  assert.equal(manifest.name, "CircleChat");
-  assert.equal(manifest.short_name, "CircleChat");
+  assert.equal(manifest.name, "Recursica Chat");
+  assert.equal(manifest.short_name, "Recursica Chat");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");

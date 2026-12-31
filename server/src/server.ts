@@ -7,6 +7,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import type { App } from "./app.ts";
+import { getSetting } from "./db.ts";
 import { buildApi, staticHandler, authenticateApiKey, browserStatusFor, canViewAgentBrowser, HIDDEN_BROWSER, inChat, statusFor, type Role } from "./api.ts";
 import { REPO_ROOT } from "./agents/engines.ts";
 import { allowedOrigins, originProblem } from "./origin.ts";
@@ -208,7 +209,7 @@ export function withNoIndex(html: Buffer): Buffer {
 export function createHttpServer(app: App, opts?: { webDistDir?: string }): HttpServer {
   const api = buildApi(app);
   const apiListener = getRequestListener(api.fetch);
-  const serveStatic = titledStatic(staticHandler(opts?.webDistDir ?? join(REPO_ROOT, "web", "dist"))); // CIRCLECHAT_ENVIRONMENT_LABEL (pagetitle.ts)
+  const serveStatic = titledStatic(staticHandler(opts?.webDistDir ?? join(REPO_ROOT, "web", "dist")), process.env, () => getSetting(app.db, "workspace_name") ?? ""); // the tab names the environment (pagetitle.ts)
   // CIRCLECHAT_PUBLIC_URL (see origin.ts); a bad value stops the server here
   const origins = allowedOrigins();
   const refusal = (req: IncomingMessage, socket = false) =>

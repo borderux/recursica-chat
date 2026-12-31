@@ -1,0 +1,20 @@
+/* "Needs your answer", the light on the card it leads to, and "New question" (web/src/ui/questionlink.tsx). */
+.needs-answer, .bub a.needs-answer, .now-pill .detail.needs-answer { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* on a task list's card: under the task's name, as its progress line is */
+.todo .plan-text { min-width: 0; overflow-wrap: anywhere; }
+.todo .plan-text .needs-answer { display: block; width: fit-content; margin-top: 2px; font-size: 12.5px; }
+.m.ask-flash .cq, .m.ask-flash:not(:has(.cq)) .bub { animation: ask-flash 2.4s ease-out; }
+@keyframes ask-flash {
+  0%, 45% { box-shadow: 0 0 0 3px var(--accent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .m.ask-flash .cq, .m.ask-flash:not(:has(.cq)) .bub { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
+.new-question { position: relative; height: 0; display: flex; justify-content: center; z-index: 2; }
+.new-question .btn { position: absolute; bottom: 10px; box-shadow: 0 4px 16px rgba(23, 24, 31, .18); }
+/* the number on the board's icon looks as it did inside the link, with more room for a finger */
+.rail-numbered { position: relative; }
+/* the button starts right of the icon's middle, which stays the board's, and has its room outward */
+.rail-number { position: absolute; top: -4px; left: calc(50% + 2px); min-width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.rail-number .badge { min-width: 18px; height: 18px; border-radius: 99px; background: var(--waiting); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
+.rail-number:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 99px; }
+@media (max-width: 1023px) { .rail-number { top: 0; min-width: 32px; height: 100%; align-items: start; padding-top: 3px; } }

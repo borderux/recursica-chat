@@ -10,7 +10,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { commentsOf, taskCommentTools } from "../server/src/taskcomments.ts";
 import { CLOSED_TEXT } from "../server/src/questionclosed.ts";
 import { postOpenQuestions } from "../server/src/questionsinchat.ts";
-import { closedLead, closedLine, closedWords } from "../web/src/questionclosed.ts";
+import { closedInChat, newerBelow, closedLead, closedLine, closedWords } from "../web/src/questionclosed.ts";
 import { needsYouBox, openQuestion } from "../web/src/needsyou.ts";
 import { shownInPlace } from "../web/src/questionseries.ts";
 
@@ -199,3 +199,14 @@ test("a choice that asks for a pick or a name can't be taken without a person", 
     for (const choice of ["add", "new"]) assert.equal((await s.close(id, { choice })).status, 400, choice);
     assert.equal((await s.close(id, { choice: "none" })).status, 200);
   }));
+
+test("in the chat, under the whole question: why nobody can answer it any more", () => {
+  const q = { title: "Which view?", body: "Which view?", choices: [{ value: "toast", label: "Show a toast" }] } as any;
+  assert.equal(closedInChat({ ...q, closed: { at: 1, choice: "toast" } }, false), 'Nobody answered in time, so "Show a toast" was taken. To change it, write it in the chat.');
+  assert.equal(closedInChat({ ...q, closed: { at: 1 } }, true), "A newer one is below.");
+  assert.equal(closedInChat(q, false), "This question is closed. Nobody answered it.");
+  const c = (id: string, createdAt: number, author = "agt_1") => ({ id, createdAt, author: { id: author }, choices: [], deleted: false }) as any;
+  const said = (id: string) => ({ meta: { question: { taskId: "t_1", commentId: id, title: "" } } }) as any;
+  assert.deepEqual([[said("b")], [], [said("a")]].map((msgs) => newerBelow(c("a", 1), [c("a", 1), c("b", 2)], msgs)), [true, false, false], "only one the chat shows");
+  assert.equal(newerBelow(c("b", 2), [c("a", 1), c("b", 2)], [said("a")]), false, "an older one isn't newer");
+});

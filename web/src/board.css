@@ -28,7 +28,6 @@
 .board-card:hover { border-color: var(--line-strong); }
 .board-card-t { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; }
 .board-card-t b { font-weight: 600; overflow-wrap: anywhere; }
-.board-card-t .done-t { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .board-box { display: inline-flex; padding: 0; flex: none; margin-top: 0; }
 .board-marks { display: flex; gap: 6px; flex-wrap: wrap; }
 .board-marks:empty { display: none; }
@@ -64,7 +63,6 @@
 /* a card's task, open over the board (screens/BoardTask.tsx), in upstream's Modal */
 .overlay:has(> .modal > .modal-b > .bt) > .modal:focus { outline: none; }
 .bt { display: grid; gap: 14px; font-size: 14px; }
-.bt-done { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .bt-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .bt select.bt-select { height: 34px; width: 150px; font-size: 13.5px; padding: 0 30px 0 12px; border-radius: 10px; background-position: right 9px center; cursor: pointer; }
 .bt .board-progress { font-size: 13px; justify-self: start; }

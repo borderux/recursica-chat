@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Chat list, conversation, composer with @mentions, group info drawer, new chat.
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE, type ReactNode, cloneElement, isValidElement, type ReactElement } from "react";
+import { useQuestionJump, useToQuestion } from "../ui/questionlink.tsx";
 import { QuestionPicture } from "../ui/questionpicture.tsx";
 import { FileChips, UPLOAD_ACCEPT } from "../ui/files.tsx";
 import { RemovedFiles } from "../ui/removedfiles.tsx";
@@ -469,6 +470,8 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
   // what waits, what runs, and where each of them stands (worklast.ts)
   const { waiting, tasks } = useAgentsWaiting(chatId);
   const order = useMemo(() => inOrder(msgs, tasks), [msgs, tasks]);
+  const asked = useQuestionJump({ chatId, msgs, tasks, threadRef, stick });
+  const toQuestion = useToQuestion();
   const groups = useChatGroups(chatId);
   const winding = useMemo(() => new Set([...typing].filter((id) => windsDown(id, msgs, true))), [msgs, typing]);
   const chatWork = useMemo(() => ({ msgs, tasks, groups, winding }), [msgs, tasks, groups, winding]);
@@ -554,7 +557,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
         </div>
         {agentsHere.length > 0 && !dmAgent && <NowStrip agents={agentsHere} chatId={chat.id} waiting={waiting} doing={doing} />}
         {dmAgent && <NowStrip agents={[dmAgent]} chatId={chat.id} waiting={waiting} doing={doing} onlyNews />}
-        <div className="thread" ref={threadRef} onScroll={onScroll}>
+        <div className="thread" ref={threadRef} onScroll={onScroll} onScrollCapture={asked.seen}>
           {more && (
             <button className="btn sm ghost" style={{ alignSelf: "center" }} onClick={loadEarlier}>
               Load earlier messages
@@ -587,6 +590,13 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
             );
           })}
         </div>
+        {asked.news && (
+          <div className="new-question">
+            <button type="button" className="btn sm primary" data-new-question onClick={() => toQuestion(asked.news!)}>
+              New question
+            </button>
+          </div>
+        )}
         {chat.archivedAt ? (
           <ArchivedBar chat={chat} />
         ) : chat.kind === "dm" && !agentDirectMessagesOn() ? (
@@ -622,6 +632,7 @@ function Conversation({ chatId, info }: { chatId: string; info: boolean }) {
 /** `onlyNews`: nothing for an agent that is just ready, as in a direct chat, whose head says that. */
 function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: Agent[]; chatId: string; waiting: Map<string, Waits>; doing: Map<string, Now | undefined>; onlyNews?: boolean }) {
   const { go, pending } = useStore();
+  const toQuestion = useToQuestion();
   const small = usePhone(); // only the agent, the step and the time; a tap does what "Watch" does
   // an agent that is free but has a card in Needs you waits for an answer: it isn't "ready" (waitingforyou.ts)
   // and one whose service works for it says so, from the same clock as its work in the chat (agentsnow.ts)
@@ -644,14 +655,14 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
         const v = d ? (d.kind === "silent" ? "blocked" : "working") : w ? "waiting" : vis(a.status);
         const detail = w ? w.says : d?.kind === "silent" ? <Silent at={d.clock!.silent!} /> : d ? (d.on || "working") :
           v === "working" ? a.status.detail || "working" : v === "waiting" ? "needs your OK" : v === "blocked" ? statusLabel(a.status).toLowerCase() : v === "idle" ? "ready" : statusLabel(a.status).toLowerCase();
-        const open = () => go(w ? boardUrl({ ...NO_FILTERS, allDone: false }, w.taskId) : v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`);
+        const open = () => w ? toQuestion({ id: w.taskId, chatId }) : go(v === "waiting" ? boardOf(chatId) : v === "working" ? watchPath(a.id, chatId) : `/agents/${a.id}`);
         return (
           <span
             key={a.id}
             className="now-pill"
             role="button"
             tabIndex={0}
-            aria-label={v === "working" ? `Watch ${a.name}${d?.on ? `, ${d.on}` : ""}` : undefined}
+            aria-label={w ? `${a.name}: ${w.says}` : v === "working" ? `Watch ${a.name}${d?.on ? `, ${d.on}` : ""}` : undefined}
             onClick={open}
             onKeyDown={(e) => {
               if (e.key !== "Enter" && e.key !== " ") return;
@@ -661,11 +672,26 @@ function NowStrip({ agents: raw, chatId, waiting, doing, onlyNews }: { agents: A
           >
             <AgentAv a={a} size={30} dot={false} />
             <b title={jobTip(a)}>{a.name}</b>
-            <span className="detail" style={v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
+            <span className={"detail" + (w ? " needs-answer" : "")} style={w ? undefined : v === "blocked" ? { color: "var(--blocked)" } : v === "waiting" ? { color: "var(--waiting)" } : undefined}>
               {detail}
             </span>
             {d?.kind === "working" && <WorkClock c={d.clock} />}
-            {v === "working" && !small && <span className="go">Watch</span>}
+            {/* other work of the same agent waits for an answer, and this one goes on */}
+            {d?.kind === "working" && waiting.has(a.id) && (
+              <button
+                type="button"
+                className="linkbtn needs-answer"
+                data-now-asks={a.id}
+                onKeyDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toQuestion({ id: waiting.get(a.id)!.taskId, chatId });
+                }}
+              >
+                {waiting.get(a.id)!.says}
+              </button>
+            )}
+            {v === "working" && !small && !waiting.has(a.id) && <span className="go">Watch</span>}
           </span>
         );
       })}

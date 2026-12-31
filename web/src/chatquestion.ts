@@ -30,25 +30,30 @@ export function questionOf(meta: Record<string, any> | null | undefined): ChatQu
  */
 export type ChatQuestionView = { kind: "loading" } | { kind: "gone" } | { kind: "question"; q: TaskComment } | { kind: "note"; q: TaskComment } | { kind: "open" } | { kind: "none" };
 
+/** Whether a person answered it in words of their own: the card is over then, and what comes next is below it. */
+export const inWords = (q: Pick<TaskComment, "answer" | "choices">): boolean => !!q.answer && (q.answer.choice === "own" || !!q.choices?.find((c) => c.value === q.answer!.choice)?.note);
+
 /**
  * Whether an answered question's card stays while its agent makes the change asked for (server/src/questionstays.ts).
  * `changing`: its message says so. Right after the press the task is at Needs you for a moment still.
  */
 export function staysFor(q: TaskComment, list: TaskComment[] | null, status: Task["status"] | undefined, changing: boolean): boolean {
-  if (!q.stays || !q.answer || q.answer.choice === "approve" || q.choices?.find((c) => c.value === q.answer!.choice)?.ends) return false;
+  if (!q.stays || !q.answer || inWords(q) || q.answer.choice === "approve" || q.choices?.find((c) => c.value === q.answer!.choice)?.ends) return false;
   if (status === "working") return changing;
   return status === "needs_you" && !list?.some((c) => c.id !== q.id && !!c.choices && !c.answer && !c.closed && !c.deleted);
 }
 
-export function chatQuestionView(ref: ChatQuestionRef, list: TaskComment[] | null, status: Task["status"] | undefined): ChatQuestionView {
+/** `carried`: the questions the chat's messages carry: each of them shows in its own message. */
+export function chatQuestionView(ref: ChatQuestionRef, list: TaskComment[] | null, status: Task["status"] | undefined, carried: ReadonlySet<string> = new Set()): ChatQuestionView {
   const open = (): ChatQuestionView => (status === undefined ? { kind: "loading" } : status === "needs_you" ? { kind: "open" } : { kind: "none" });
   if (!ref.commentId) return open();
   if (list === null) return { kind: "loading" };
   let asked = list.find((c) => c.id === ref.commentId);
   // the one that took its place, if one did (server/src/questionstays.ts)
-  for (let next = asked; next; next = list.find((c) => c.replaces === asked!.id && !c.deleted)) asked = next;
-  // a series asked one at a time: its latest question shows in the first one's place
-  const q = asked && shownInPlace(asked, list);
+  for (let next = asked; next && (next === asked || !carried.has(next.id)); next = inWords(asked) ? undefined : list.find((c) => c.replaces === asked!.id && !c.deleted)) asked = next;
+  // a series asked one at a time, from before each had a message of its own: its latest question shows in the first one's place
+  const later = asked && shownInPlace(asked, list);
+  const q = later && carried.has(later.id) ? asked : later;
   if (!q || q.deleted) return { kind: "gone" };
   if (!q.choices) return open(); // with none for this person it's a question still (server/src/choiceroles.ts)
   if (q.answer && waitingNote(list)?.id === q.id) return { kind: "note", q };

@@ -2,7 +2,9 @@
 // Agent voice in a chat's thread (web/src/agentvoice.ts, server/src/agentvoice.ts): a status message as
 // the agent's own, with its helpers, their links and their Stop, and a service's note as the agent.
 // Their text shows each time marker in the reader's zone, as everywhere else (localtime.ts).
-import { Fragment, useContext, useMemo, useState, type ReactNode, useEffect } from "react";
+import { asks } from "../questionlink.ts";
+import { NeedsAnswer } from "./questionlink.tsx";
+import { Fragment, useContext, useMemo, useState, type MouseEvent, type ReactNode, useEffect } from "react";
 import { api, type Message } from "../api.ts";
 import { useStore } from "../store.tsx";
 import { AgentAv, hhmm, Icon, tintVars, Modal } from "./ui.tsx";
@@ -14,6 +16,11 @@ import { WithTimes } from "./localtime.tsx";
 import { Silent, WorkClock } from "./workclock.tsx";
 import type { WorkClock as Clock } from "../workclock.ts";
 import { nameLine } from "../agentname.ts";
+import { countOf, folds, lineOf, opensItself } from "../rowsteps.ts";
+import { type Sign, StepSign } from "./stepsign.tsx";
+import { Steps, useOpenRows } from "./rowsteps.tsx";
+import { OpenMade, StepResults } from "./taskresults.tsx";
+import { opensMade } from "../taskresults.ts";
 import "../agentvoice.css";
 
 /** A status line, a helper's row or a note: each web address a link, and each time marker in the reader's zone. */
@@ -70,23 +77,21 @@ function HelperName({ h }: { h: StatusHelper }) {
   const { go } = useStore();
   const card = helperCard(h);
   const href = helperHref(h);
-  if (!card) return <b>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{h.name}</a> : h.name}</b>;
+  if (!card) return href ? <a href={href} target="_blank" rel="noopener noreferrer">{h.name}</a> : <>{h.name}</>;
   return (
     <>
-      <b>
-        <a
-          href={card}
-          title={`Open ${h.name}'s card`}
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab opens it the browser's way
-            e.preventDefault();
-            go(card);
-          }}
-        >
-          {h.name}
-        </a>
-      </b>
-      {href && (
+      <a
+        href={card}
+        title={`Open ${h.name}'s card`}
+        onClick={(e: MouseEvent) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab opens it the browser's way
+          e.preventDefault();
+          go(card);
+        }}
+      >
+        {h.name}
+      </a>
+      {href && h.state !== "done" && (
         <a className="voice-out" href={href} target="_blank" rel="noopener noreferrer" title={`Open what ${h.name} made`} aria-label={`Open what ${h.name} made`}>
           ↗
         </a>
@@ -98,31 +103,61 @@ function HelperName({ h }: { h: StatusHelper }) {
 /** Its agent is there and doesn't work on it right now (server/src/workclock.ts). */
 const turnRow = (h: StatusHelper) => h.state === "running" && !!h.clock?.turn;
 
-/** The steps of a piece of work: each with its state, its name, its line and how long it took. */
-function Rows({ rows, className = "", still = false }: { rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
+/** A row's sign, and its word. */
+function signOf(h: StatusHelper, asks: boolean): { sign: Sign; says: string } {
+  if (h.clock?.silent && h.state === "running") return { sign: "failed", says: "not answering" };
+  if (turnRow(h) || (h.state === "waiting" && asks)) return { sign: "waiting", says: "waiting" };
+  if (asks && pausedRow(h)) return { sign: "paused", says: "waiting" };
+  return { sign: pausedRow(h) || (h.state === "stopped" && h.paused) ? "paused" : h.state, says: helperStateLabel(h) };
+}
+
+/** The steps of a piece of work: each with its sign, its name and how long it took, and under it its pages with their numbers. */
+function Rows({ mid, rows, className = "", still = false }: { /** the message they're of */ mid: string; rows: StatusHelper[]; className?: string; /** without their clocks */ still?: boolean }) {
+  const { tasks } = useContext(ChatWork);
+  const asking = (h: StatusHelper) => tasks.find((t) => t.id === h.taskId && asks(t) && h.state !== "done");
+  const kept = useOpenRows(mid);
+  const isOpen = (h: StatusHelper) => !folds(h, rows) || kept.open(h.id, opensItself(h));
+  const all = inRows(rows);
+  const shown = all.filter((h) => !h.under || !rows.some((x) => x.id === h.under && !isOpen(x)));
   return (
     <ul className={"voice-helpers" + className}>
-      {inRows(rows).map((h) => (
-        <li key={h.id} className={h.under ? "voice-under" : undefined}>
-          <span className={"voice-state " + (h.clock?.silent && h.state === "running" ? "stopped" : pausedRow(h) || turnRow(h) ? "waiting" : h.state)}>{h.clock?.silent && h.state === "running" ? "not answering" : turnRow(h) ? "waiting" : helperStateLabel(h)}</span>
-          <span className="voice-name">
-            <HelperName h={h} />
-          </span>
-          {/* one clock at a time: the line's that runs, not its step's too */}
-          {!still && h.state !== "waiting" && !(h.clock?.since && rows.some((x) => x.under === h.id && x.clock?.since)) && <WorkClock c={h.clock} />}
-          {h.line && (
-            <span className="voice-hline">
-              <VoiceText text={h.line} />
+      {shown.map((h) => {
+        const open = isOpen(h), count = h.under ? "" : countOf(h, rows), made = h.state === "done" && h.taskId ? tasks.find((t) => t.id === h.taskId) : undefined, opens = opensMade(h, made?.results), line = lineOf(h, open), { sign, says } = signOf(h, !!asking(h));
+        return (
+          <li key={h.id} className={(h.under ? "voice-under " : "") + "is-" + sign}>
+            <StepSign sign={sign} says={says} />
+            {h.under && <span className="voice-no">{h.number}</span>}
+            <span className="voice-name">
+              <span><HelperName h={h} /></span>
+              {count && <span className="voice-count" data-count> {count}</span>}
+              {folds(h, rows) && (
+                <button type="button" className="row-open" aria-expanded={open} aria-label={h.steps?.length ? `What is done for ${h.name}` : `The pages of ${h.name}`} onClick={() => kept.toggle(h.id, !open)} data-row-open={h.id}>
+                  <Icon n={open ? "down" : "right"} size="sm" />
+                </button>
+              )}
+              {opens && <OpenMade name={h.name} to={opens} />}
             </span>
-          )}
-        </li>
-      ))}
+            {!still && h.state !== "waiting" && <WorkClock c={h.clock} />}
+            {asking(h) ? (
+              <span className="voice-hline">
+                <NeedsAnswer t={asking(h)} />
+              </span>
+            ) : line && (
+              <span className="voice-hline">
+                <VoiceText text={line} />
+              </span>
+            )}
+            {!opens && <StepResults t={made} />}
+            {!!h.steps?.length && open && <Steps steps={h.steps} still={still} />}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 /** One line that opens the steps under it, and stays open whatever comes after it in the chat. */
-function Folded({ text, clock, rows, more, className = "" }: { text: string; clock?: Clock; rows: StatusHelper[]; more?: ReactNode; className?: string }) {
+function Folded({ mid, text, clock, rows, more, className = "" }: { mid: string; text: string; clock?: Clock; rows: StatusHelper[]; more?: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const last = text.trimEnd().lastIndexOf(" ") + 1;
   if (!rows.length)
@@ -147,7 +182,7 @@ function Folded({ text, clock, rows, more, className = "" }: { text: string; clo
         </button>
         {more}
       </div>
-      {open && <Rows rows={rows} className={className} />}
+      {open && <Rows mid={mid} rows={rows} className={className} />}
     </>
   );
 }
@@ -159,7 +194,7 @@ export function AnswerRows({ m }: { m: Message }) {
   if (!rows.length) return null;
   return (
     <div className="voice-answer">
-      <Folded text={steps.length === 1 ? steps[0].name : `${steps.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
+      <Folded mid={m.id} text={steps.length === 1 ? steps[0].name : `${steps.length} steps`} clock={m.meta?.clock} rows={rows} className=" voice-answer-rows" />
     </div>
   );
 }
@@ -241,8 +276,6 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
   const silent = clock?.silent && !runs ? clock.silent : 0;
   // it goes on, or nobody hears it: its steps show; ended, or waiting for a person: one line
   const whole = open || !clock || (!view.done && !m.meta?.parked && (runs || !!silent || !!next));
-  // one clock at a time: the running step's, else the whole work's
-  const ticking = view.rows.some((h) => h.clock?.since);
   return (
     <div className={"m voice-status" + (first ? " gap" : "")} style={tintVars(a)} data-mid={m.id} data-work={view.done || m.meta?.parked ? "ended" : silent ? "silent" : runs ? "runs" : "waits"}>
       {last ? <AgentAv a={a} size={40} dot={false} onClick={() => go(`/agents/${a.id}`)} /> : <span className="spacer" />}
@@ -254,13 +287,13 @@ export function StatusMessage({ m, open = false, first = true, last = true }: { 
             <>
               <div className="voice-one">
                 <span className={"voice-line" + (shown.ellipsis && !clock ? " voice-going" : "")}>{line}</span>
-                {!ticking && !next && !still && <WorkClock c={clock} />}
+                {!still && <WorkClock c={clock} />}
                 {stopper}
               </div>
-              {view.rows.length > 0 && <Rows rows={view.rows} still={still} />}
+              {view.rows.length > 0 && <Rows mid={m.id} rows={view.rows} still={still} />}
             </>
           ) : (
-            <Folded text={said} clock={still ? undefined : clock} rows={view.rows} more={stopper} />
+            <Folded mid={m.id} text={said} clock={still ? undefined : clock} rows={view.rows} more={stopper} />
           )}
           {!!silent && (
             <div className="voice-silent">
