@@ -7,6 +7,7 @@ import { serviceCommand } from "../server/src/serviceaccounts.ts";
 import { changePages } from "../server/src/pagelist.ts";
 import { setAgentVoice } from "../web/src/agentvoice.ts";
 import { opensFrom, pageCount, pageRows, type PageRow } from "../web/src/pagelist.ts";
+import { countOf } from "../web/src/rowsteps.ts";
 
 const PNG = Buffer.from("89504e470d0a1a0a0000000d494844520000002800000014080200000000000000", "hex");
 
@@ -182,8 +183,11 @@ test("nothing came of a person's words: the same card opens again, and no second
 
 test("the web app: numbers, what stands below what, the count, and what a page can open from", () => {
   const said = (rows: PageRow[]): any[] => rows.map((r) => [r.number, r.page.id, ...(r.below.length ? [said(r.below)] : [])]);
-  assert.deepEqual(said(pageRows(PAGES as any)), [["1", "tools", [["1.1", "tool", [["", "reserve"]]], ["", "add"]]], ["", "old"], ["2", "mine"]]);
-  assert.equal(pageCount(PAGES as any), "3 pages");
-  assert.equal(pageCount(PAGES.slice(0, 1) as any), "1 page");
+  assert.deepEqual(said(pageRows(PAGES as any)), [["1", "tools", [["1.1", "tool", [["1.1.1", "reserve"]]], ["1.2", "add"]]], ["", "old"], ["2", "mine"]]);
+  assert.equal(pageCount(PAGES as any), "5 screens", "a dialog counts like any other, a removed one doesn't");
+  assert.equal(pageCount(PAGES.slice(0, 1) as any), "1 screen");
+  // the step that works through the same ones says the same number
+  const rows = [{ id: "pages", name: "Design pages", line: "", state: "done" }, ...PAGES.filter((p) => p.mark !== "removed").map((p, i) => ({ id: p.id, name: p.name, line: "", state: "done", under: "pages", number: String(i + 1) }))] as any;
+  assert.equal(countOf(rows[0], rows), pageCount(PAGES as any));
   assert.deepEqual(opensFrom(PAGES as any).map((p) => p.id), ["tools", "tool", "mine"]);
 });
