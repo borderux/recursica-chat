@@ -10,9 +10,10 @@
 //   on from the time it had. "working" sent twice changes nothing. A task that was done or cancelled and is
 //   worked on again starts from zero. A trigger on tasks.status keeps it (table work_clock), so every
 //   way to change a status counts. The task's JSON has it as `work`.
-// - A row of a status message with a taskId takes its task's clock. A row without one runs while its state is
-//   "running". The message's own clock runs while the message isn't done, doesn't say `waiting`, and a row
-//   of it runs, or it has no rows. These live in the message's meta: `clock`, and `clock` on each row.
+// - A row of a status message with a taskId takes its task's clock, with the time of every task it named since it
+//   is there: a step that several cards work on shows all their time, also what a card had counted before it started
+//   from zero again. A row without a taskId runs while its state is "running". The message's own clock runs while the
+//   message isn't done, doesn't say `waiting`, and a row of it runs, or it has no rows. These live in the message's meta: `clock`, and `clock` on each row.
 // - A message posted before this file has none, and gets one with its next change.
 //
 // Signs of life. A clock must never count on after the agent's program ended.
@@ -57,26 +58,35 @@ export interface WorkClock {
   turn?: true;
 }
 
+const at = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
+const RUNS = `CREATE TRIGGER IF NOT EXISTS work_clock_runs AFTER UPDATE OF status ON tasks WHEN NEW.status = 'working' AND NEW.assignee_type = 'agent' BEGIN
+      INSERT OR IGNORE INTO work_clock(task_id) VALUES (NEW.id);
+      UPDATE work_clock SET earlier = earlier + worked, worked = 0 WHERE task_id = NEW.id AND OLD.status IN ('done', 'cancelled');
+      UPDATE work_clock SET since = ${at}, silent = NULL WHERE task_id = NEW.id AND since IS NULL AND held IS NULL;
+    END;`;
+
 const ready = new WeakSet<object>();
 export function workClockTable(db: DB): void {
   if (ready.has(db)) return;
-  const at = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
   db.exec(`CREATE TABLE IF NOT EXISTS work_clock (
       task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-      worked INTEGER NOT NULL DEFAULT 0, since INTEGER, silent INTEGER, held INTEGER
+      worked INTEGER NOT NULL DEFAULT 0, since INTEGER, silent INTEGER, held INTEGER, earlier INTEGER NOT NULL DEFAULT 0
     );
     CREATE TRIGGER IF NOT EXISTS work_clock_new AFTER INSERT ON tasks WHEN NEW.status = 'working' AND NEW.assignee_type = 'agent' BEGIN
       INSERT OR IGNORE INTO work_clock(task_id, since) VALUES (NEW.id, ${at});
     END;
-    CREATE TRIGGER IF NOT EXISTS work_clock_runs AFTER UPDATE OF status ON tasks WHEN NEW.status = 'working' AND NEW.assignee_type = 'agent' BEGIN
-      INSERT OR IGNORE INTO work_clock(task_id) VALUES (NEW.id);
-      UPDATE work_clock SET worked = 0 WHERE task_id = NEW.id AND OLD.status IN ('done', 'cancelled');
-      UPDATE work_clock SET since = ${at}, silent = NULL WHERE task_id = NEW.id AND since IS NULL AND held IS NULL;
-    END;
+    ${RUNS}
     CREATE TRIGGER IF NOT EXISTS work_clock_stops AFTER UPDATE OF status ON tasks WHEN NEW.status != 'working' BEGIN
       UPDATE work_clock SET worked = worked + CASE WHEN since IS NULL THEN 0 ELSE MAX(0, ${at} - since) END, since = NULL, silent = NULL, held = NULL WHERE task_id = NEW.id;
     END;`);
+  upgradeClocks(db);
   ready.add(db);
+}
+
+/** A database from before `earlier`, what a task had counted each time it started from zero: gets it, and the trigger that keeps it. */
+export function upgradeClocks(db: DB): void {
+  if ((db.prepare("PRAGMA table_info(work_clock)").all() as any[]).some((c) => c.name === "earlier")) return;
+  db.exec(`ALTER TABLE work_clock ADD COLUMN earlier INTEGER NOT NULL DEFAULT 0; DROP TRIGGER IF EXISTS work_clock_runs; ${RUNS}`);
 }
 
 const out = (r: any): WorkClock => ({ worked: r.worked, since: r.since ?? null, ...(r.silent ? { silent: r.silent } : {}) });
@@ -86,6 +96,12 @@ export function workClockOf(db: DB, t: { id: string; assignee_id?: string; statu
   workClockTable(db);
   const r = db.prepare("SELECT * FROM work_clock WHERE task_id = ?").get(t.id) as any;
   return r && t.assignee_id && driverOf(db, t.assignee_id) ? { ...out(r), ...(t.status === "working" && r.since === null && !r.silent && !r.held ? { turn: true as const } : {}) } : undefined;
+}
+
+/** What a task has counted in all, each time it was worked on, in ms; without the stretch that runs. */
+export function workedInAll(db: DB, id: string): number {
+  workClockTable(db);
+  return (db.prepare("SELECT earlier + worked AS n FROM work_clock WHERE task_id = ?").get(id) as any)?.n ?? 0;
 }
 
 /** Whether an agent works on something now, in any chat: a card's clock or a status message's runs. */
@@ -116,26 +132,31 @@ export function turned(c: WorkClock | undefined, runs: boolean, at: number): Wor
 /** The clock stopped at its last sign, because nothing came after it. */
 export const silenced = (c: WorkClock, at: number): WorkClock => (c.since === null ? c : { ...turned(c, false, Math.max(at, c.since)), silent: Math.max(at, c.since) });
 
-type Row = { id: string; state: string; taskId?: string; clock?: WorkClock };
+type Row = { id: string; state: string; taskId?: string; clock?: WorkClock; /** Every task it named, with what each had counted before this row named it; without, only `taskId`, from zero. */ tasks?: Record<string, number> };
 
 /**
  * A status message's meta with its clocks as they are at `at`. `before`: the meta it had, whose rows' clocks
- * go on by their ids. `task`: a task's status and clock. A silent clock stays silent until `heard`.
+ * go on by their ids. `task`: a task's status and clock. `inAll`: what a task counted in all (workedInAll). A silent
+ * clock stays silent until `heard`.
  */
-export function clocked(meta: Record<string, any>, before: Record<string, any>, task: (id: string) => { status: string; work?: WorkClock } | undefined, at: number, heard = true): Record<string, any> {
+export function clocked(meta: Record<string, any>, before: Record<string, any>, task: (id: string) => { status: string; work?: WorkClock } | undefined, at: number, heard = true, inAll: (id: string) => number = (id) => task(id)?.work?.worked ?? 0): Record<string, any> {
   const rowsBefore = new Map(((before.helpers ?? []) as Row[]).map((h) => [h.id, h]));
   const done = meta.done === true;
   let runs = false;
   let quiet = 0;
   const rows = (meta.helpers ?? []) as Row[];
-  const helpers = rows.map(({ clock: _c, ...h }) => {
+  const helpers = rows.map(({ clock: _c, tasks: _t, ...h }) => {
     const t = h.taskId ? task(h.taskId) : undefined;
     let clock: WorkClock | undefined;
     const was = rowsBefore.get(h.id);
     const over = (x?: { state: string }) => !!x && ["done", "failed", "stopped"].includes(x.state);
+    const had = was?.tasks ?? (was?.taskId ? { [was.taskId]: 0 } : {});
+    const tasks = h.taskId && !(h.taskId in had) ? { ...had, [h.taskId]: inAll(h.taskId) - (t?.work?.worked ?? 0) } : had;
+    // its task's clock, with the time all its tasks had counted before this stretch
+    const whole = (c: WorkClock): WorkClock => ({ ...c, worked: c.worked - (t!.work?.worked ?? 0) + Object.entries(tasks).reduce((n, [id, before]) => n + inAll(id) - before, 0) });
     // a row that ended stands, and all of them once the message is done, whatever becomes of their cards
-    if (t && (done || over(h))) clock = over(was) && was!.clock?.since === null ? was!.clock : t.work && turned(t.work, false, at);
-    else if (t) clock = t.work;
+    if (t && (done || over(h))) clock = over(was) && was!.clock?.since === null ? was!.clock : t.work && whole(turned(t.work, false, at));
+    else if (t) clock = t.work && whole(t.work);
     else {
       const c = was?.clock;
       // a card that was deleted isn't worked on
@@ -144,7 +165,7 @@ export function clocked(meta: Record<string, any>, before: Record<string, any>, 
     }
     if (clock?.since) runs = true;
     if (clock?.silent && h.state === "running") quiet = Math.max(quiet, clock.silent);
-    return clock ? { ...h, clock } : h;
+    return { ...h, ...(clock ? { clock } : {}), ...(Object.entries(tasks).some(([id, before]) => id !== h.taskId || before) ? { tasks } : {}) };
   });
   const own: WorkClock | undefined = before.clock;
   const on = !done && meta.waiting !== true && !meta.held && (runs || !rows.length);
