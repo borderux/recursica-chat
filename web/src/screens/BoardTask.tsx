@@ -482,7 +482,7 @@ export function TaskModal(props: TaskModalProps) {
             </div>
           </section>
         </details>
-        <QuestionRecord list={comments.list} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} closed={finished} />
+        <QuestionRecord list={comments.list} chatId={t.chatId} onAnswered={(x) => comments.setList((l) => mergeComment(l ?? [], x))} reload={() => void comments.load()} closed={finished} />
         <VersionList chatId={t.chatId} groupId={props.planGroup?.id} />
         <TaskComments t={t} comments={comments} asking={!!waiting || !!openQuestion(comments.list)} />
         </>

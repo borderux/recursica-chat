@@ -8,6 +8,9 @@ import { choiceText } from "./questionmenus.ts";
 
 type Closing = Pick<TaskComment, "title" | "body" | "choices" | "closed">;
 
+/** Another question took its place (server/src/questionreplaced.ts). */
+export const NEWER = "A newer version took its place";
+
 const NOBODY = "Nobody answered in time, so this";
 const takenOf = (q: Closing) => q.choices?.find((c) => c.value === q.closed?.choice);
 
@@ -15,6 +18,7 @@ const takenOf = (q: Closing) => q.choices?.find((c) => c.value === q.closed?.cho
 export function closedWords(q: Closing): string {
   if (!q.closed) return "";
   if (q.closed.text) return q.closed.text; // its agent said what it took (questiontakes.ts)
+  if (q.closed.by) return `${NEWER}.`;
   if (q.closed.leftOpen) return `${NOBODY} is still open.`;
   return takenOf(q) ? `${NOBODY} was taken. To change it, write it in the chat.` : `${NOBODY} question is closed.`;
 }
@@ -22,6 +26,7 @@ export function closedWords(q: Closing): string {
 /** The same in the record of a task's questions, up to its time: what was taken, then that nobody answered. */
 export function closedLead(q: Closing): string {
   if (q.closed?.text) return `${ended(questionLine(q))} ${q.closed.text.replace(/\.$/, "")}`;
+  if (q.closed?.by) return `${ended(questionLine(q))} ${NEWER}`;
   const c = takenOf(q);
   if (!c) {
     const asked = questionLine(q);
@@ -38,6 +43,7 @@ export function closedInChat(q: Closing, newer: boolean): string {
   const c = takenOf(q);
   if (c && !q.closed?.leftOpen) return `Nobody answered in time, so "${choiceText(c)}" was taken. To change it, write it in the chat.`;
   if (q.closed?.leftOpen) return closedWords(q);
+  if (q.closed?.by) return newer ? "A newer one is below." : `${NEWER}.`;
   return newer ? "A newer one is below." : "This question is closed. Nobody answered it.";
 }
 

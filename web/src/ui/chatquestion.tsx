@@ -18,6 +18,7 @@ import { ChosenLine } from "./answersentence.tsx";
 import { ChatWork } from "./chatwork.tsx";
 import { MessageCard } from "./messagecard.tsx";
 import { closedInChat, newerBelow } from "../questionclosed.ts";
+import { Newest } from "./questionclosed.tsx";
 import { Changing } from "./changing.tsx";
 import { AnswerBox, NoteBox } from "./answerboxes.tsx";
 import { staysFor, chatQuestionView, questionOf, type ChatQuestionRef } from "../chatquestion.ts";
@@ -90,7 +91,7 @@ export function ChatQuestion({ q, chatId, agent, said, bubble, rows, changing }:
         {took && <TookBubble q={asked} onChanged={merge} reload={() => void load()} />}
         {!asked.answer && !took && (
           <p className="small asked-line" role="status" data-closed-question={asked.id}>
-            {closedInChat(asked, newerBelow(asked, list, msgs))}
+            <Newest q={asked} chatId={chatId} text={closedInChat(asked, newerBelow(asked, list, msgs))} />
           </p>
         )}
       </>

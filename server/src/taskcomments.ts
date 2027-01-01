@@ -104,6 +104,7 @@ import { changePages, LATE, type ListedPage, parsePages } from "./pagelist.ts";
 import { checkMessageChoices, parseAsMessage } from "./questionmessage.ts";
 import { beginAnswer, changeTaken, parseTakes, takesField, type Takes } from "./questiontakes.ts";
 import { CLOSED_TEXT, closeQuestion, closedField, tookAtOnce, type Closed } from "./questionclosed.ts";
+import { REPLACED_TEXT, inItsPlace, replacedWords } from "./questionreplaced.ts";
 import { givenWith, parseChoiceInput, parseSaidLater, saidLine, storedGiven, type ChoiceInput, type Given } from "./choiceinputs.ts";
 import { asksMenus, checkMenus, choiceText, menuAnswer, parseMenu } from "./questionmenus.ts";
 import { moreToCome, oneAtATime, parsePicture, parseSeries, seriesFields, type Picture, type Series } from "./questionseries.ts";
@@ -539,9 +540,11 @@ export function addComment(app: App, taskId: string, author: { type: "user" | "a
   const taken = tookAtOnce(app.db, taskId, card.took, card.takes, choices, !!pick?.many, at);
   if (taken && series) throw new CommentRefusal(400, "a question taken at once stands alone, in no series");
   const cid = id("tcm_");
-  app.db
+  const insert = () => void app.db
     .prepare("INSERT INTO task_comments(id, task_id, author_type, author_id, body, created_at, choices, work_roles, title, own_answer, details, training, mentions, series, picture, pick, takes, closed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .run(cid, taskId, author.type, author.id, body, at, choices ? JSON.stringify(withKept(choices, { link, alone, work, names, ...stays, ...shown, ...grouped, ...listed, ...decidedHere, ...parseAbout(card.about, !!choices), pictures })) : null, roles, title ?? null, card.ownAnswer === true ? "1" : null, details ?? null, training ?? null, commentMentions(app.db, mentions(body)), series ? JSON.stringify(series) : null, picture ? JSON.stringify(picture) : null, pick ? JSON.stringify(pick) : null, takes, taken);
+  if (stays.replaces) inItsPlace(app.db, stays.replaces, { id: cid, agentId: author.id, choices: choices!, roles, optional: !!stays.optional }, at, insert);
+  else insert();
   // a question: the task waits on a person, at Needs you (taskwaiting.ts)
   // its plan card hears of the question too: a task that is only a question isn't drawn as a list
   if (choices && (stays.optional || taken || !holdForQuestion(app, taskId)) && task.planId) app.svc.refreshPlanCard(task.planId);
@@ -576,7 +579,8 @@ export function answerQuestion(app: App, taskId: string, questionId: string, use
   if (q.deleted_at !== null) throw new CommentRefusal(400, "That comment was deleted");
   const choices = storedChoices(q.choices);
   if (!choices) throw new CommentRefusal(400, "That comment isn't a question");
-  if (q.closed) throw new CommentRefusal(409, CLOSED_TEXT); // its agent went on without an answer (questionclosed.ts)
+  // its agent went on without an answer (questionclosed.ts), or asked anew (questionreplaced.ts)
+  if (q.closed) throw new CommentRefusal(409, closedField(q.closed).closed?.by ? REPLACED_TEXT : CLOSED_TEXT);
   const pick = storedPick(q.pick);
   const prior = answerRowOf(db, questionId);
   if (prior && !pick?.again) throw new CommentRefusal(409, `This question was answered already by ${authorName(db, prior.author_type, prior.author_id) || "someone"}`);
@@ -944,6 +948,7 @@ export function taskCommentTools(app: App): ToolDef[] {
     if (c.deleted) return "(comment deleted)";
     if (c.choices) {
       const asked = `${c.body} [question: choices ${c.choices.map((x) => `${x.value} (${choiceText(x)}${x.now ? ", in use now" : ""}${x.unavailable ? `, can't be picked: ${x.unavailable}` : ""})`).join(", ")}]`;
+      if (c.closed?.by) return `${asked} ${replacedWords(c.closed.by)}`;
       if (c.closed) return `${asked} (closed: nobody answered in time${c.closed.choice ? `, and ${c.closed.choice} was taken` : ""})`;
       if (!c.answer) return `${asked} (not answered yet)`;
       return `${asked} Answered: ${answeredLine(c, personName(c.answer.by), new Date(c.answer.at).toISOString())}`;

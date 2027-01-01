@@ -4,8 +4,23 @@
 // every kind of question: a table of options, a row of buttons, a dropdown or small menus. `short`, in the
 // chat: only one line, as for an answered question.
 import type { TaskComment } from "../api.ts";
-import { CLOSED_ROWS, closedLine, closedWords } from "../questionclosed.ts";
+import { CLOSED_ROWS, NEWER, closedLine, closedWords } from "../questionclosed.ts";
 import { choiceText } from "../questionmenus.ts";
+import { ToQuestion } from "./questionlink.tsx";
+
+/** A sentence about a closed question. Where it says that a newer version took its place, those words lead there. */
+export function Newest({ q, chatId, text }: { q: TaskComment; chatId: string; text: string }) {
+  const task = q.closed?.by ? q.taskId : "";
+  const at = task ? text.lastIndexOf(NEWER) : -1;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <ToQuestion t={{ id: task, chatId }}>{NEWER}</ToQuestion>
+      {text.slice(at + NEWER.length)}
+    </>
+  );
+}
 
 export function ClosedQuestion({ q, short = false }: { q: TaskComment; short?: boolean }) {
   if (short)

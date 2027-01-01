@@ -100,7 +100,7 @@ export function nextOfSeries(app: App, t: { id: string; chatId: string }, questi
 }
 
 /**
- * A new question on the task: it takes the old one's place, or the card that waited for one goes. When the person had
+ * A new question on the task: it takes the old one's place in the chat (questionreplaced.ts closed that one), or the card that waited for one goes. When the person had
  * said what they want in words, the old one stays where it is, whole, and the new one is a message of its own.
  */
 export function takePlace(app: App, t: { id: string; chatId: string }, questionId: string, replaces: string | undefined, at: number, unchanged = false): void {
@@ -109,8 +109,6 @@ export function takePlace(app: App, t: { id: string; chatId: string }, questionI
   if (!replaces) return;
   const old = db.prepare("SELECT id, choices, created_at FROM task_comments WHERE id = ?").get(replaces) as { id: string; choices: unknown; created_at: number };
   const inWords = !unchanged && answeredInWords(db, t.chatId, old);
-  // nobody had answered the old one, and nobody can any more
-  db.prepare("UPDATE task_comments SET closed = ? WHERE id = ? AND closed IS NULL AND NOT EXISTS (SELECT 1 FROM task_comments a WHERE a.answer_to = ?)").run(JSON.stringify({ at }), replaces, replaces);
   const last = inWords ? carriers(db, t.chatId, "json_extract(m.meta, '$.question.commentId') = ?", replaces).at(-1) : undefined;
   if (last) return sayNext(app, last.id, questionId);
   const title = (qid: string) => (db.prepare("SELECT title FROM task_comments WHERE id = ?").get(qid) as { title: string | null }).title ?? "";
