@@ -119,7 +119,7 @@ import { groupVersions } from "./groupversions.ts";
 import { groupOfPlan } from "./plangroups.ts";
 import { noStop } from "./agentstop.ts";
 import { registerTypingPeople } from "./servicetyping.ts";
-import { clocked, hold, openStatuses, settle, silenced, type Sync, type WorkClock } from "./workclock.ts";
+import { clocked, hold, openStatuses, settle, silenced, type Sync, type WorkClock, workedInAll } from "./workclock.ts";
 
 /** Whether agent voice is on. Throws on a value it doesn't know. */
 export function agentVoice(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -316,8 +316,8 @@ function requestsOf(db: DB, mid: string): Map<string, HelperRequest> {
 /** The status body routes answer with, from the message as stored. */
 function statusBody(app: App, mid: string): { messageId: string; line: string; done: boolean; helpers: Helper[]; stop?: object } {
   const m = app.svc.message(mid)!;
-  // every field as it was sent, so that none can be forgotten here; only the clocks are the server's own
-  const helpers = ((m.meta.helpers ?? []) as (Helper & { clock?: unknown })[]).map(({ clock: _c, steps, ...h }): Helper => ({ ...h, ...(steps ? { steps: sentSteps(steps) as RowStep[] } : {}) }));
+  // every field as it was sent, so that none can be forgotten here; only the clocks, and the tasks they count, are the server's own
+  const helpers = ((m.meta.helpers ?? []) as (Helper & { clock?: unknown; tasks?: unknown })[]).map(({ clock: _c, tasks: _t, steps, ...h }): Helper => ({ ...h, ...(steps ? { steps: sentSteps(steps) as RowStep[] } : {}) }));
   return { messageId: m.id, line: String(m.meta.line ?? m.body), done: m.meta.done === true, helpers, ...(m.meta.stop || m.meta.stopUnread ? { stop: m.meta.stop ?? m.meta.stopUnread } : {}) };
 }
 
@@ -338,7 +338,7 @@ const mentionsNow = (app: App, mid: string, m: { body: string; meta: Record<stri
 
 /** A status message's meta with its clocks as they are now (workclock.ts). */
 const withClocks = (app: App, meta: Record<string, any>, before: Record<string, any>, o: Sync): Record<string, any> => {
-  const out = clocked(meta, before, (tid) => app.svc.task(tid), o.at, o.heard);
+  const out = clocked(meta, before, (tid) => app.svc.task(tid), o.at, o.heard, (tid) => workedInAll(app.db, tid));
   return { ...out, helpers: withStepClocks(out.helpers, before.helpers ?? [], o.at) };
 };
 

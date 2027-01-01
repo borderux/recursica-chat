@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import WebSocket from "ws";
 import { startApp, setupOwner, mockAgent, Client, waitFor, type Harness } from "./helpers.ts";
 import { serviceCommand } from "../server/src/serviceaccounts.ts";
-import { PARK_MS, SILENT_MS, turned } from "../server/src/workclock.ts";
+import { PARK_MS, SILENT_MS, turned, upgradeClocks } from "../server/src/workclock.ts";
 import { clockText, serverNow, setServerTime, withoutMinutes, workedFor } from "../web/src/workclock.ts";
 import { inOrder, withMessage } from "../web/src/worklast.ts";
 import { agentNow, changeNow, windsDown } from "../web/src/agentsnow.ts";
@@ -83,6 +83,80 @@ test("a task's clock: working runs, waiting pauses, done ends it, and a repeat n
     const mine = svc.createTask({ chatId: s.chat, title: "Mine", assigneeType: "user", assigneeId: s.me, createdBy: s.me }).id;
     svc.updateTask(mine, { status: "working" });
     assert.equal(svc.task(mine).work, undefined);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a step that several cards work on shows the time of all of them, also once its work starts again and a card that was done is done again at once", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc, db } = h.app;
+    const [a, b] = [s.task(), s.task()];
+    const set = (t: string, status: string) => s.service("PATCH", `/api/service/tasks/${t}`, { status });
+    const row = (state: string, taskId: string) => s.service("PATCH", `/api/service/status/${id}`, { helpers: [{ id: "flows", name: "Map user flows", line: "", state, taskId }] });
+    const back = (t: string, min: number) => db.prepare("UPDATE work_clock SET since = since - ? WHERE task_id = ?").run(min * MIN, t);
+    const shown = () => Math.round(svc.message(id)!.meta.helpers[0].clock.worked / MIN);
+    await set(a, "working");
+    const id = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm designing it.", helpers: [{ id: "flows", name: "Map user flows", line: "", state: "running", taskId: a }] })).json.messageId;
+    back(a, 2);
+    await set(a, "done");
+    await set(b, "working");
+    await row("running", b);
+    assert.equal(shown(), 2, "the second card goes on from the first one's time");
+    back(b, 4);
+    await set(b, "done");
+    await row("done", b);
+    assert.equal(shown(), 6);
+    // the work starts again after an answer: what is there already is only passed through
+    for (const t of [a, b]) {
+      await set(t, "working");
+      await row("running", t);
+      await set(t, "done");
+    }
+    await row("done", b);
+    assert.equal(shown(), 6, "nothing of it is lost");
+    assert.equal(Math.round(svc.task(b).work.worked / MIN), 0, "the card itself counts its new time");
+    // other work on the same card, later and in a bubble of its own, counts its own time only
+    await set(a, "working");
+    await set(a, "done");
+    await set(a, "working");
+    const other = (await s.service("POST", `/api/service/chats/${s.chat}/status`, { agent: "designer", line: "I'm changing it.", helpers: [{ id: "change", name: "Change it", line: "", state: "running", taskId: a }] })).json.messageId;
+    back(a, 1);
+    await set(a, "done");
+    assert.equal(Math.round(svc.message(other)!.meta.helpers[0].clock.worked / MIN), 1);
+    // and it stands once the whole work is over, whatever becomes of its cards
+    await s.service("PATCH", `/api/service/status/${id}`, { done: true });
+    await set(b, "working");
+    assert.equal(shown(), 6);
+    const sent = (await s.service("GET", `/api/service/status/${id}`)).json.helpers[0];
+    assert.deepEqual(Object.keys(sent).sort(), ["id", "line", "name", "state", "taskId"], "the service reads back what it sent");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a server from before keeps its cards' times, and its steps count on from there", async () => {
+  const h = await startApp();
+  try {
+    const s = await seed(h);
+    const { svc, db } = h.app;
+    const t = s.task();
+    // the table and its rule as they were
+    db.exec(`DROP TRIGGER work_clock_runs; ALTER TABLE work_clock DROP COLUMN earlier;
+      CREATE TRIGGER work_clock_runs AFTER UPDATE OF status ON tasks WHEN NEW.status = 'working' AND NEW.assignee_type = 'agent' BEGIN
+        INSERT OR IGNORE INTO work_clock(task_id) VALUES (NEW.id);
+        UPDATE work_clock SET worked = 0 WHERE task_id = NEW.id AND OLD.status IN ('done', 'cancelled');
+        UPDATE work_clock SET since = 1 WHERE task_id = NEW.id AND since IS NULL AND held IS NULL;
+      END;`);
+    db.prepare("INSERT INTO work_clock(task_id, worked) VALUES (?, ?)").run(t, 3 * MIN);
+    upgradeClocks(db);
+    upgradeClocks(db);
+    assert.equal(svc.task(t).work.worked, 3 * MIN);
+    for (const status of ["done", "working"]) await s.service("PATCH", `/api/service/tasks/${t}`, { status });
+    assert.equal(svc.task(t).work.worked, 0);
+    assert.equal((db.prepare("SELECT earlier FROM work_clock WHERE task_id = ?").get(t) as any).earlier, 3 * MIN);
   } finally {
     await h.close();
   }
