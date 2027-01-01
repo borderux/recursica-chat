@@ -35,13 +35,13 @@ export const folds = (h: Row, rows: Row[]): boolean => !!h.steps?.length || rows
 /** Open unless a person said otherwise: the pages until all of it is done. A page says what is done for it in one line, and opens with a press. */
 export const opensItself = (h: Row): boolean => !h.steps?.length && h.state !== "done";
 
-const COUNT = /^\d+ of \d+( pages?)?$/;
-/** Behind a step with pages: "0 of 7", as its agent says it, else counted here; "7 pages" once it's done. */
+const COUNT = /^\d+ of \d+( (?:page|screen)s?)?$/;
+/** Behind a step with pages: "0 of 7", as its agent says it, else counted here; "7 screens" once it's done. */
 export function countOf(h: Row, rows: Row[]): string {
   if (h.state !== "done" && COUNT.test(h.line ?? "")) return h.line!;
   const pages = pagesOf(h, rows), n = pages.length;
   if (!n) return "";
-  return h.state === "done" ? `${n} page${n === 1 ? "" : "s"}` : `${pages.filter((x) => x.state === "done").length} of ${n}`;
+  return h.state === "done" ? `${n} screen${n === 1 ? "" : "s"}` : `${pages.filter((x) => x.state === "done").length} of ${n}`;
 }
 
 /** The line below a row's name: the step it's at, else its agent's; none where the open list says it, or the count does. */

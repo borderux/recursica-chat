@@ -87,7 +87,7 @@ test("the pages show until all of it is done, each says what it's at in one line
   const page = { steps: STEPS };
   assert.deepEqual([{ clock: { worked: 0, since: 5 } }, { clock: { worked: 5, since: null } }, { state: "done" }, { state: "waiting" }].map((o) => opensItself(row({ ...page, ...o }))), [false, false, false, false]);
   const done = all({ state: "done" });
-  assert.deepEqual([countOf(done[0], done), countOf(done[0], done.slice(0, 2)), countOf(row({}), all({}))], ["2 pages", "1 page", "0 of 2"]);
+  assert.deepEqual([countOf(done[0], done), countOf(done[0], done.slice(0, 2)), countOf(row({}), all({}))], ["2 screens", "1 screen", "0 of 2"]);
   assert.equal(countOf(row({ line: "3 of 7" }), all({})), "3 of 7", "as its agent says it");
   assert.equal(countOf(row({}), [row({}), { ...pages[0], state: "done" }, row({ id: "p3", under: "x", number: "2" })]), "1 of 2");
   assert.equal(countOf(row({}), [row({})]), "");
@@ -109,6 +109,5 @@ test("pages are numbered by their level; one that's gone has no number, and the 
   assert.deepEqual(at(1, 2, 3, 2, 2, 1, 2), ["1", "1.1", "1.1.1", "1.2", "1.3", "2", "2.1"]);
   assert.deepEqual(at(3, 1, 3), ["1", "2", "2.1"], "never deeper than one below the page above it");
   assert.deepEqual(pageNumbers([{ level: 1 }, { level: 1, gone: true }, { level: 1 }]), ["1", "", "2"]);
-  assert.deepEqual(pageNumbers([{ level: 1 }, { level: 2 }, { level: 3 }, { level: 2, dialog: true }, { level: 2 }]), ["1", "1.1", "1.1.1", "", "1.2"], "a dialog has none, and none is left out for it");
   assert.deepEqual(pageNumbers([{}, {}]), ["", ""], "no levels: no numbers");
 });

@@ -5,14 +5,14 @@ import { pageNumbers } from "./pagenumbers.ts";
 
 export interface PageRow {
   page: ListedPage;
-  /** "1.2"; "" for a dialog and a removed one. */
+  /** "1.2"; "" for a removed one. */
   number: string;
   below: PageRow[];
 }
 
 /** The pages as they stand below each other, with their numbers. */
 export function pageRows(pages: readonly ListedPage[]): PageRow[] {
-  const numbers = pageNumbers(pages.map((p) => ({ level: p.level, dialog: p.dialog, gone: p.mark === "removed" })));
+  const numbers = pageNumbers(pages.map((p) => ({ level: p.level, gone: p.mark === "removed" })));
   const top: PageRow[] = [];
   const open: PageRow[] = [];
   pages.forEach((page, i) => {
@@ -24,10 +24,10 @@ export function pageRows(pages: readonly ListedPage[]): PageRow[] {
   return top;
 }
 
-/** "7 pages": dialogs and removed ones don't count. */
+/** "8 screens": one that opens as a dialog counts too, since it's designed like any other; a removed one doesn't. */
 export function pageCount(pages: readonly ListedPage[]): string {
-  const n = pages.filter((p) => !p.dialog && p.mark !== "removed").length;
-  return `${n} ${n === 1 ? "page" : "pages"}`;
+  const n = pages.filter((p) => p.mark !== "removed").length;
+  return `${n} ${n === 1 ? "screen" : "screens"}`;
 }
 
 /** What a new page can open from. */
